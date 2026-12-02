@@ -1,0 +1,50 @@
+//! Zeitleiste einer Fahrt: Videobereiche, Lücken, Ereignismarker, Abspielposition; Klicken/Ziehen springt.
+
+use dp_bibliothek::{Fahrt, FahrtEreignisArt};
+use egui::{Color32, Rect, Sense, Stroke, StrokeKind, pos2, vec2};
+
+pub const BLAU: Color32 = Color32::from_rgb(0, 118, 222);
+pub const ORANGE: Color32 = Color32::from_rgb(255, 138, 0);
+pub const ROT: Color32 = Color32::from_rgb(255, 107, 92);
+
+/// Zeichnet die Zeitleiste; liefert die gewünschte Zeit, wenn geklickt/gezogen wurde.
+pub fn zeichnen(ui: &mut egui::Ui, fahrt: &Fahrt, t: f64) -> Option<f64> {
+    let hoehe = 34.0;
+    let (rect, antwort) = ui.allocate_exact_size(vec2(ui.available_width(), hoehe), Sense::click_and_drag());
+    let p = ui.painter_at(rect);
+    let dauer = fahrt.dauer_s.max(0.001);
+    let x = |s: f64| rect.left() + (s / dauer).clamp(0.0, 1.0) as f32 * rect.width();
+    p.rect_filled(rect, 6.0, Color32::from_rgb(20, 23, 27));
+    p.line_segment([pos2(rect.left(), rect.center().y), pos2(rect.right(), rect.center().y)], Stroke::new(3.0, Color32::from_rgb(58, 69, 82)));
+    // Videobereiche der ersten Perspektive
+    if let Some(s) = fahrt.spuren.first() {
+        for teil in &s.teile {
+            let r = Rect::from_x_y_ranges(x(teil.start_s)..=x(teil.start_s + teil.dauer_s), rect.y_range());
+            p.rect_filled(r, 0.0, Color32::from_rgb(30, 58, 92));
+        }
+    }
+    for (a, b) in &fahrt.luecken {
+        let r = Rect::from_x_y_ranges(x(*a)..=x(*b), rect.y_range());
+        p.rect_filled(r, 0.0, Color32::from_rgb(42, 47, 55));
+    }
+    for e in &fahrt.ereignisse {
+        let mx = x(e.t_s);
+        let mitte = pos2(mx, rect.top() + 11.0);
+        match e.art {
+            FahrtEreignisArt::Gesichert(_) | FahrtEreignisArt::Parkmodus => {
+                p.circle(mitte, 6.0, ORANGE, Stroke::new(2.0, Color32::from_rgb(15, 17, 20)));
+            }
+            FahrtEreignisArt::GSpitze { .. } | FahrtEreignisArt::StarkesBremsen { .. } => {
+                p.rect_stroke(Rect::from_center_size(mitte, vec2(10.0, 10.0)), 2.0, Stroke::new(2.0, Color32::WHITE), StrokeKind::Inside);
+            }
+        }
+    }
+    let kopf = x(t);
+    p.line_segment([pos2(kopf, rect.top() - 2.0), pos2(kopf, rect.bottom() + 2.0)], Stroke::new(2.0, Color32::WHITE));
+    if (antwort.clicked() || antwort.dragged())
+        && let Some(z) = antwort.interact_pointer_pos()
+    {
+        return Some(((z.x - rect.left()) / rect.width()).clamp(0.0, 1.0) as f64 * dauer);
+    }
+    None
+}

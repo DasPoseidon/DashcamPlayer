@@ -1,0 +1,113 @@
+//! Wiedergabe einer Fahrt: je Perspektive ein Strom (Kette über ihre Dateien), gemeinsame Uhr, Texturen.
+
+use dc_heuristik::Rolle;
+use dp_bibliothek::{Bibliothek, Quelle};
+use dp_wiedergabe::{Dekoder, Fehler, Kette, Strom, Testbild, Uhr};
+use std::time::Instant;
+
+/// Größte Bildbreite für die Wiedergabe (Proxy-Gedanke: mehrere Perspektiven gleichzeitig flüssig).
+pub const MAX_BREITE: u32 = 1280;
+
+pub struct Perspektive {
+    pub rolle: Rolle,
+    pub strom: Result<Strom, Fehler>,
+    pub textur: Option<egui::TextureHandle>,
+    pub gezeigt: f64,
+    pub seitenverhaeltnis: f32,
+}
+
+pub struct Wiedergabe {
+    pub fahrt: usize,
+    pub uhr: Uhr,
+    beginn: Instant,
+    pub perspektiven: Vec<Perspektive>,
+}
+
+fn oeffnen(q: &Quelle) -> Result<Box<dyn Dekoder>, Fehler> {
+    match q {
+        Quelle::Testbild { farbe, breite, hoehe, bilder_je_s } => Ok(Box::new(Testbild::neu(*breite, *hoehe, *bilder_je_s, 1e9, *farbe))),
+        #[cfg(feature = "ffmpeg")]
+        Quelle::Datei(p) => Ok(Box::new(dp_wiedergabe::ffmpeg::FfmpegDekoder::oeffnen(p, Some(MAX_BREITE))?)),
+        #[cfg(not(feature = "ffmpeg"))]
+        Quelle::Datei(p) => Err(Fehler(format!("{}: ohne FFmpeg gebaut", p.display()))),
+    }
+}
+
+impl Wiedergabe {
+    pub fn neu(bib: &Bibliothek, fahrt: usize) -> Self {
+        let f = &bib.fahrten[fahrt];
+        let perspektiven = f
+            .spuren
+            .iter()
+            .map(|s| {
+                let teile: Vec<(f64, f64)> = s.teile.iter().map(|t| (t.start_s, t.dauer_s)).collect();
+                let quellen: Vec<Quelle> = s.teile.iter().map(|t| bib.clips[t.clip].quelle.clone()).collect();
+                let a = &bib.clips[s.teile[0].clip].analyse;
+                let (b, h) = (u32::from(a.breite).max(2), u32::from(a.hoehe).max(2));
+                let fps = a.bilder_je_s.unwrap_or(30.0);
+                let strom = Strom::starten(move || {
+                    let k = Kette::neu(&teile, (b, h, fps), Box::new(move |i| oeffnen(&quellen[i])));
+                    Ok(Box::new(k) as Box<dyn Dekoder>)
+                });
+                Perspektive { rolle: s.rolle, strom, textur: None, gezeigt: -1.0, seitenverhaeltnis: b as f32 / h as f32 }
+            })
+            .collect();
+        Self { fahrt, uhr: Uhr::neu(f.dauer_s), beginn: Instant::now(), perspektiven }
+    }
+
+    pub fn wand(&self) -> f64 {
+        self.beginn.elapsed().as_secs_f64()
+    }
+
+    pub fn zeit(&self) -> f64 {
+        self.uhr.zeit(self.wand())
+    }
+
+    pub fn umschalten(&mut self) {
+        let w = self.wand();
+        self.uhr.umschalten(w);
+    }
+
+    pub fn suchen(&mut self, t: f64) {
+        let w = self.wand();
+        self.uhr.suchen(t, w);
+        for p in &mut self.perspektiven {
+            if let Ok(s) = &mut p.strom {
+                s.suchen(t);
+            }
+        }
+    }
+
+    pub fn tempo(&mut self, tempo: f64) {
+        let w = self.wand();
+        self.uhr.tempo_setzen(tempo, w);
+    }
+
+    /// Bild zurück/vor (anhalten, dann um eine Bilddauer springen).
+    pub fn bild(&mut self, schritte: f64) {
+        let w = self.wand();
+        self.uhr.anhalten(w);
+        let fps = self.perspektiven.iter().filter_map(|p| p.strom.as_ref().ok()).map(|s| s.info().bilder_je_s).fold(30.0, f64::max);
+        let t = (self.zeit() + schritte / fps).max(0.0);
+        self.suchen(t);
+    }
+
+    /// Texturen auf den Stand der Uhr bringen.
+    pub fn aktualisieren(&mut self, ctx: &egui::Context) {
+        let t = self.zeit();
+        for p in &mut self.perspektiven {
+            let Ok(s) = &mut p.strom else { continue };
+            let Some(b) = s.bild_fuer(t) else { continue };
+            if (b.zeit_s - p.gezeigt).abs() < 1e-9 {
+                continue;
+            }
+            p.gezeigt = b.zeit_s;
+            p.seitenverhaeltnis = b.breite as f32 / b.hoehe as f32;
+            let bild = egui::ColorImage::from_rgba_unmultiplied([b.breite as usize, b.hoehe as usize], &b.rgba);
+            match &mut p.textur {
+                Some(tx) => tx.set(bild, egui::TextureOptions::LINEAR),
+                None => p.textur = Some(ctx.load_texture(format!("perspektive-{:?}", p.rolle), bild, egui::TextureOptions::LINEAR)),
+            }
+        }
+    }
+}

@@ -168,10 +168,37 @@ msgid "Fehler"
 msgstr "Error"
 
 msgid "Kamerazeit"
-msgstr "camera time"
+msgstr "Camera time"
 
 msgid "Dekoder: {name}"
 msgstr "Decoder: {name}"
 
 msgid "Testbild"
 msgstr "Test pattern"
+
+msgid "{n} Fahrt"
+msgstr "{n} trip"
+
+msgid "{n} Perspektive"
+msgstr "{n} view"
+
+msgid "{n} Perspektiven"
+msgstr "{n} views"
+
+msgid "FSD (beaufsichtigt)"
+msgstr "FSD (supervised)"
+
+msgid "Autosteer"
+msgstr "Autosteer"
+
+msgid "Abstandstempomat"
+msgstr "Traffic-aware cruise control"
+
+msgid "Unbekannt"
+msgstr "Unknown"
+
+msgid "Aus"
+msgstr "Off"
+
+msgid "Raster"
+msgstr "Grid"

@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 /// Steigt, wenn sich die Auswertung verbessert – ältere Einträge im Zwischenspeicher werden dann neu gerechnet.
-pub const AUSWERTER_VERSION: u32 = 1;
+pub const AUSWERTER_VERSION: u32 = 2;
 
 /// Werte für die Einblendung über dem Video (HUD), höchstens 5 je Sekunde.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -85,7 +85,7 @@ pub fn analysieren(pfad: &Path, telemetrie: bool) -> DateiAnalyse {
                 blinker_links: b.daten.blinker_links,
                 blinker_rechts: b.daten.blinker_rechts,
                 bremse: b.daten.bremse,
-                autopilot: Some(format!("{:?}", b.daten.autopilot)),
+                autopilot: Some(autopilot_text(&b.daten.autopilot).into()),
             })
             .collect();
         let g: Vec<(f64, [f64; 3])> = bilder.iter().map(|b| (b.zeit_s, b.daten.beschleunigung)).collect();
@@ -125,4 +125,16 @@ pub fn analysieren(pfad: &Path, telemetrie: bool) -> DateiAnalyse {
     }
     a.ereignisse.sort_by(|x, y| x.t_s.total_cmp(&y.t_s));
     a
+}
+
+/// Deutscher Quelltext des Autopilot-Zustands; die Oberfläche übersetzt ihn über den Katalog.
+fn autopilot_text(a: &dc_format::tesla::Autopilot) -> &'static str {
+    use dc_format::tesla::Autopilot as A;
+    match a {
+        A::Aus => "Aus",
+        A::SelbstFahrend => "FSD (beaufsichtigt)",
+        A::Autosteer => "Autosteer",
+        A::Tacc => "Abstandstempomat",
+        A::Unbekannt(_) => "Unbekannt",
+    }
 }

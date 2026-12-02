@@ -133,6 +133,12 @@ impl Uebersetzer {
         s
     }
 
+    /// Mengenangabe mit Einzahl/Mehrzahl: `tn("{n} Fahrt", "{n} Fahrten", n)`.
+    /// Deutsch und Englisch unterscheiden nur „genau eins“ und „sonst“.
+    pub fn tn(&self, einzahl: &str, mehrzahl: &str, n: usize) -> String {
+        self.tf(if n == 1 { einzahl } else { mehrzahl }, &[("n", n.to_string())])
+    }
+
     /// Zahl mit Nachkommastellen und Tausendertrennung der Sprache (`1.234,5` bzw. `1,234.5`).
     pub fn zahl(&self, x: f64, stellen: usize) -> String {
         let (tausend, komma) = match self.sprache {

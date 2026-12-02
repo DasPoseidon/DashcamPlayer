@@ -14,7 +14,6 @@ ffmpeg = ["dp-wiedergabe/ffmpeg"]
 
 [dependencies]
 dp-wiedergabe.workspace = true
-serde.workspace = true
 serde_json.workspace = true
 
 [lints]
