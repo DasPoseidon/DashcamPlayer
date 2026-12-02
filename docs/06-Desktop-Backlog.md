@@ -25,8 +25,8 @@ Cloud-Sitzung trägt neue Aufgaben hier ein; der Desktop-Agent arbeitet sie ab.
 | D-2 | erledigt | Import und Einlesen mit der echten Karte |
 | D-3 | erledigt | Schwellen für Ereignisse an echten Fahrten prüfen |
 | D-4 | erledigt (nur Viofo) | Zuschnitt echter Clips gegen die ffmpeg-Kommandozeile |
-| D-5 | offen | Tempolimits (Overpass) mit echten Fahrten |
-| D-6 | offen | Offline-Karte mit der eigenen Bibliothek laden, Größe und Darstellung prüfen |
+| D-5 | erledigt (2 von 4 Fahrten, Overpass 502) | Tempolimits (Overpass) mit echten Fahrten |
+| D-6 | erledigt | Offline-Karte mit der eigenen Bibliothek laden, Größe und Darstellung prüfen |
 
 ### D-1 Leistung mit echter Hardware
 
