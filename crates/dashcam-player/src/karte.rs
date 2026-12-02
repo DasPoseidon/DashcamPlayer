@@ -3,7 +3,9 @@
 //! der Maus, Zoomen mit dem Mausrad, „Folgen“ hält die aktuelle Position in der Mitte.
 
 use dp_bibliothek::GpsPunkt;
-use dp_kacheln::{Antwort, KACHEL_PX, Kachel, Lader, Quelle, geo, welt};
+#[cfg(feature = "online-karte")]
+use dp_kacheln::Lader;
+use dp_kacheln::{Antwort, KACHEL_PX, Kachel, Quelle, geo, welt};
 use dp_l10n::Uebersetzer;
 use egui::{Color32, Pos2, Rect, Sense, Stroke, TextureHandle, pos2, vec2};
 use std::collections::{HashMap, HashSet};
@@ -29,10 +31,27 @@ pub fn position(gps: &[GpsPunkt], t: f64) -> Option<(f64, f64)> {
     }
 }
 
+/// Mit Online-Karte gebaut?
+pub const ONLINE: bool = cfg!(feature = "online-karte");
+
 /// Kennung der Anwendung für den Kachelserver (keine persönlichen Daten).
+#[cfg(feature = "online-karte")]
 const USER_AGENT: &str =
     concat!("DashcamPlayer/", env!("CARGO_PKG_VERSION"), " (+https://github.com/DasPoseidon/DashcamPlayer)");
 const MAX_TEXTUREN: usize = 400;
+
+/// Ohne Online-Karte (z. B. Android vorerst): ein Lader, der nie etwas liefert.
+#[cfg(not(feature = "online-karte"))]
+struct Lader;
+
+#[cfg(not(feature = "online-karte"))]
+impl Lader {
+    fn anfragen(&self, _: Kachel) {}
+    fn ausduennen(&self, _: &HashSet<Kachel>) {}
+    fn abholen(&self) -> Vec<Antwort> {
+        Vec::new()
+    }
+}
 
 /// Geladene Kacheln und der Lader.
 struct Kacheln {
@@ -95,7 +114,10 @@ impl Karte {
 
     /// Kacheln laden (nur nach Zustimmung) oder abschalten.
     pub fn online(&mut self, an: bool, ctx: &egui::Context) {
-        match (an, self.kacheln.is_some()) {
+        #[cfg(not(feature = "online-karte"))]
+        let _ = ctx;
+        match (an && ONLINE, self.kacheln.is_some()) {
+            #[cfg(feature = "online-karte")]
             (true, false) => {
                 let speicher = dirs::cache_dir().map(|d| d.join("dashcam-player").join("kacheln"));
                 let ctx = ctx.clone();
@@ -269,7 +291,7 @@ impl Karte {
                     );
                 }
             }
-            None => {
+            None if ONLINE => {
                 let r =
                     Rect::from_min_size(pos2(rect.left() + 6.0, rect.bottom() - 30.0), vec2(rect.width() - 12.0, 24.0));
                 if knopf(
@@ -282,6 +304,7 @@ impl Karte {
                     aktion.zustimmen = true;
                 }
             }
+            None => {}
         }
 
         if antwort.clicked()

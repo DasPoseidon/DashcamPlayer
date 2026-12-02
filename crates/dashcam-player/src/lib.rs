@@ -1,0 +1,44 @@
+//! DashcamPlayer als Bibliothek: Oberfläche und Start – genutzt vom Desktop-Programm (`main.rs`) und von der
+//! Android-Hülle (`dashcam-player-android`).
+
+mod ansicht;
+mod app;
+mod dialog;
+mod einstellungen;
+mod import;
+mod karte;
+mod lesezeichen;
+mod texte;
+mod wiedergabe;
+mod zeitleiste;
+mod zuschnitt;
+
+use std::path::PathBuf;
+
+/// Startargumente.
+#[derive(Debug, Clone, Default)]
+pub struct Start {
+    pub ordner: Option<PathBuf>,
+    pub demo: bool,
+    pub sprache: Option<String>,
+    pub bildschirmfoto: Option<PathBuf>,
+    pub nach_sekunden: f64,
+    pub abspielen: bool,
+    /// `front`, `raster` oder `bib` (Bild im Bild).
+    pub layout: Option<String>,
+    /// Startposition in Sekunden ab Fahrtbeginn.
+    pub zeit: Option<f64>,
+    /// Einstellungen weder lesen noch schreiben (reproduzierbare Tests).
+    pub ohne_einstellungen: bool,
+    /// In- und Out-Punkt vorbelegen (s ab Fahrtbeginn), z. B. für Bildschirmfotos.
+    pub marken: Option<(f64, f64)>,
+    /// Fenster beim Start öffnen: `einstellungen`, `zuschnitt` (braucht `--marken`) `import` (ORDNER als Karte) oder `hier` („Was war hier?“ am 20. GPS-Punkt).
+    pub fenster: Option<String>,
+    /// Online-Karte für diesen Lauf einschalten (Zustimmung per Kommandozeile).
+    pub online_karte: bool,
+}
+
+/// Startet die Oberfläche (blockiert bis zum Schließen).
+pub fn starten(start: Start, optionen: eframe::NativeOptions) -> eframe::Result {
+    eframe::run_native("DashcamPlayer", optionen, Box::new(move |cc| Ok(Box::new(app::App::neu(cc, start)))))
+}

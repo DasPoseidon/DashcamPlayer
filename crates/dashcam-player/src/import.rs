@@ -222,7 +222,7 @@ impl Dialog {
                             .map_or_else(|| tr.t("nicht gewählt").to_owned(), |p| p.display().to_string()),
                     );
                     if ui.add_enabled(!laeuft, egui::Button::new(tr.t("Wählen …"))).clicked()
-                        && let Some(p) = rfd::FileDialog::new().pick_folder()
+                        && let Some(p) = crate::dialog::ordner()
                     {
                         self.ziel = Some(p);
                         self.plan = None;

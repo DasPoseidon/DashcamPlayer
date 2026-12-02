@@ -7,10 +7,15 @@
 //! Netzzugriff nur, wenn der Nutzer die Online-Karte eingeschaltet hat (Lastenheft L-0.4) – das entscheidet der
 //! Aufrufer; dieser Baustein lädt nur, was angefragt wird.
 
+#[cfg(feature = "netz")]
 use std::collections::HashSet;
+#[cfg(feature = "netz")]
 use std::path::{Path, PathBuf};
+#[cfg(feature = "netz")]
 use std::sync::mpsc::{Receiver, Sender, channel};
+#[cfg(feature = "netz")]
 use std::sync::{Arc, Mutex};
+#[cfg(feature = "netz")]
 use std::time::{Duration, SystemTime};
 
 pub const KACHEL_PX: f64 = 256.0;
@@ -75,6 +80,7 @@ impl Quelle {
     }
 
     /// Unterordner im Zwischenspeicher je Quelle (FNV-1a der Vorlage).
+    #[cfg(feature = "netz")]
     fn ordner(&self) -> String {
         let mut h: u64 = 0xcbf2_9ce4_8422_2325;
         for b in self.vorlage.bytes() {
@@ -98,10 +104,13 @@ pub enum Antwort {
     Fehler(Kachel, String),
 }
 
+#[cfg(feature = "netz")]
 /// Kacheln im Speicher dürfen so alt werden, bevor sie neu geladen werden.
 const MAX_ALTER: Duration = Duration::from_secs(30 * 24 * 3600);
+#[cfg(feature = "netz")]
 const FAEDEN: usize = 2;
 
+#[cfg(feature = "netz")]
 /// Lädt Kacheln im Hintergrund. Anfragen werden zusammengefasst; die neuesten zuerst (was gerade sichtbar ist).
 pub struct Lader {
     auftraege: Arc<Mutex<Vec<Kachel>>>,
@@ -110,6 +119,7 @@ pub struct Lader {
     antworten: Receiver<Antwort>,
 }
 
+#[cfg(feature = "netz")]
 impl Lader {
     /// `speicher`: Ordner für den Zwischenspeicher (`None` = nur im Speicher). `user_agent`: Kennung der Anwendung.
     /// `nachricht`: wird nach jeder fertigen Kachel aufgerufen (z. B. Neuzeichnen anstoßen).
@@ -200,10 +210,12 @@ impl Lader {
     }
 }
 
+#[cfg(feature = "netz")]
 fn speicherpfad(speicher: &Path, quelle: &Quelle, k: Kachel) -> PathBuf {
     speicher.join(quelle.ordner()).join(k.z.to_string()).join(k.x.to_string()).join(format!("{}.png", k.y))
 }
 
+#[cfg(feature = "netz")]
 fn laden(agent: &ureq::Agent, quelle: &Quelle, speicher: Option<&Path>, k: Kachel) -> Result<Bild, String> {
     let pfad = speicher.map(|s| speicherpfad(s, quelle, k));
     if let Some(p) = &pfad
@@ -284,6 +296,7 @@ mod tests {
     }
 
     /// Echter Abruf – nur mit `DP_NETZTEST=1`.
+    #[cfg(feature = "netz")]
     #[test]
     fn echter_abruf() {
         if std::env::var_os("DP_NETZTEST").is_none() {

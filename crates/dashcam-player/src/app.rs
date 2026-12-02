@@ -611,7 +611,9 @@ impl App {
                 );
                 ui.add_space(8.0);
                 ui.heading(tr.t("Netz"));
-                ui.checkbox(&mut e.online_karte, tr.t("Online-Karte: Kartenkacheln von OpenStreetMap laden"));
+                if karte::ONLINE {
+                    ui.checkbox(&mut e.online_karte, tr.t("Online-Karte: Kartenkacheln von OpenStreetMap laden"));
+                }
                 ui.add_space(8.0);
                 ui.heading(tr.t("Bibliothek"));
                 let mut weg = None;
@@ -630,7 +632,7 @@ impl App {
                     ui.label(RichText::new(tr.t("Noch keine Bibliotheksordner.")).color(Color32::GRAY));
                 }
                 if ui.button(tr.t("Ordner hinzufügen …")).clicked()
-                    && let Some(o) = rfd::FileDialog::new().pick_folder()
+                    && let Some(o) = crate::dialog::ordner()
                     && !e.bibliotheksordner.contains(&o)
                 {
                     e.bibliotheksordner.push(o);
@@ -933,7 +935,7 @@ impl eframe::App for App {
                     }
                 }
                 if ui.button(tr.t("Ordner öffnen …")).clicked()
-                    && let Some(o) = rfd::FileDialog::new().pick_folder()
+                    && let Some(o) = crate::dialog::ordner()
                 {
                     self.ordner_einlesen(o, ctx.clone());
                 }
@@ -949,7 +951,7 @@ impl eframe::App for App {
                     self.ereignisse_offen = !self.ereignisse_offen;
                 }
                 if ui.button(tr.t("Importieren …")).on_hover_text(tr.t("Ordner einer Speicherkarte wählen")).clicked()
-                    && let Some(o) = rfd::FileDialog::new().pick_folder()
+                    && let Some(o) = crate::dialog::ordner()
                 {
                     match dp_import::untersuchen(&o) {
                         Some(k) => self.import_oeffnen(k),
@@ -1117,13 +1119,14 @@ impl eframe::App for App {
                             .add_enabled(!fahrt.gps.is_empty(), egui::Button::new(name).small())
                             .on_hover_text(hinweis)
                             .clicked()
-                            && let Some(ziel) = rfd::FileDialog::new()
-                                .add_filter(name, &[endung])
-                                .set_file_name(format!(
+                            && let Some(ziel) = crate::dialog::speichern(
+                                name,
+                                endung,
+                                &format!(
                                     "{}_Fahrt.{endung}",
                                     dp_bibliothek::zeit::dateiname(fahrt.start_s + bereich.0)
-                                ))
-                                .save_file()
+                                ),
+                            )
                         {
                             use dp_bibliothek::export;
                             let titel = texte::uhrzeit(fahrt.start_s + bereich.0);
@@ -1526,14 +1529,15 @@ impl eframe::App for App {
                     PerspektivAktion::Drehen => a.drehung = (a.drehung + 1) % 4,
                     PerspektivAktion::Standbild => {
                         if let Some(b) = &p.letztes
-                            && let Some(ziel) = rfd::FileDialog::new()
-                                .add_filter("PNG", &["png"])
-                                .set_file_name(format!(
+                            && let Some(ziel) = crate::dialog::speichern(
+                                "PNG",
+                                "png",
+                                &format!(
                                     "{}_{}.png",
                                     dp_bibliothek::zeit::dateiname(fahrt.start_s + b.zeit_s),
                                     name.replace(' ', "-")
-                                ))
-                                .save_file()
+                                ),
+                            )
                         {
                             let (bb, bh, px) = a.anwenden(b.breite as usize, b.hoehe as usize, &b.rgba);
                             let img = egui::ColorImage::from_rgba_unmultiplied([bb, bh], &px);
@@ -1544,11 +1548,11 @@ impl eframe::App for App {
                         continue;
                     }
                     PerspektivAktion::Gesamtbild => {
-                        if let Some(ziel) = rfd::FileDialog::new()
-                            .add_filter("PNG", &["png"])
-                            .set_file_name(format!("{}_Ansicht.png", dp_bibliothek::zeit::dateiname(fahrt.start_s + t)))
-                            .save_file()
-                        {
+                        if let Some(ziel) = crate::dialog::speichern(
+                            "PNG",
+                            "png",
+                            &format!("{}_Ansicht.png", dp_bibliothek::zeit::dateiname(fahrt.start_s + t)),
+                        ) {
                             ctx.request_screenshot(move |bild| {
                                 if let Err(e) = png_speichern(&ziel, &bild) {
                                     eprintln!("Bild der Ansicht: {e}");

@@ -2,7 +2,15 @@
 
 Videoplayer für Dashcam-Material (mehrere Perspektiven synchron, GPS-Karte, Telemetrie, Sicherungen).
 Lizenz AGPL-3.0-or-later, öffentlich. Planung: `docs/00-Ideen.md`, `docs/01-Lastenheft.md`, `docs/02-Projektplan.md`.
-Desktop-Tests auf echten Rechnern: **`docs/03-Testanleitung-Desktop.md`** (bei einem Testauftrag zuerst lesen).
+
+## Zuerst: Wo läufst du, was ist zu tun?
+
+- **Auf dem Rechner des Nutzers** (keine Umgebungsvariable `CLAUDE_CODE_REMOTE_SDK_URL`, aber `DISPLAY` oder
+  `WAYLAND_DISPLAY` gesetzt) **und ohne genaueren Auftrag** – „mach mal“, „leg los“, „teste“, „prüf das“ o. ä.:
+  Das ist ein **Desktop-Testauftrag**. Lies **`docs/03-Testanleitung-Desktop.md`** und arbeite sie von oben nach
+  unten ab (Kurzfassung steht dort am Anfang). Nicht entwickeln, keine Funktionen ändern.
+- **In einer Cloud-Sitzung** oder mit konkretem Entwicklungsauftrag: Weiterentwicklung nach Lastenheft und
+  Projektplan; Stand je Anforderung in `docs/05-Stand.md`.
 
 ## Aufbau
 

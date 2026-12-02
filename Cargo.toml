@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/dp-wiedergabe", "crates/dp-schnitt", "crates/dp-import", "crates/dp-kacheln", "crates/dp-messung", "crates/dp-l10n", "crates/dp-bibliothek", "crates/dashcam-player"]
+members = ["crates/dp-wiedergabe", "crates/dp-schnitt", "crates/dp-import", "crates/dp-kacheln", "crates/dp-messung", "crates/dp-l10n", "crates/dp-bibliothek", "crates/dashcam-player", "crates/dashcam-player-android"]
 
 [workspace.package]
 version = "0.1.0"

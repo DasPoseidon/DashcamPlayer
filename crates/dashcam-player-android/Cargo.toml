@@ -1,0 +1,43 @@
+[package]
+name = "dashcam-player-android"
+description = "Android-Hülle des DashcamPlayers (NativeActivity) – Spike S2"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+# Nur unter Android gebraucht – auf dem Desktop ist die Bibliothek leer
+[target.'cfg(target_os = "android")'.dependencies]
+dashcam-player = { path = "../dashcam-player", default-features = false, features = ["android"] }
+eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow", "android-native-activity"] }
+winit = { version = "0.30", features = ["android-native-activity"] }
+
+# Ein `unsafe`-Attribut ist nötig: der Einstiegspunkt `android_main` muss unverändert exportiert werden.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+# Bauen mit `cargo apk build -p dashcam-player-android --release` (siehe CI)
+[package.metadata.android]
+package = "io.github.dasposeidon.dashcamplayer"
+# ARM64 fürs Handy, x86_64 für den Emulator der CI
+build_targets = ["aarch64-linux-android", "x86_64-linux-android"]
+apk_name = "DashcamPlayer"
+
+[package.metadata.android.sdk]
+min_sdk_version = 26
+target_sdk_version = 34
+
+[package.metadata.android.application]
+label = "DashcamPlayer"
+
+[package.metadata.android.application.activity]
+orientation = "unspecified"
+config_changes = "orientation|screenSize|screenLayout|keyboardHidden"

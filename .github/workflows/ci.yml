@@ -93,4 +93,70 @@ jobs:
         with:
           targets: aarch64-linux-android
       - uses: Swatinem/rust-cache@v2
-      - run: cargo check --target aarch64-linux-android -p dp-wiedergabe -p dp-bibliothek -p dp-l10n -p dp-import
+      - run: cargo check --target aarch64-linux-android -p dp-wiedergabe -p dp-bibliothek -p dp-l10n -p dp-import -p dashcam-player-android
+
+  apk:
+    name: Android-APK (Spike S2, Demo)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+      - name: Android SDK-Teile
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0" > /dev/null
+          echo "ANDROID_NDK_ROOT=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
+      - run: cargo install cargo-apk --locked
+      - name: Schlüssel zum Signieren (je Lauf neu – zum Ausprobieren genügt das)
+        run: |
+          keytool -genkeypair -v -keystore "$RUNNER_TEMP/dp.keystore" -storepass dashcam -keypass dashcam \
+            -alias dp -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=DashcamPlayer"
+          echo "CARGO_APK_RELEASE_KEYSTORE=$RUNNER_TEMP/dp.keystore" >> "$GITHUB_ENV"
+          echo "CARGO_APK_RELEASE_KEYSTORE_PASSWORD=dashcam" >> "$GITHUB_ENV"
+      - run: cargo apk build -p dashcam-player-android --release
+        env:
+          RUSTFLAGS: ""
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dashcamplayer-apk
+          path: target/release/apk/*.apk
+
+  emulator:
+    name: Android-Emulator (APK starten, Bildschirmfoto)
+    needs: apk
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dashcamplayer-apk
+          path: apk
+      - name: KVM freigeben
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: |
+            adb install -r apk/*.apk
+            adb logcat -c
+            adb shell am start -n io.github.dasposeidon.dashcamplayer/android.app.NativeActivity
+            sleep 25
+            adb exec-out screencap -p > android.png
+            adb logcat -d > logcat.txt
+            adb shell pidof io.github.dasposeidon.dashcamplayer
+            ! grep -E "panicked|FATAL EXCEPTION" logcat.txt
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-emulator
+          path: |
+            android.png
+            logcat.txt

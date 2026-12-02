@@ -8,7 +8,23 @@ kann aber **nicht** prüfen, was nur ein echter Rechner zeigt:
 - Darstellung unter echtem Wayland/X11, HiDPI, Dateidialog (xdg-portal),
 - Einlesen großer echter Ordner (Dauer, Zwischenspeicher, Fahrtenbildung).
 
-Android, iOS und macOS haben keine Testumgebung – dort gilt nur die CI.
+Android, iOS und macOS haben keine Testumgebung – dort gilt nur die CI (Android zusätzlich im Emulator der CI).
+
+## Kurzfassung – so gehst du vor
+
+1. **Regeln** in Abschnitt 0 lesen und einhalten.
+2. **Vorbereitung** (Abschnitt 1): Pakete installieren. `sudo` braucht womöglich ein Passwort – dann den
+   Installationsbefehl dem Nutzer zeigen, ihn ausführen lassen und danach weitermachen. Rust ohne `sudo` über rustup.
+3. **Speicherkarte finden**, nicht erfragen: `findmnt -rn -o TARGET,FSTYPE,OPTIONS | grep -E 'vfat|exfat|fuseblk'`
+   unter `/media` oder `/run/media`. Sie ist nur lesend eingehängt (`ro`). Keine gefunden → den Nutzer einmal fragen,
+   wo die Dashcam-Aufnahmen liegen; ohne Antwort mit `testdaten/` weitermachen und das im Bericht vermerken.
+4. **Kern prüfen** (Abschnitt 2), **Player prüfen** (Abschnitt 3: Messungen, Bildschirmfotos, Bedienung,
+   Zuschnitt, Import) – jeweils mit der gefundenen Karte als Quelle und Zielen unter `/tmp`.
+5. **Bericht** (Abschnitt 4) schreiben, auf den Zweig `test/debian-JJJJ-MM-TT` committen, pushen, dem Nutzer
+   in wenigen Sätzen sagen, was ging und was nicht.
+
+Dauer: etwa 1–2 Stunden, je nach Kartengröße. Was sich nicht prüfen lässt (z. B. keine Grafikkarte mit VA-API):
+überspringen, im Bericht als „nicht geprüft“ mit Grund aufführen.
 
 ---
 
