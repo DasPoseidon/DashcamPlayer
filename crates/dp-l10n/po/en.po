@@ -847,3 +847,6 @@ msgstr "Sa"
 
 msgid "So"
 msgstr "Su"
+
+msgid "Ereignisse ab"
+msgstr "Events from"

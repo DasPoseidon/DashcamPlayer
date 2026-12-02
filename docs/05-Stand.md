@@ -12,7 +12,7 @@ Rechnern mit echten Clips steht der Test noch aus (`03-Testanleitung-Desktop.md`
 | L-4 Zeitleiste | ◐ | durchgehend, Lücken, „nur GPS“-Abschnitte, Ereignisse, Lesezeichen, In/Out, Tempokurve ✔; weitere Diagramme |
 | L-5 GPS & Karte | ◐ | Strecke nach Tempo, Marker, Klick springt, Bereinigung (Kern), Online-Kacheln nach Zustimmung ✔, Offline-Karte als Streifen um die Fahrten (Vektorkacheln aus dem Protomaps-Build, eigene Darstellung mit Ortsnamen, auch Android) ✔; Korrektur von Hand, Quellenanzeige, Laden der Offline-Karte unter Android |
 | L-6 Telemetrie | ◐ | Tesla (Tempo, Gang, Lenkung, Blinker, Bremse, Autopilot), Novatek-GPS, HUD, km/h oder mph ✔; OCR-Rückfall in der Oberfläche |
-| L-7 Sicherungen, Ereignisse | ◐ | Ordner/Namen/Tesla-Grund, nachgesichert, G-Spitzen, starkes Bremsen, Liste über alle Fahrten mit Filter ✔; Schwellen einstellbar |
+| L-7 Sicherungen, Ereignisse | ◐ | Ordner/Namen/Tesla-Grund, nachgesichert, G-Spitzen, starkes Bremsen, Liste über alle Fahrten mit Filter, Schwellen einstellbar (ohne neue Auswertung) ✔; Standardwerte an echten Fahrten prüfen (D-3) |
 | L-8 Filtern, Suchen | ◐ | Kalender (Monat, Tage mit Fahrten), nur gesicherte, benannte Orte (Rechtsklick in die Karte) und „Fahrten über Ort X“, Kartenausschnitt, mit Ereignissen, Tempo über X, Mindestdauer, Freitext über Datum, Notizen, Orte, Ereignisse ✔; Fahrten von Hand trennen/zusammenführen, Profil/Kamera, Tags |
 | L-9 „Was war hier?“ | ✔ | Zeitraum-Schieber |
 | L-10 Durchfahrten vergleichen | ◐ | zwei Durchfahrten aus „Was war hier?“, ortsgleich synchron, Zeitdifferenz ✔; mehr als zwei, Einstieg aus zwei markierten Fahrten, nur Telemetrie |

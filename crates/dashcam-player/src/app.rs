@@ -310,7 +310,11 @@ impl App {
         let (tx, rx) = channel();
         let a = &self.einstellungen.automatik;
         let mit_speicher = a.zwischenspeicher;
-        let optionen = Optionen { max_luecke_s: self.einstellungen.max_luecke_s, telemetrie: a.telemetrie_lesen };
+        let optionen = Optionen {
+            max_luecke_s: self.einstellungen.max_luecke_s,
+            telemetrie: a.telemetrie_lesen,
+            schwellen: self.einstellungen.schwellen,
+        };
         std::thread::spawn(move || {
             let speicher = dirs::cache_dir()
                 .filter(|_| mit_speicher)
@@ -1190,6 +1194,19 @@ impl App {
                     let mut min = e.max_luecke_s / 60.0;
                     if ui.add(egui::DragValue::new(&mut min).range(1.0..=240.0).speed(1.0).suffix(" min")).changed() {
                         e.max_luecke_s = min * 60.0;
+                    }
+                });
+                ui.label(tr.t("Ereignisse ab"));
+                egui::Grid::new("schwellen").num_columns(2).show(ui, |ui| {
+                    let ab = dp_bibliothek::ERFASSEN_AB_G;
+                    for (text, wert, min) in [
+                        (tr.t("G-Kraft-Spitze"), &mut e.schwellen.g_spitze, ab.0),
+                        (tr.t("starkes Bremsen"), &mut e.schwellen.bremsen, ab.1),
+                        (tr.t("Ausweichbewegung"), &mut e.schwellen.ausweichen, ab.2),
+                    ] {
+                        ui.label(text);
+                        ui.add(egui::DragValue::new(wert).range(min..=2.0).speed(0.01).fixed_decimals(2).suffix(" g"));
+                        ui.end_row();
                     }
                 });
                 ui.label(RichText::new(tr.t("Wirkt beim nächsten Einlesen.")).color(Color32::GRAY).small());

@@ -43,6 +43,8 @@ pub struct Einstellungen {
     pub ausrichtung: BTreeMap<String, Ausrichtung>,
     /// Größte Lücke zwischen Clips, die noch zur selben Fahrt zählt (s).
     pub max_luecke_s: f64,
+    /// Ab welcher Stärke G-Spitzen, starkes Bremsen und Ausweichen als Ereignis gelten (L-7).
+    pub schwellen: dp_bibliothek::Schwellen,
     pub automatik: Automatik,
 }
 
@@ -87,6 +89,7 @@ impl Default for Einstellungen {
             meilen: false,
             ausrichtung: BTreeMap::new(),
             max_luecke_s: 300.0,
+            schwellen: dp_bibliothek::Schwellen::default(),
             automatik: Automatik::default(),
         }
     }

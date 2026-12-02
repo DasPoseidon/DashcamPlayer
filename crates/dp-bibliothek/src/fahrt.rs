@@ -65,6 +65,7 @@ fn tesla_zeit(z: &str) -> Option<f64> {
 pub(crate) fn bilden(
     clips: &[Clip],
     max_luecke_s: f64,
+    schwellen: &crate::Schwellen,
     tesla_event: impl Fn(&Clip) -> Option<TeslaEreignis>,
 ) -> Vec<Fahrt> {
     let eingabe: Vec<fahrten::Clip<usize>> = clips
@@ -110,7 +111,7 @@ pub(crate) fn bilden(
                     }));
                 }
                 hud.extend(c.analyse.hud.iter().map(|h| HudPunkt { t_s: h.t_s + versatz, ..h.clone() }));
-                for e in &c.analyse.ereignisse {
+                for e in c.analyse.ereignisse.iter().filter(|e| schwellen.zeigen(&e.art, e.staerke_g)) {
                     let art = match e.art {
                         Art::GSpitze => FahrtEreignisArt::GSpitze { g: e.staerke_g },
                         Art::StarkesBremsen => FahrtEreignisArt::StarkesBremsen { g: e.staerke_g },

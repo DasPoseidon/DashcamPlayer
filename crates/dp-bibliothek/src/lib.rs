@@ -16,7 +16,10 @@ pub mod vergleich;
 pub mod zeit;
 pub mod zuschnitt;
 
-pub use analyse::{AUSWERTER_VERSION, DateiAnalyse, HudPunkt, analysieren, analysieren_begleitdatei, telemetrie_lesen};
+pub use analyse::{
+    AUSWERTER_VERSION, DateiAnalyse, ERFASSEN_AB_G, HudPunkt, Schwellen, analysieren, analysieren_begleitdatei,
+    telemetrie_lesen,
+};
 pub use demo::demo;
 pub use fahrt::{FahrtEreignis, FahrtEreignisArt, GpsPunkt, PerspektivenSpur, Teil};
 pub use speicher::Speicher;
@@ -122,11 +125,13 @@ pub struct Optionen {
     pub max_luecke_s: f64,
     /// Telemetrie (GPS, Tesla-Daten, Ereignisse) auswerten; sonst nur Medieninfo.
     pub telemetrie: bool,
+    /// Ab welcher Stärke Ereignisse gezeigt werden.
+    pub schwellen: Schwellen,
 }
 
 impl Default for Optionen {
     fn default() -> Self {
-        Self { max_luecke_s: 300.0, telemetrie: true }
+        Self { max_luecke_s: 300.0, telemetrie: true, schwellen: Schwellen::default() }
     }
 }
 
@@ -308,7 +313,7 @@ pub fn einlesen_ordner(
         });
     }
     bib.statistik.dateien = bib.clips.len();
-    bib.fahrten = fahrt::bilden(&bib.clips, optionen.max_luecke_s, |c| {
+    bib.fahrten = fahrt::bilden(&bib.clips, optionen.max_luecke_s, &optionen.schwellen, |c| {
         c.einordnung.merkmal.starts_with("tesla:").then(|| tesla_events.get(&c.ordner()?).cloned().flatten()).flatten()
     });
     bib

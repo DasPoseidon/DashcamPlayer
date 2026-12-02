@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 /// Steigt, wenn sich die Auswertung verbessert – ältere Einträge im Zwischenspeicher werden dann neu gerechnet.
-pub const AUSWERTER_VERSION: u32 = 3;
+pub const AUSWERTER_VERSION: u32 = 4;
 
 /// Werte für die Einblendung über dem Video (HUD), höchstens 5 je Sekunde.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -98,7 +98,7 @@ fn telemetrie_aus(r: &Datei, film: &dc_mp4::Film, a: &mut DateiAnalyse) -> Optio
             })
             .collect();
         let g: Vec<(f64, [f64; 3])> = bilder.iter().map(|b| (b.zeit_s, b.daten.beschleunigung)).collect();
-        a.ereignisse.extend(ereignisse::g_spitzen(&g, 0.4));
+        a.ereignisse.extend(ereignisse::g_spitzen(&g, ERFASSEN_AB_G.0));
         return Some(tesla::begleitdatei(&bilder, None));
     }
     let p = novatek::lesen(r, film, novatek::Optionen::default()).unwrap_or_default();
@@ -130,7 +130,7 @@ fn aus_begleitung(a: &mut DateiAnalyse, b: &dc_begleit::Begleitdatei) {
             .collect();
     }
     let tempo: Vec<(f64, f64)> = a.hud.iter().filter_map(|h| Some((h.t_s, h.kmh?))).collect();
-    a.ereignisse.extend(ereignisse::starkes_bremsen(&tempo, 0.45, 1.0));
+    a.ereignisse.extend(ereignisse::starkes_bremsen(&tempo, ERFASSEN_AB_G.1, 1.0));
     // Ausweichbewegung: aus dem Lenkwinkel (Tesla), sonst aus dem Kurs – nur bei dichter Spur (≥ 2 Punkte/s)
     let lenkung: Vec<(f64, f64, f64)> = a.hud.iter().filter_map(|h| Some((h.t_s, h.lenkwinkel?, h.kmh?))).collect();
     let quer = if !lenkung.is_empty() {
@@ -141,12 +141,42 @@ fn aus_begleitung(a: &mut DateiAnalyse, b: &dc_begleit::Begleitdatei) {
         let dicht = kurs.len() >= 2 && (kurs[kurs.len() - 1].0 - kurs[0].0) / (kurs.len() - 1) as f64 <= 0.5;
         if dicht { ereignisse::quer_aus_kurs(&kurs) } else { Vec::new() }
     };
-    a.ereignisse.extend(ereignisse::ausweichen(&quer, AUSWEICHEN_G, 2.0));
+    a.ereignisse.extend(ereignisse::ausweichen(&quer, ERFASSEN_AB_G.2, 2.0));
     a.spur = Some(s);
 }
 
-/// Schwelle für Ausweichbewegungen (Querbeschleunigung in g, in beide Richtungen).
-pub const AUSWEICHEN_G: f64 = 0.35;
+/// Ab dieser Stärke (g) werden Ereignisse erfasst und zwischengespeichert: (G-Spitze, Bremsen, Ausweichen). Welche
+/// davon gezeigt werden, entscheiden die einstellbaren [`Schwellen`] beim Bilden der Fahrten – so muss beim Ändern
+/// einer Schwelle nichts neu ausgewertet werden.
+pub const ERFASSEN_AB_G: (f64, f64, f64) = (0.25, 0.3, 0.25);
+
+/// Ab welcher Stärke (g) Ereignisse gezeigt werden (Lastenheft L-7, einstellbar).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Schwellen {
+    pub g_spitze: f64,
+    pub bremsen: f64,
+    /// Querbeschleunigung in beide Richtungen.
+    pub ausweichen: f64,
+}
+
+impl Default for Schwellen {
+    fn default() -> Self {
+        Self { g_spitze: 0.4, bremsen: 0.45, ausweichen: 0.35 }
+    }
+}
+
+impl Schwellen {
+    /// Wird ein Ereignis dieser Art und Stärke gezeigt?
+    pub fn zeigen(&self, art: &dc_analyse::ereignisse::Art, g: f64) -> bool {
+        use dc_analyse::ereignisse::Art;
+        g >= match art {
+            Art::GSpitze => self.g_spitze,
+            Art::StarkesBremsen => self.bremsen,
+            Art::Ausweichen => self.ausweichen,
+        }
+    }
+}
 
 /// Feld in der Begleitdatei: Dauer des Videos, zu dem sie gehört (s) – nötig, wenn das Video fehlt.
 pub const FELD_DAUER: &str = "video_dauer_s";
@@ -197,5 +227,25 @@ fn autopilot_text(a: &dc_format::tesla::Autopilot) -> &'static str {
         A::Autosteer => "Autosteer",
         A::Tacc => "Abstandstempomat",
         A::Unbekannt(_) => "Unbekannt",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dc_analyse::ereignisse::Art;
+
+    #[test]
+    fn schwellen_entscheiden_was_gezeigt_wird() {
+        let s = Schwellen::default();
+        assert!(s.zeigen(&Art::GSpitze, 0.4) && !s.zeigen(&Art::GSpitze, 0.39));
+        assert!(!s.zeigen(&Art::StarkesBremsen, 0.44) && s.zeigen(&Art::StarkesBremsen, 0.5));
+        let empfindlich = Schwellen { ausweichen: 0.25, ..s };
+        assert!(empfindlich.zeigen(&Art::Ausweichen, 0.3) && !s.zeigen(&Art::Ausweichen, 0.3));
+        // erfasst wird mindestens so empfindlich wie gezeigt
+        assert!(ERFASSEN_AB_G.0 <= s.g_spitze && ERFASSEN_AB_G.1 <= s.bremsen && ERFASSEN_AB_G.2 <= s.ausweichen);
+        // ältere Einstellungsdateien ohne Feld bekommen die Standardwerte
+        let alt: Schwellen = serde_json::from_str(r#"{"g_spitze":0.5}"#).unwrap();
+        assert_eq!(alt, Schwellen { g_spitze: 0.5, ..s });
     }
 }
