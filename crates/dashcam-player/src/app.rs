@@ -41,6 +41,8 @@ pub struct App {
     wiedergabe: Option<Wiedergabe>,
     layout: Layout,
     layout_stand: u32,
+    /// Größe der Fläche für die Perspektiven beim letzten Anordnen.
+    flaeche: Option<Rect>,
     tempo: f64,
     foto: Option<Arc<AtomicBool>>,
     meldung: Option<String>,
@@ -102,6 +104,7 @@ impl App {
                 _ => Layout::FrontGross,
             },
             layout_stand: 0,
+            flaeche: None,
             tempo: 1.0,
             foto: None,
             meldung: None,
@@ -555,55 +558,108 @@ fn layout_name(tr: &Uebersetzer, l: Layout) -> String {
     }
 }
 
-/// Lage der Perspektiven-Fenster je Layout.
-fn layout_rects(layout: Layout, n: usize, flaeche: Rect) -> Vec<Rect> {
+/// Platz, den ein Fenster außer dem Bild braucht (Titelleiste, Rahmen, Innenabstand) – gemessen mit egui 0.38.
+const FENSTER_EXTRA: egui::Vec2 = vec2(14.0, 48.0);
+
+/// Größtes Bild mit Seitenverhältnis `a` (Breite/Höhe), das samt Fensterrahmen in `platz` passt;
+/// Ergebnis ist die Größe des **Inhalts**.
+fn einpassen(platz: egui::Vec2, a: f32) -> egui::Vec2 {
+    let frei = (platz - FENSTER_EXTRA).max(vec2(40.0, 30.0));
+    let b = frei.x.min(frei.y * a);
+    vec2(b, b / a)
+}
+
+/// Lage der Perspektiven-Fenster je Layout. `aspekte` = Seitenverhältnis je Perspektive (Dashcams meist 16:9);
+/// geliefert wird je Fenster das Rechteck des **Inhalts** (Außenmaß: + `FENSTER_EXTRA`).
+fn layout_rects(layout: Layout, aspekte: &[f32], flaeche: Rect) -> Vec<Rect> {
     let r = flaeche.shrink(6.0);
     let abstand = 6.0;
+    let n = aspekte.len();
+    let a = |i: usize| aspekte[i].clamp(0.3, 4.0);
     match (layout, n) {
         (_, 0) => vec![],
-        (Layout::FrontGross, 1) | (Layout::BildImBild, 1) => vec![r],
+        (Layout::FrontGross, 1) | (Layout::BildImBild, 1) | (Layout::Raster, 1) => {
+            vec![Rect::from_min_size(r.min, einpassen(r.size(), a(0)))]
+        }
         (Layout::FrontGross, _) => {
-            let b = r.width() * 0.66;
             let rest = n - 1;
-            let h = (r.height() - abstand * (rest as f32 - 1.0)) / rest as f32;
-            let mut v = vec![Rect::from_min_size(r.min, vec2(b - abstand, r.height()))];
-            for i in 0..rest {
-                v.push(Rect::from_min_size(
-                    pos2(r.left() + b, r.top() + i as f32 * (h + abstand)),
-                    vec2(r.width() - b, h),
-                ));
+            // Variante A: Front links (höchstens 72 % der Breite), übrige rechts daneben untereinander
+            let a_front = einpassen(vec2(r.width() * 0.72, r.height()), a(0));
+            let a_links = r.left() + a_front.x + FENSTER_EXTRA.x + abstand;
+            let a_spalte = vec2(r.right() - a_links, (r.height() - abstand * (rest as f32 - 1.0)) / rest as f32);
+            // Variante B: Front oben über die ganze Breite, übrige in einer Reihe darunter
+            let b_zeile_h = (r.height() * 0.3).max(80.0);
+            let b_front = einpassen(vec2(r.width(), r.height() - b_zeile_h - abstand), a(0));
+            let b_zelle = vec2((r.width() - abstand * (rest as f32 - 1.0)) / rest as f32, b_zeile_h);
+            let flaeche_a =
+                a_front.x * a_front.y + (1..n).map(|i| einpassen(a_spalte, a(i))).map(|g| g.x * g.y).sum::<f32>() * 0.5;
+            let flaeche_b =
+                b_front.x * b_front.y + (1..n).map(|i| einpassen(b_zelle, a(i))).map(|g| g.x * g.y).sum::<f32>() * 0.5;
+            if flaeche_a >= flaeche_b {
+                let mut v = vec![Rect::from_min_size(r.min, a_front)];
+                let mut y = r.top();
+                for i in 1..n {
+                    let g = einpassen(a_spalte, a(i));
+                    v.push(Rect::from_min_size(pos2(a_links, y), g));
+                    y += g.y + FENSTER_EXTRA.y + abstand;
+                }
+                v
+            } else {
+                let mut v = vec![Rect::from_min_size(r.min, b_front)];
+                let oben = r.top() + b_front.y + FENSTER_EXTRA.y + abstand;
+                let zeile = vec2(b_zelle.x, r.bottom() - oben);
+                let mut x = r.left();
+                for i in 1..n {
+                    let g = einpassen(zeile, a(i));
+                    v.push(Rect::from_min_size(pos2(x, oben), g));
+                    x += g.x + FENSTER_EXTRA.x + abstand;
+                }
+                v
             }
-            v
         }
         (Layout::Raster, _) => {
-            let spalten = (n as f32).sqrt().ceil() as usize;
-            let zeilen = n.div_ceil(spalten);
-            let (b, h) = (
-                (r.width() - abstand * (spalten - 1) as f32) / spalten as f32,
-                (r.height() - abstand * (zeilen - 1) as f32) / zeilen as f32,
-            );
+            // Spaltenzahl so wählen, dass die Bilder zusammen am größten sind
+            let mittel = aspekte.iter().sum::<f32>() / n as f32;
+            let zelle = |spalten: usize| {
+                let zeilen = n.div_ceil(spalten);
+                vec2(
+                    (r.width() - abstand * (spalten - 1) as f32) / spalten as f32,
+                    (r.height() - abstand * (zeilen - 1) as f32) / zeilen as f32,
+                )
+            };
+            let spalten = (1..=n)
+                .max_by(|x, y| {
+                    let fx = einpassen(zelle(*x), mittel);
+                    let fy = einpassen(zelle(*y), mittel);
+                    (fx.x * fx.y).total_cmp(&(fy.x * fy.y))
+                })
+                .unwrap_or(1);
+            // Zeilen dicht packen: Schritt = tatsächliche Fenstergröße, nicht die Zelle
+            let schritt = einpassen(zelle(spalten), mittel) + FENSTER_EXTRA + vec2(abstand, abstand);
             (0..n)
                 .map(|i| {
-                    Rect::from_min_size(
-                        pos2(
-                            r.left() + (i % spalten) as f32 * (b + abstand),
-                            r.top() + (i / spalten) as f32 * (h + abstand),
-                        ),
-                        vec2(b, h),
-                    )
+                    let ecke =
+                        pos2(r.left() + (i % spalten) as f32 * schritt.x, r.top() + (i / spalten) as f32 * schritt.y);
+                    Rect::from_min_size(ecke, einpassen(zelle(spalten), a(i)))
                 })
                 .collect()
         }
         (Layout::BildImBild, _) => {
-            let klein = vec2(r.width() * 0.26, r.height() * 0.28);
-            let ecken = [
-                pos2(r.right() - klein.x - 10.0, r.top() + 10.0),
-                pos2(r.left() + 10.0, r.top() + 10.0),
-                pos2(r.right() - klein.x - 10.0, r.bottom() - klein.y - 10.0),
-                pos2(r.left() + 10.0, r.bottom() - klein.y - 10.0),
-            ];
-            let mut v = vec![r];
-            v.extend((0..n - 1).map(|i| Rect::from_min_size(ecken[i % 4], klein)));
+            let gross = einpassen(r.size(), a(0));
+            let haupt = Rect::from_min_size(r.min, gross);
+            let k = |i: usize| einpassen(vec2(gross.x * 0.3, gross.y * 0.34) + FENSTER_EXTRA, a(i));
+            let innen = Rect::from_min_size(haupt.min, gross + FENSTER_EXTRA).shrink(10.0);
+            let mut v = vec![haupt];
+            for i in 1..n {
+                let g = k(i) + FENSTER_EXTRA;
+                let ecke = match (i - 1) % 4 {
+                    0 => pos2(innen.right() - g.x, innen.top() + 30.0),
+                    1 => pos2(innen.left(), innen.top() + 30.0),
+                    2 => pos2(innen.right() - g.x, innen.bottom() - g.y),
+                    _ => pos2(innen.left(), innen.bottom() - g.y),
+                };
+                v.push(Rect::from_min_size(ecke, k(i)));
+            }
             v
         }
     }
@@ -1108,12 +1164,19 @@ impl eframe::App for App {
         // ---- Mitte: Perspektiven
         egui::CentralPanel::default_margins().show(ui, |ui| {
             let flaeche = ui.max_rect();
-            let rects = layout_rects(self.layout, w.perspektiven.len(), flaeche);
+            // Fläche anders groß (erstes Bild, Fenster vergrößert)? Dann neu anordnen – egui übernimmt die
+            // Startlage eines Fensters nur einmal.
+            if self.flaeche.is_none_or(|f| (f.size() - flaeche.size()).length() > 1.0) {
+                self.flaeche = Some(flaeche);
+                self.layout_stand += 1;
+            }
+            let aspekte: Vec<f32> = w.perspektiven.iter().map(|p| p.seitenverhaeltnis).collect();
+            let rects = layout_rects(self.layout, &aspekte, flaeche);
             for (i, (p, r)) in w.perspektiven.iter().zip(rects).enumerate() {
                 let titel = texte::rolle(&tr, p.rolle);
                 egui::Window::new(titel)
                     .id(Id::unique(("perspektive", i, self.layout_stand)))
-                    .default_rect(r)
+                    .default_rect(Rect::from_min_size(r.min, r.size() + FENSTER_EXTRA))
                     .constrain_to(flaeche)
                     .collapsible(false)
                     .resizable(true)
@@ -1234,13 +1297,44 @@ mod tests {
     use super::*;
 
     #[test]
+    fn raster_mit_drei_nimmt_zwei_spalten() {
+        let f = Rect::from_min_size(pos2(0.0, 0.0), vec2(830.0, 770.0));
+        let r = layout_rects(Layout::Raster, &[16.0 / 9.0; 3], f);
+        assert!(r[1].left() > r[0].right(), "zweite Perspektive rechts neben der ersten: {r:?}");
+    }
+
+    #[test]
+    fn front_gross_hohe_flaeche_legt_uebrige_darunter() {
+        let f = Rect::from_min_size(pos2(0.0, 0.0), vec2(830.0, 770.0));
+        let r = layout_rects(Layout::FrontGross, &[16.0 / 9.0; 3], f);
+        assert!(r[0].width() > 700.0, "{:?}", r[0]);
+        assert!(r[1].top() > r[0].bottom() && r[2].left() > r[1].right(), "{r:?}");
+    }
+
+    #[test]
+    fn front_gross_nutzt_die_breite() {
+        // 16:9 auf 1000×600: die Front ist breit, nicht hochkant
+        let f = Rect::from_min_size(pos2(0.0, 0.0), vec2(1000.0, 600.0));
+        let r = layout_rects(Layout::FrontGross, &[16.0 / 9.0; 3], f);
+        assert!(r[0].width() > 600.0, "{:?}", r[0]);
+        assert!(r[0].width() > r[0].height());
+    }
+
+    #[test]
     fn layouts_liegen_in_der_flaeche() {
         let f = Rect::from_min_size(pos2(0.0, 0.0), vec2(1000.0, 600.0));
         for l in [Layout::FrontGross, Layout::Raster, Layout::BildImBild] {
             for n in 1..=6 {
-                let r = layout_rects(l, n, f);
-                assert_eq!(r.len(), n);
-                assert!(r.iter().all(|x| f.contains_rect(*x)), "{l:?} {n}");
+                for aspekt in [16.0 / 9.0, 4.0 / 3.0] {
+                    let r = layout_rects(l, &vec![aspekt; n], f);
+                    assert_eq!(r.len(), n);
+                    // ganzes Fenster (Inhalt + Rahmen) liegt in der Fläche, Inhalt hat das Seitenverhältnis
+                    for x in &r {
+                        let fenster = Rect::from_min_size(x.min, x.size() + FENSTER_EXTRA);
+                        assert!(f.expand(0.5).contains_rect(fenster), "{l:?} {n} {aspekt}: {fenster:?}");
+                        assert!((x.width() / x.height() - aspekt).abs() < 0.01);
+                    }
+                }
             }
         }
     }

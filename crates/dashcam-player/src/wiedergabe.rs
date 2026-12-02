@@ -63,7 +63,8 @@ impl Wiedergabe {
                     strom,
                     textur: None,
                     gezeigt: -1.0,
-                    seitenverhaeltnis: b as f32 / h as f32,
+                    // ohne Medieninfo: 16:9, das übliche Format von Dashcams
+                    seitenverhaeltnis: if a.breite > 0 && a.hoehe > 0 { b as f32 / h as f32 } else { 16.0 / 9.0 },
                 }
             })
             .collect();
