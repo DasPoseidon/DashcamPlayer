@@ -8,6 +8,7 @@ mod einstellungen;
 mod import;
 mod karte;
 mod lesezeichen;
+mod limits;
 mod texte;
 mod wiedergabe;
 mod zeitleiste;
@@ -34,6 +35,8 @@ pub struct Start {
     pub marken: Option<(f64, f64)>,
     /// Fenster beim Start öffnen: `einstellungen`, `zuschnitt` (braucht `--marken`) `import` (ORDNER als Karte) oder `hier` („Was war hier?“ am 20. GPS-Punkt).
     pub fenster: Option<String>,
+    /// Tempolimits aus einer gespeicherten Overpass-Antwort statt aus dem Netz (Tests, Desktop-Agent).
+    pub tempolimits: Option<PathBuf>,
     /// Online-Karte für diesen Lauf einschalten (Zustimmung per Kommandozeile).
     pub online_karte: bool,
 }

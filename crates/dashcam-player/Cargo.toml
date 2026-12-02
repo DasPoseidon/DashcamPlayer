@@ -13,7 +13,7 @@ default = ["ffmpeg", "online-karte"]
 # Videodateien über FFmpeg dekodieren (ohne: nur Demo mit Testbild)
 ffmpeg = ["dp-wiedergabe/ffmpeg", "dep:dp-schnitt"]
 # Kartenkacheln aus dem Netz laden (Online-Karte)
-online-karte = ["dp-kacheln/netz"]
+online-karte = ["dp-kacheln/netz", "dp-tempolimit/netz"]
 # Android (NativeActivity) – genutzt von crates/dashcam-player-android
 android = ["eframe/android-native-activity"]
 
@@ -29,6 +29,7 @@ dp-bibliothek.workspace = true
 dp-l10n.workspace = true
 dp-import.workspace = true
 dp-kacheln = { workspace = true, default-features = false }
+dp-tempolimit = { workspace = true, default-features = false }
 dp-schnitt = { workspace = true, optional = true }
 dc-begleit.workspace = true
 dc-heuristik.workspace = true

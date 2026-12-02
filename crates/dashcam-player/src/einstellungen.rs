@@ -25,6 +25,10 @@ pub struct Einstellungen {
     pub import_telemetrie: bool,
     /// Kartenkacheln aus dem Internet laden – nur nach Zustimmung (L-0.4).
     pub online_karte: bool,
+    /// Tempolimits aus OpenStreetMap abrufen – nur nach Zustimmung (L-11.3).
+    pub tempolimits: bool,
+    /// Toleranz für Überschreitungen (km/h).
+    pub toleranz_kmh: f64,
     /// Videos über die Grafikhardware dekodieren (Rückfall auf Software).
     pub hardware_dekodierung: bool,
     /// Tempo in Meilen je Stunde statt km/h (unabhängig von der Sprache, L-6.4).
@@ -66,6 +70,8 @@ impl Default for Einstellungen {
             import_nur_gesicherte: true,
             import_telemetrie: true,
             online_karte: false,
+            tempolimits: false,
+            toleranz_kmh: 5.0,
             hardware_dekodierung: true,
             meilen: false,
             ausrichtung: BTreeMap::new(),

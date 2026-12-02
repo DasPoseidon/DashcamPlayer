@@ -15,6 +15,7 @@ pub fn zeichnen(
     t: f64,
     marken: (Option<f64>, Option<f64>),
     lesezeichen: &[f64],
+    ueberschreitungen: &[(f64, f64)],
 ) -> Option<f64> {
     let hoehe = 34.0;
     let (rect, antwort) = ui.allocate_exact_size(vec2(ui.available_width(), hoehe), Sense::click_and_drag());
@@ -100,6 +101,11 @@ pub fn zeichnen(
             p.line_segment([pos2(mx, rect.top()), pos2(mx + fuss, rect.top())], Stroke::new(2.0, gelb));
             p.line_segment([pos2(mx, rect.bottom()), pos2(mx + fuss, rect.bottom())], Stroke::new(2.0, gelb));
         }
+    }
+    // Tempoüberschreitungen: rote Balken am oberen Rand (L-11.2)
+    for &(a, b) in ueberschreitungen {
+        let r = Rect::from_x_y_ranges(x(a)..=x(b).max(x(a) + 2.0), rect.top()..=rect.top() + 4.0);
+        p.rect_filled(r, 1.0, ROT);
     }
     // Lesezeichen: kleine Fähnchen unten
     for &l in lesezeichen {

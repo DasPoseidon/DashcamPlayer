@@ -1,0 +1,22 @@
+[package]
+name = "dp-tempolimit"
+description = "Gefahren vs. erlaubt: Tempolimits aus OpenStreetMap (Overpass) laden, der Strecke zuordnen, Überschreitungen finden"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+default = ["netz"]
+# Abruf über die Overpass-API; ohne nur Auswertung und Zuordnung
+netz = ["dep:ureq"]
+
+[dependencies]
+serde_json.workspace = true
+dp-bibliothek.workspace = true
+ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"], optional = true }
+
+[lints]
+workspace = true

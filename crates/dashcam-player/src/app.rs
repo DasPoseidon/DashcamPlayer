@@ -9,6 +9,7 @@ use crate::{Start, import, karte, texte, zeitleiste, zuschnitt};
 use dc_heuristik::Rolle;
 use dp_bibliothek::{Bibliothek, HudPunkt, Optionen, Speicher, zeit};
 use dp_l10n::{Sprache, Uebersetzer};
+use dp_tempolimit::Limit;
 use egui::{Align2, Color32, FontId, Id, Rect, RichText, pos2, vec2};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -78,6 +79,8 @@ pub struct App {
     /// Durchfahrten ortsgleich vergleichen (L-10): Auswahl in „Was war hier?“ und laufender Vergleich.
     vergleich_wahl: Vec<usize>,
     vergleich: Option<VergleichZustand>,
+    /// Tempolimits der gewählten Fahrt (L-11).
+    limits: Option<crate::limits::Limits>,
     ereignis_filter: [bool; 4],
     import: Option<import::Dialog>,
 }
@@ -141,6 +144,7 @@ impl App {
             ereignisse_offen: false,
             vergleich_wahl: Vec::new(),
             vergleich: None,
+            limits: None,
             ereignis_filter: [true; 4],
             import: None,
         };
@@ -613,6 +617,16 @@ impl App {
                 ui.heading(tr.t("Netz"));
                 if karte::ONLINE {
                     ui.checkbox(&mut e.online_karte, tr.t("Online-Karte: Kartenkacheln von OpenStreetMap laden"));
+                    ui.checkbox(&mut e.tempolimits, tr.t("Tempolimits aus OpenStreetMap abrufen (gefahren vs. erlaubt)"));
+                    ui.label(
+                        RichText::new(tr.t("Sendet den Kartenausschnitt der Fahrt an die Overpass-API. Die Daten können unvollständig oder veraltet sein."))
+                            .color(Color32::GRAY)
+                            .small(),
+                    );
+                    ui.horizontal(|ui| {
+                        ui.label(tr.t("Toleranz für Überschreitungen"));
+                        ui.add(egui::DragValue::new(&mut e.toleranz_kmh).range(0.0..=30.0).speed(1.0).suffix(" km/h"));
+                    });
                 }
                 ui.add_space(8.0);
                 ui.heading(tr.t("Bibliothek"));
@@ -835,7 +849,7 @@ fn hud_bei(hud: &[HudPunkt], t: f64) -> Option<&HudPunkt> {
     i.checked_sub(1).map(|j| &hud[j]).filter(|h| t - h.t_s < 1.5)
 }
 
-fn hud_zeichnen(ui: &egui::Ui, rect: Rect, h: &HudPunkt, tr: &Uebersetzer, meilen: bool) {
+fn hud_zeichnen(ui: &egui::Ui, rect: Rect, h: &HudPunkt, tr: &Uebersetzer, meilen: bool, limit: Option<Limit>) {
     let p = ui.painter_at(rect);
     let kasten = Rect::from_min_size(
         pos2(rect.left() + 10.0, rect.bottom() - 58.0),
@@ -859,7 +873,40 @@ fn hud_zeichnen(ui: &egui::Ui, rect: Rect, h: &HudPunkt, tr: &Uebersetzer, meile
             FontId::proportional(12.0),
             Color32::LIGHT_GRAY,
         );
-        x = g.right() + 14.0;
+        x = g.right() + 10.0;
+        // Tempolimit als Verkehrsschild (L-11.1)
+        if let Some(l) = limit {
+            let mitte = pos2(x + 15.0, kasten.center().y);
+            match l {
+                Limit::Kmh(g) => {
+                    let ueber = v > g;
+                    p.circle(mitte, 15.0, Color32::WHITE, egui::Stroke::new(4.0, Color32::from_rgb(208, 33, 42)));
+                    let zahl = if meilen { (g * 0.621_371).round() } else { g.round() };
+                    p.text(
+                        mitte,
+                        Align2::CENTER_CENTER,
+                        format!("{zahl}"),
+                        FontId::proportional(13.0),
+                        Color32::from_gray(20),
+                    );
+                    if ueber {
+                        p.circle_stroke(mitte, 19.0, egui::Stroke::new(2.0, Color32::from_rgb(255, 107, 92)));
+                    }
+                }
+                Limit::Unbegrenzt => {
+                    // Ende aller Beschränkungen: weiß mit grauen Schrägstrichen
+                    p.circle(mitte, 15.0, Color32::WHITE, egui::Stroke::new(1.0, Color32::GRAY));
+                    for k in [-5.0, 0.0, 5.0] {
+                        p.line_segment(
+                            [mitte + vec2(-9.0 + k, 9.0 + k), mitte + vec2(9.0 + k, -9.0 + k)],
+                            egui::Stroke::new(1.5, Color32::GRAY),
+                        );
+                    }
+                }
+            }
+            x += 36.0;
+        }
+        x += 4.0;
     }
     let pfeil = |x: f32, links: bool, an: bool| {
         let c = if an { Color32::from_rgb(61, 220, 132) } else { Color32::from_rgb(57, 65, 75) };
@@ -1089,6 +1136,24 @@ impl eframe::App for App {
         };
         let fahrt = &bib.fahrten[w.fahrt];
         let t = w.zeit();
+        // Tempolimits: aus Datei (--tempolimits) oder – nach Zustimmung – aus dem Netz
+        let toleranz = self.einstellungen.toleranz_kmh;
+        let netz = self.einstellungen.tempolimits && karte::ONLINE;
+        if self.start.tempolimits.is_none() && !netz {
+            self.limits = None;
+        } else if self.limits.as_ref().is_none_or(|l| l.fahrt_start != fahrt.start_s) && !fahrt.gps.is_empty() {
+            self.limits = match &self.start.tempolimits {
+                Some(p) => Some(crate::limits::Limits::aus_datei(fahrt, p, toleranz)),
+                #[cfg(feature = "online-karte")]
+                None => Some(crate::limits::Limits::abrufen(fahrt, &ctx)),
+                #[cfg(not(feature = "online-karte"))]
+                None => None,
+            };
+        }
+        if let Some(l) = &mut self.limits {
+            l.pruefen(fahrt, toleranz);
+        }
+        let limit_jetzt = self.limits.as_ref().and_then(|l| l.bei(fahrt, t));
 
         // ---- rechts: Karte, Telemetrie, Ereignisse
         let mut sprung = None;
@@ -1156,6 +1221,18 @@ impl eframe::App for App {
                             ui.label(format!("{z} {e}"));
                             ui.end_row();
                         }
+                        if self.limits.is_some() {
+                            ui.label(tr.t("Erlaubt"));
+                            ui.label(match limit_jetzt {
+                                Some(Limit::Kmh(g)) => {
+                                    let (z, e) = texte::tempo(&tr, g, self.einstellungen.meilen);
+                                    format!("{z} {e}")
+                                }
+                                Some(Limit::Unbegrenzt) => tr.t("unbegrenzt").to_owned(),
+                                None => "–".to_owned(),
+                            });
+                            ui.end_row();
+                        }
                         if let Some(g) = &h.gang {
                             ui.label(tr.t("Gang"));
                             ui.label(g);
@@ -1179,6 +1256,25 @@ impl eframe::App for App {
                     });
                 } else {
                     ui.label(RichText::new("–").color(Color32::GRAY));
+                }
+                // Stand der Tempolimits und Hinweis auf die Datenqualität (L-11.3)
+                if let Some(l) = &self.limits {
+                    use crate::limits::Zustand;
+                    let text = match &l.zustand {
+                        Zustand::Laedt(n, g) => {
+                            tr.tf("Tempolimits werden geladen … {n}/{g}", &[("n", n.to_string()), ("g", g.to_string())])
+                        }
+                        Zustand::Fehler(e) => tr.tf("Tempolimits nicht verfügbar: {e}", &[("e", e.clone())]),
+                        Zustand::Fertig { .. } => format!(
+                            "{} · {}",
+                            tr.tf(
+                                "Tempolimits für {p} % der Strecke (OpenStreetMap, können fehlen oder veraltet sein)",
+                                &[("p", tr.zahl(l.abdeckung().unwrap_or(0.0) * 100.0, 0))],
+                            ),
+                            tr.tn("{n} Überschreitung", "{n} Überschreitungen", l.ueber().len())
+                        ),
+                    };
+                    ui.label(RichText::new(text).color(Color32::GRAY).small());
                 }
                 ui.add_space(8.0);
                 ui.heading(tr.t("Lesezeichen"));
@@ -1356,7 +1452,12 @@ impl eframe::App for App {
                 .zwischen(fahrt.start_s, fahrt.start_s + fahrt.dauer_s)
                 .map(|l| l.zeit_s - fahrt.start_s)
                 .collect();
-            if let Some(z) = zeitleiste::zeichnen(ui, fahrt, t, self.marken, &lz) {
+            let ueber: Vec<(f64, f64)> = self
+                .limits
+                .as_ref()
+                .map(|l| l.ueber().iter().map(|u| (u.von_s, u.bis_s)).collect())
+                .unwrap_or_default();
+            if let Some(z) = zeitleiste::zeichnen(ui, fahrt, t, self.marken, &lz, &ueber) {
                 sprung = Some(z);
             }
             ui.add_space(6.0);
@@ -1485,7 +1586,7 @@ impl eframe::App for App {
                                 if p.rolle == Rolle::Front
                                     && let Some(h) = hud_bei(&fahrt.hud, t)
                                 {
-                                    hud_zeichnen(ui, bild, h, &tr, meilen);
+                                    hud_zeichnen(ui, bild, h, &tr, meilen, limit_jetzt);
                                 }
                             }
                             (None, Err(e)) => {

@@ -4,7 +4,7 @@
 //! ```text
 //! dashcam-player [ORDNER] [--demo] [--sprache de|en] [--bildschirmfoto DATEI.png] [--nach-sekunden S] [--abspielen]
 //!                [--layout front|raster|bib] [--zeit S] [--marken IN,OUT] [--ohne-einstellungen]
-//!                [--fenster einstellungen|zuschnitt|import|hier|ereignisse|vergleich] [--online-karte]
+//!                [--fenster einstellungen|zuschnitt|import|hier|ereignisse|vergleich] [--online-karte] [--tempolimits DATEI.json]
 //! ```
 //! `--bildschirmfoto` speichert nach `--nach-sekunden` (Standard 3) ein Bild des Fensters und beendet das Programm –
 //! für automatische Tests auf einem Desktop.
@@ -44,6 +44,9 @@ fn start() -> Result<Start, String> {
                 )
             }
             "--online-karte" => s.online_karte = true,
+            "--tempolimits" => {
+                s.tempolimits = Some(PathBuf::from(a.next().ok_or("--tempolimits braucht eine Overpass-JSON-Datei")?))
+            }
             "--ohne-einstellungen" => s.ohne_einstellungen = true,
             "--marken" => {
                 let v = a.next().ok_or("--marken braucht IN,OUT")?;
@@ -56,7 +59,7 @@ fn start() -> Result<Start, String> {
             "--zeit" => s.zeit = Some(a.next().and_then(|v| v.parse().ok()).ok_or("--zeit braucht eine Zahl")?),
             "-h" | "--hilfe" | "--help" => {
                 println!(
-                    "dashcam-player [ORDNER] [--demo] [--sprache de|en] [--abspielen] [--layout front|raster|bib] [--zeit S] [--marken IN,OUT]\n               [--ohne-einstellungen] [--fenster einstellungen|zuschnitt|import|hier|ereignisse|vergleich] [--online-karte]\n               [--bildschirmfoto DATEI.png] [--nach-sekunden S]"
+                    "dashcam-player [ORDNER] [--demo] [--sprache de|en] [--abspielen] [--layout front|raster|bib] [--zeit S] [--marken IN,OUT]\n               [--ohne-einstellungen] [--fenster einstellungen|zuschnitt|import|hier|ereignisse|vergleich] [--online-karte] [--tempolimits DATEI.json]\n               [--bildschirmfoto DATEI.png] [--nach-sekunden S]"
                 );
                 std::process::exit(0);
             }

@@ -58,8 +58,9 @@ ungleich die ersten abweichenden Zeilen (ohne Pfade).
 
 ### D-5 Tempolimits mit echten Fahrten
 
-*Wartet auf die Funktion (Cloud-Sitzung baut sie gerade); vorher überspringen.* Online-Karte und Tempolimits
-zustimmen, 3 bekannte Fahrten öffnen: Stimmen die angezeigten Limits auf den Abschnitten, die du kennst (Ort,
+In den Einstellungen „Tempolimits aus OpenStreetMap abrufen“ einschalten (oder einmalig mit
+`--tempolimits` und einer gespeicherten Overpass-Antwort), dann 3 bekannte Fahrten öffnen. Zuerst prüfen, ob der Abruf überhaupt klappt (in der Cloud bricht der Proxy die
+Verbindung zu `overpass-api.de` ab): Stimmen die angezeigten Limits auf den Abschnitten, die du kennst (Ort,
 Landstraße, Autobahn)? Wie viele Abschnitte haben kein Limit? Ergebnis: Trefferquote grob in %, Auffälligkeiten
 (Kreuzungen, Parallelstraßen). Keine Orte ins Repository.
 

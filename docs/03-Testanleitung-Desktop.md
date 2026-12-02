@@ -142,6 +142,8 @@ Wayland mit dem Nutzer zusammen – prüfen:
 - [ ] Perspektiven haben das Format ihres Videos (16:9, Tesla 4:3) ohne schwarze Balken; Programmfenster
       vergrößern ordnet neu an; Rechtsklick ins Bild: Spiegeln, Drehen (bleibt je Rolle gemerkt), Standbild,
       ganze Ansicht als Bild
+- [ ] Tempolimits mit Testdaten: `--demo --tempolimits testdaten/tempolimits_demo.json` → Schild 50 bzw. 100 in der
+      Einblendung, Zeile „Erlaubt“, rote Balken in der Zeitleiste bei Überschreitung
 - [ ] Export GPX/KML/CSV (ganze Fahrt bzw. In/Out) lässt sich in einem Kartenprogramm öffnen
 - [ ] J/K/L: K Pause, L abspielen bzw. schneller, J langsamer bzw. 5 s zurück
 - [ ] Leertaste startet/stoppt, `,`/`.` ein Bild zurück/vor, Pfeiltasten springen 2 s, `B` setzt ein Lesezeichen

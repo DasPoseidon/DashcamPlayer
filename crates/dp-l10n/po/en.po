@@ -628,3 +628,33 @@ msgstr "{m} m from the chosen place"
 
 msgid "Die zweite Fahrt hat diese Stelle nicht."
 msgstr "The second trip does not cover this point."
+
+msgid "Erlaubt"
+msgstr "Limit"
+
+msgid "unbegrenzt"
+msgstr "unlimited"
+
+msgid "Tempolimits aus OpenStreetMap abrufen (gefahren vs. erlaubt)"
+msgstr "Fetch speed limits from OpenStreetMap (driven vs. allowed)"
+
+msgid "Sendet den Kartenausschnitt der Fahrt an die Overpass-API. Die Daten können unvollständig oder veraltet sein."
+msgstr "Sends the trip's map area to the Overpass API. The data may be incomplete or outdated."
+
+msgid "Toleranz für Überschreitungen"
+msgstr "Tolerance for speeding"
+
+msgid "Tempolimits werden geladen … {n}/{g}"
+msgstr "Loading speed limits … {n}/{g}"
+
+msgid "Tempolimits nicht verfügbar: {e}"
+msgstr "Speed limits unavailable: {e}"
+
+msgid "Tempolimits für {p} % der Strecke (OpenStreetMap, können fehlen oder veraltet sein)"
+msgstr "Speed limits for {p} % of the route (OpenStreetMap, may be missing or outdated)"
+
+msgid "{n} Überschreitung"
+msgstr "{n} time over the limit"
+
+msgid "{n} Überschreitungen"
+msgstr "{n} times over the limit"

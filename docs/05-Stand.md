@@ -16,7 +16,7 @@ Rechnern mit echten Clips steht der Test noch aus (`03-Testanleitung-Desktop.md`
 | L-8 Filtern, Suchen | ◐ | Tag, nur gesicherte ✔; Kalender, Orte, Freitext |
 | L-9 „Was war hier?“ | ✔ | Zeitraum-Schieber |
 | L-10 Durchfahrten vergleichen | ◐ | zwei Durchfahrten aus „Was war hier?“, ortsgleich synchron, Zeitdifferenz ✔; mehr als zwei, Einstieg aus zwei markierten Fahrten, nur Telemetrie |
-| L-11 Gefahren vs. erlaubt | – | |
+| L-11 Gefahren vs. erlaubt | ◐ | Overpass nach Zustimmung, Zwischenspeicher je Zelle, Zuordnung mit Fahrtrichtung, Schild im HUD, Überschreitungen in der Zeitleiste, Toleranz einstellbar ✔ (hier nur mit nachgebauten Daten geprüft – Overpass über den Cloud-Proxy nicht erreichbar); Marker auf der Karte, Offline-Vorabladen |
 | L-12 Interessante Stellen | ◐ | In/Out um Ereignis ✔; eigene Signale, Annehmen/Verwerfen |
 | L-13 Zuschnitt | ✔ | paketgenau wie ffmpeg; Namensvorlage, Ausschnitte als eigene Einträge |
 | L-14 Einsendung | – | |
