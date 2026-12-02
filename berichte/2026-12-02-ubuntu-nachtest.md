@@ -89,7 +89,12 @@ Version 4 → 5; vermutlich Ortsnamen/GPS-Filter). Zweites Öffnen weiter schnel
   120 → 104/129, unbegrenzt → 122/131 (33,5 % der Punkte, Autobahn), ohne Limit 20,2 %.
   Auffällig: auf „30“ zugeordnete Punkte mit p90 79 km/h → einzelne Fehlzuordnungen (vermutlich Parallel- oder
   Anliegerstraßen neben schnellen Straßen).
-- Fahrt D (179 min): Abruf lief bei Testende noch (Overpass sehr langsam) – Ergebnis folgt ggf.
+- Fahrt D (179 min): **71/71 Zellen, 0 fehlen**; Abruf 2587 s (~43 min, Overpass sehr langsam).
+  Mit Limit 67 %, 124 Limitwechsel (davon 29 Flattern), > 30 km/h über Limit 1,1 %, 21 Überschreitungen.
+  Tempo je Limitklasse (median / p90): 50 → 7/47 (viel Stau/Stand), 80 → 69/81, 100 → 99/117, 120 → 96/121,
+  unbegrenzt → 117/131 (31 %), ohne Limit 32,6 % (median 102 → vermutlich Autobahnabschnitte ohne `maxspeed`).
+  Einzelne Fehlzuordnungen: 10 km/h-Punkte mit 112 km/h, 70 → median 120, 30/60 mit p90 120+ → Zuordnung zu
+  Nebenstraßen neben der Autobahn (Rastplatz, Parallelweg).
 - Ausgewertet mit einem kleinen Prüfprogramm, das `dp_tempolimit::Abruf` und `zuordnen` des aktuellen Stands nutzt
   (Player selbst zeigte bei den Testfahrten Abdeckung 90–100 %, Schild in der Einblendung).
 
