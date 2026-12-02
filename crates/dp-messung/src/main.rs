@@ -19,6 +19,8 @@ struct Optionen {
     sekunden: f64,
     tempo: f64,
     max_breite: Option<u32>,
+    /// Hardware-Dekodierung versuchen.
+    hw: bool,
     spruenge: usize,
     durchsatz: bool,
     testbild: usize,
@@ -33,6 +35,7 @@ fn optionen() -> Result<Optionen, String> {
         sekunden: 10.0,
         tempo: 1.0,
         max_breite: None,
+        hw: false,
         spruenge: 5,
         durchsatz: false,
         testbild: 0,
@@ -46,6 +49,7 @@ fn optionen() -> Result<Optionen, String> {
         match x.as_str() {
             "--sekunden" => o.sekunden = wert(&x)?.parse().map_err(|_| "--sekunden: Zahl")?,
             "--tempo" => o.tempo = wert(&x)?.parse().map_err(|_| "--tempo: Zahl")?,
+            "--hw" => o.hw = true,
             "--max-breite" => o.max_breite = Some(wert(&x)?.parse().map_err(|_| "--max-breite: Zahl")?),
             "--spruenge" => o.spruenge = wert(&x)?.parse().map_err(|_| "--spruenge: Zahl")?,
             "--durchsatz" => o.durchsatz = true,
@@ -93,15 +97,29 @@ fn fabriken(o: &Optionen) -> Result<Vec<(String, Fabrik)>, String> {
     }
     #[cfg(feature = "ffmpeg")]
     for p in &o.dateien {
-        let (p2, max) = (p.clone(), o.max_breite);
+        let (p2, max, hw) = (p.clone(), o.max_breite, o.hw);
         aus.push((
             p.display().to_string(),
-            Box::new(
-                move || Ok(Box::new(dp_wiedergabe::ffmpeg::FfmpegDekoder::oeffnen(&p2, max)?) as Box<dyn Dekoder>),
-            ),
+            Box::new(move || {
+                Ok(Box::new(dp_wiedergabe::ffmpeg::FfmpegDekoder::oeffnen_mit(&p2, max, hw)?) as Box<dyn Dekoder>)
+            }),
         ));
     }
     Ok(aus)
+}
+
+/// Wie jede Perspektive tatsächlich dekodiert wird (`software`, `vaapi`, `testbild` …).
+fn dekodierung(o: &Optionen) -> Value {
+    #[cfg_attr(not(feature = "ffmpeg"), allow(unused_mut))]
+    let mut v: Vec<Value> = (0..o.testbild).map(|_| json!("testbild")).collect();
+    #[cfg(feature = "ffmpeg")]
+    for p in &o.dateien {
+        v.push(match dp_wiedergabe::ffmpeg::FfmpegDekoder::oeffnen_mit(p, o.max_breite, o.hw) {
+            Ok(d) => json!(dp_wiedergabe::Dekoder::art(&d)),
+            Err(e) => json!(format!("fehler: {e}")),
+        });
+    }
+    Value::Array(v)
 }
 
 fn perzentil(mut v: Vec<f64>, p: f64) -> Option<f64> {
@@ -276,7 +294,8 @@ fn messen(o: &Optionen) -> Result<Value, String> {
     Ok(json!({
         "werkzeug": concat!("dp-messung ", env!("CARGO_PKG_VERSION")),
         "rechner": rechner(),
-        "einstellungen": {"sekunden": o.sekunden, "tempo": o.tempo, "max_breite": o.max_breite, "spruenge": o.spruenge},
+        "einstellungen": {"sekunden": o.sekunden, "tempo": o.tempo, "max_breite": o.max_breite, "spruenge": o.spruenge, "hw": o.hw},
+        "dekodierung": dekodierung(o),
         "oeffnen_ms": ms(Some(geoeffnet)),
         "erstes_bild_ms": erstes.iter().map(|x| ms(*x)).collect::<Vec<_>>(),
         "wiedergabe": wiedergabe,

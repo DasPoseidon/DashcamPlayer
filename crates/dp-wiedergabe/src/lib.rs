@@ -16,6 +16,8 @@ mod uhr;
 
 #[cfg(feature = "ffmpeg")]
 pub mod ffmpeg;
+#[cfg(feature = "ffmpeg")]
+mod roh;
 
 pub use dekoder::{Bild, Dekoder, Fehler, StromInfo, Testbild};
 pub use kette::Kette;

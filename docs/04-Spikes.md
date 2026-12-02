@@ -12,8 +12,13 @@ Werkzeug: `dp-messung` (Anleitung: `docs/03-Testanleitung-Desktop.md` §3.1).
 | Debian-Desktop | **offen** – Messung durch den Test-Agenten |
 | Windows | offen (FFmpeg-Anbindung noch nicht festgelegt) |
 
-Vorläufige Folgerung: Proxy bzw. verkleinerte Darstellung für nicht fokussierte Perspektiven ist Pflicht;
-Hardware-Dekodierung (VA-API/D3D11VA/VideoToolbox) vor M3 angehen.
+Vorläufige Folgerung: Proxy bzw. verkleinerte Darstellung für nicht fokussierte Perspektiven ist Pflicht.
+
+**Hardware-Dekodierung** ist eingebaut (`FfmpegDekoder::oeffnen_mit(…, hardware)`, `dp-messung --hw`, Einstellung im
+Player, Standard an): VA-API/CUDA unter Linux, D3D11VA/DXVA2 unter Windows, VideoToolbox unter macOS; Gerät über
+`hw_device_ctx`, Bilder per `av_hwframe_transfer_data` in den Hauptspeicher, dann wie bisher nach RGBA. Ohne
+passendes Gerät Software. Hier (Container ohne GPU) nur der Rückfall geprüft – **Messung mit Hardware offen**
+(Debian-Desktop). Nächster Schritt danach: Zero-Copy (NV12 direkt als Textur, Umrechnung im Shader).
 
 ## S6 – Verlustfreier Zuschnitt über libav
 

@@ -8,6 +8,8 @@ Optionen:
   --sekunden S      Wiedergabe-Dauer der Messung (Standard 10)
   --tempo T         Abspieltempo (Standard 1)
   --max-breite B    Bilder auf diese Breite verkleinern (≈ Proxy-Wiedergabe)
+  --hw              Hardware-Dekodierung versuchen (VA-API/CUDA, D3D11VA, VideoToolbox); welche tatsächlich
+                    lief, steht in „dekodierung“
   --spruenge N      Anzahl Sprünge an zufällige Stellen (Standard 5)
   --durchsatz       zusätzlich reinen Dekodier-Durchsatz messen
   --groesse BxH     Testbild-Größe (Standard 1920x1080)

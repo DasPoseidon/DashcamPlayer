@@ -10,11 +10,11 @@ Desktop-Tests auf echten Rechnern: **`docs/03-Testanleitung-Desktop.md`** (bei e
   eigenen Repo **`dashcam-core`** (`dc-*`-Crates), eingebunden als Git-Abhängigkeit mit fester `rev` in
   `Cargo.toml`. Änderungen an der Auswertung gehören dorthin, nicht hierher.
 - `crates/dp-wiedergabe` – Uhr, Dekoder-Schnittstelle, Kette über Dateien, Strom (Dekoder-Thread), FFmpeg-Dekoder
-  (Feature `ffmpeg`).
+  (Feature `ffmpeg`) mit optionaler Hardware-Dekodierung (`unsafe` nur im Modul `roh`).
 - `crates/dp-bibliothek` – Ordner einlesen, Analyse-Zwischenspeicher, Fahrten, Demo-Bibliothek.
 - `crates/dp-l10n` – Übersetzung (gettext-PO, `po/en.po`); Quelltexte sind Deutsch.
 - `crates/dp-schnitt` – verlustfreier Zuschnitt über libav; Test `vergleich` prüft paketgenau gegen die
-  ffmpeg-Kommandozeile (Spike S6). Einzige Stelle mit `unsafe` (Modul `roh`).
+  ffmpeg-Kommandozeile (Spike S6). `unsafe` nur im Modul `roh`.
 - `crates/dp-import` – Speicherkarte erkennen, nur gesicherte Aufnahmen kopieren und prüfen (BLAKE3); schreibt nie
   auf die Karte.
 - `crates/dp-kacheln` – Kartenkacheln (Web-Mercator, Laden, Zwischenspeicher); Netz nur nach Zustimmung.

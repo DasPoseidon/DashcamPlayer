@@ -19,6 +19,8 @@ pub struct Einstellungen {
     pub import_nur_gesicherte: bool,
     /// Kartenkacheln aus dem Internet laden – nur nach Zustimmung (L-0.4).
     pub online_karte: bool,
+    /// Videos über die Grafikhardware dekodieren (Rückfall auf Software).
+    pub hardware_dekodierung: bool,
     /// Größte Lücke zwischen Clips, die noch zur selben Fahrt zählt (s).
     pub max_luecke_s: f64,
     pub automatik: Automatik,
@@ -50,6 +52,7 @@ impl Default for Einstellungen {
             bibliothek_ordner: dirs::video_dir().map(|d| d.join("Dashcam")),
             import_nur_gesicherte: true,
             online_karte: false,
+            hardware_dekodierung: true,
             max_luecke_s: 300.0,
             automatik: Automatik::default(),
         }

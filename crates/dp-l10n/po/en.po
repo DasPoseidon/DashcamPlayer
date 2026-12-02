@@ -502,3 +502,12 @@ msgstr "In/Out"
 
 msgid "In- und Out-Punkt um das Ereignis setzen (10 s davor bis 5 s danach)"
 msgstr "Set in and out points around the event (10 s before to 5 s after)"
+
+msgid "Wiedergabe"
+msgstr "Playback"
+
+msgid "Hardware-Dekodierung (Grafikkarte)"
+msgstr "Hardware decoding (graphics card)"
+
+msgid "Wirkt beim nächsten Öffnen einer Fahrt. Bei Bildfehlern abschalten."
+msgstr "Takes effect the next time a trip is opened. Switch off if the picture is corrupted."

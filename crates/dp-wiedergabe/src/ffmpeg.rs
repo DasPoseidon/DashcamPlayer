@@ -1,9 +1,13 @@
-//! Dekoder über die FFmpeg-Bibliotheken (libavformat/libavcodec/libswscale), Software-Dekodierung.
+//! Dekoder über die FFmpeg-Bibliotheken (libavformat/libavcodec/libswscale).
 //!
-//! Hardware-Beschleunigung (VA-API, VideoToolbox, D3D11VA) und Zero-Copy auf die GPU folgen nach Spike S1; diese
-//! Fassung liefert RGBA-Bilder, auf Wunsch verkleinert (`max_breite` – entspricht einer Proxy-Wiedergabe).
+//! Auf Wunsch mit Hardware-Dekodierung (VA-API/CUDA unter Linux, D3D11VA/DXVA2 unter Windows, VideoToolbox unter
+//! macOS): Die Bilder werden dann aus dem Grafikspeicher geholt (meist NV12) und wie sonst in RGBA umgerechnet.
+//! Gibt es kein passendes Gerät, wird in Software dekodiert; scheitert die Hardware erst beim Dekodieren, meldet der
+//! Dekoder einen Fehler (Einstellung „Hardware-Dekodierung“ abschalten). Zero-Copy auf die GPU folgt später. Ausgabe auf Wunsch
+//! verkleinert (`max_breite` – entspricht einer Proxy-Wiedergabe).
 
 use crate::dekoder::{Bild, Dekoder, Fehler, StromInfo};
+use crate::roh;
 use ffmpeg_next as ff;
 use std::collections::VecDeque;
 use std::path::Path;
@@ -19,7 +23,10 @@ static INIT: Once = Once::new();
 pub struct FfmpegDekoder {
     eingabe: ff::format::context::Input,
     dekoder: ff::decoder::Video,
-    skalierer: ff::software::scaling::Context,
+    /// Wird beim ersten Bild angelegt – erst dann ist das tatsächliche Pixelformat bekannt.
+    skalierer: Option<ff::software::scaling::Context>,
+    /// Gerät der Hardware-Dekodierung; muss den Dekoder überleben.
+    geraet: Option<roh::Geraet>,
     spur: usize,
     zeitbasis: f64,
     start_s: f64,
@@ -31,8 +38,14 @@ pub struct FfmpegDekoder {
 }
 
 impl FfmpegDekoder {
-    /// Öffnet eine Datei. `max_breite` verkleinert die Ausgabe (Seitenverhältnis bleibt, gerade Maße).
+    /// Öffnet eine Datei (Software-Dekodierung). `max_breite` verkleinert die Ausgabe (Seitenverhältnis bleibt,
+    /// gerade Maße).
     pub fn oeffnen(pfad: &Path, max_breite: Option<u32>) -> Result<Self, Fehler> {
+        Self::oeffnen_mit(pfad, max_breite, false)
+    }
+
+    /// Wie [`Self::oeffnen`], mit `hardware` zuerst über die Grafikhardware.
+    pub fn oeffnen_mit(pfad: &Path, max_breite: Option<u32>, hardware: bool) -> Result<Self, Fehler> {
         INIT.call_once(|| {
             let _ = ff::init();
             ff::util::log::set_level(ff::util::log::Level::Error);
@@ -50,28 +63,24 @@ impl FfmpegDekoder {
         };
         let rate = strom.avg_frame_rate();
         let bilder_je_s = if rate.denominator() > 0 && rate.numerator() > 0 { f64::from(rate) } else { 30.0 };
-        let kontext = ff::codec::context::Context::from_parameters(strom.parameters()).map_err(f)?;
-        let mut dekoder = kontext.decoder().video().map_err(f)?;
-        dekoder.set_threading(ff::threading::Config { kind: ff::threading::Type::Frame, count: 0 });
+        let mut kontext = ff::codec::context::Context::from_parameters(strom.parameters()).map_err(f)?;
+        let geraet = if hardware { roh::geraet_fuer(strom.parameters().id()) } else { None };
+        if let Some(g) = &geraet {
+            roh::anhaengen(&mut kontext, g);
+        } else {
+            kontext.set_threading(ff::threading::Config { kind: ff::threading::Type::Frame, count: 0 });
+        }
+        let dekoder = kontext.decoder().video().map_err(f)?;
         let (b, h) = (dekoder.width(), dekoder.height());
         let (zb, zh) = match max_breite {
             Some(m) if m < b && m > 0 => (m & !1, ((u64::from(h) * u64::from(m) / u64::from(b)) as u32).max(2) & !1),
             _ => (b, h),
         };
-        let skalierer = ff::software::scaling::Context::get(
-            dekoder.format(),
-            b,
-            h,
-            ff::format::Pixel::RGBA,
-            zb,
-            zh,
-            ff::software::scaling::Flags::BILINEAR,
-        )
-        .map_err(f)?;
         Ok(Self {
             eingabe,
             dekoder,
-            skalierer,
+            skalierer: None,
+            geraet,
             spur,
             zeitbasis,
             start_s,
@@ -100,8 +109,30 @@ impl FfmpegDekoder {
                 continue; // nach dem Sprung: Bilder vor dem Ziel nur dekodieren, nicht ausgeben
             }
             self.ziel_s = None;
+            // Aus dem Grafikspeicher holen
+            let mut geladen = ff::util::frame::Video::empty();
+            let quelle = if roh::ist_hardware_bild(&roh) {
+                roh::herunterladen(&roh, &mut geladen).map_err(|e| Fehler(format!("Hardware-Dekodierung: {e}")))?;
+                &geladen
+            } else {
+                &roh
+            };
+            if self.skalierer.is_none() {
+                self.skalierer = Some(
+                    ff::software::scaling::Context::get(
+                        quelle.format(),
+                        quelle.width(),
+                        quelle.height(),
+                        ff::format::Pixel::RGBA,
+                        self.info.breite,
+                        self.info.hoehe,
+                        ff::software::scaling::Flags::BILINEAR,
+                    )
+                    .map_err(f)?,
+                );
+            }
             let mut rgba = ff::util::frame::Video::empty();
-            self.skalierer.run(&roh, &mut rgba).map_err(f)?;
+            self.skalierer.as_mut().expect("angelegt").run(quelle, &mut rgba).map_err(f)?;
             let (b, h) = (self.info.breite as usize, self.info.hoehe as usize);
             let zeile = rgba.stride(0);
             let daten = rgba.data(0);
@@ -117,6 +148,10 @@ impl FfmpegDekoder {
 impl Dekoder for FfmpegDekoder {
     fn info(&self) -> StromInfo {
         self.info
+    }
+
+    fn art(&self) -> &'static str {
+        self.geraet.as_ref().map_or("software", |g| g.name)
     }
 
     fn suchen(&mut self, t_s: f64) -> Result<(), Fehler> {
@@ -186,5 +221,20 @@ mod tests {
         d.suchen(2.0).unwrap();
         let b = d.naechstes().unwrap().unwrap();
         assert!((b.zeit_s - 2.0).abs() < 0.03, "{}", b.zeit_s);
+        assert_eq!(d.art(), "software");
+    }
+
+    /// Mit Hardware-Wunsch: ohne passende Hardware (z. B. in der CI) wird in Software dekodiert; mit Hardware
+    /// müssen dieselben Bilder herauskommen.
+    #[test]
+    fn hardware_wunsch_liefert_bilder() {
+        let mut d = FfmpegDekoder::oeffnen_mit(&testdatei(), Some(80), true).unwrap();
+        let mut n = 0;
+        while let Some(b) = d.naechstes().unwrap() {
+            assert_eq!(b.rgba.len(), 80 * 60 * 4);
+            n += 1;
+        }
+        assert_eq!(n, 108, "Dekodierung über {}", d.art());
+        eprintln!("Dekodierung: {}", d.art());
     }
 }

@@ -94,6 +94,9 @@ Für jede Zeile die JSON-Ausgabe speichern (`> /tmp/s1-NAME.json`) und im Berich
 | 4K ×2 | `./target/release/dp-messung --sekunden 20 FRONT_4K.MP4 HECK.MP4` |
 | 4K ×2 Proxy | wie oben mit `--max-breite 1280` |
 | Tempo 4× | `--tempo 4` mit der Tesla-Aufnahme |
+| … mit Hardware | jede Zeile zusätzlich mit `--hw` (vorher `sudo apt-get install -y vainfo intel-media-va-driver mesa-va-drivers` bzw. passender Treiber; `vainfo` ins Protokoll) |
+
+In der Ausgabe steht unter `dekodierung`, ob tatsächlich `vaapi`/`cuda` oder doch `software` lief.
 
 Erfolgskriterium (Projektplan, Spike S1): `bewertung.fluessig` und `bewertung.sprung_unter_300ms` sind `true`.
 Vergleichswerte aus dem Cloud-Container (nur CPU, 4 Kerne): 1 × 4K HEVC ≈ 0,85 × Echtzeit; 2 × 4K ruckeln; mit
@@ -135,6 +138,7 @@ Wayland mit dem Nutzer zusammen – prüfen:
       Kacheln aus `~/.cache/dashcam-player/kacheln`
 - [ ] „Was war hier?“: Rechtsklick auf die Karte, Radius wählen; Liste nennt alle Durchfahrten (auch anderer
       Fahrten desselben Ordners) mit Richtung; Klick springt in die richtige Fahrt an die Stelle
+- [ ] Hardware-Dekodierung an/aus (Einstellungen) → Bild gleich, CPU-Last (`top`) deutlich niedriger mit Hardware
 - [ ] Einstellungen: jeder Schalter wirkt (z. B. „zuletzt geöffneten Ordner einlesen“ aus → Neustart startet leer)
 
 ### 3.4 Zuschnitt (mit echten Clips, Ziel nach `/tmp`!)

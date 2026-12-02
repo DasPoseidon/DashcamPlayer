@@ -16,5 +16,9 @@ ffmpeg = ["dep:ffmpeg-next"]
 [dependencies]
 ffmpeg-next = { version = "9", optional = true }
 
-[lints]
-workspace = true
+# Eigene Lint-Regeln: Hardware-Dekodierung braucht wenige `unsafe`-Zugriffe (Modul `roh`), sonst verboten.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }

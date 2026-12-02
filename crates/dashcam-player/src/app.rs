@@ -143,7 +143,7 @@ impl App {
 
     fn fahrt_waehlen(&mut self, i: usize) {
         let Some(b) = &self.bibliothek else { return };
-        let mut w = Wiedergabe::neu(b, i);
+        let mut w = Wiedergabe::neu(b, i, self.einstellungen.hardware_dekodierung);
         w.tempo(self.tempo);
         if let Some(z) = self.start.zeit {
             w.suchen(z);
@@ -337,6 +337,14 @@ impl App {
                 ui.checkbox(
                     &mut e.automatik.karten_erkennen,
                     tr.t("Eingesteckte Speicherkarten erkennen und Import anbieten"),
+                );
+                ui.add_space(8.0);
+                ui.heading(tr.t("Wiedergabe"));
+                ui.checkbox(&mut e.hardware_dekodierung, tr.t("Hardware-Dekodierung (Grafikkarte)"));
+                ui.label(
+                    RichText::new(tr.t("Wirkt beim nächsten Öffnen einer Fahrt. Bei Bildfehlern abschalten."))
+                        .color(Color32::GRAY)
+                        .small(),
                 );
                 ui.add_space(8.0);
                 ui.heading(tr.t("Netz"));

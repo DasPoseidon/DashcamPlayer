@@ -24,20 +24,26 @@ pub struct Wiedergabe {
     pub perspektiven: Vec<Perspektive>,
 }
 
-fn oeffnen(q: &Quelle) -> Result<Box<dyn Dekoder>, Fehler> {
+fn oeffnen(q: &Quelle, hardware: bool) -> Result<Box<dyn Dekoder>, Fehler> {
     match q {
         Quelle::Testbild { farbe, breite, hoehe, bilder_je_s } => {
             Ok(Box::new(Testbild::neu(*breite, *hoehe, *bilder_je_s, 1e9, *farbe)))
         }
         #[cfg(feature = "ffmpeg")]
-        Quelle::Datei(p) => Ok(Box::new(dp_wiedergabe::ffmpeg::FfmpegDekoder::oeffnen(p, Some(MAX_BREITE))?)),
+        Quelle::Datei(p) => {
+            Ok(Box::new(dp_wiedergabe::ffmpeg::FfmpegDekoder::oeffnen_mit(p, Some(MAX_BREITE), hardware)?))
+        }
         #[cfg(not(feature = "ffmpeg"))]
-        Quelle::Datei(p) => Err(Fehler(format!("{}: ohne FFmpeg gebaut", p.display()))),
+        Quelle::Datei(p) => {
+            let _ = hardware;
+            Err(Fehler(format!("{}: ohne FFmpeg gebaut", p.display())))
+        }
     }
 }
 
 impl Wiedergabe {
-    pub fn neu(bib: &Bibliothek, fahrt: usize) -> Self {
+    /// `hardware`: Hardware-Dekodierung versuchen (Rückfall auf Software ohne passendes Gerät).
+    pub fn neu(bib: &Bibliothek, fahrt: usize, hardware: bool) -> Self {
         let f = &bib.fahrten[fahrt];
         let perspektiven = f
             .spuren
@@ -49,7 +55,7 @@ impl Wiedergabe {
                 let (b, h) = (u32::from(a.breite).max(2), u32::from(a.hoehe).max(2));
                 let fps = a.bilder_je_s.unwrap_or(30.0);
                 let strom = Strom::starten(move || {
-                    let k = Kette::neu(&teile, (b, h, fps), Box::new(move |i| oeffnen(&quellen[i])));
+                    let k = Kette::neu(&teile, (b, h, fps), Box::new(move |i| oeffnen(&quellen[i], hardware)));
                     Ok(Box::new(k) as Box<dyn Dekoder>)
                 });
                 Perspektive {

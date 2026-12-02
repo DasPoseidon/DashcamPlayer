@@ -46,6 +46,10 @@ pub trait Dekoder {
     fn suchen(&mut self, t_s: f64) -> Result<(), Fehler>;
     /// Nächstes Bild in Anzeigereihenfolge; `None` am Ende.
     fn naechstes(&mut self) -> Result<Option<Bild>, Fehler>;
+    /// Wie dekodiert wird, z. B. `software`, `vaapi`, `testbild` – für Messungen und Anzeige.
+    fn art(&self) -> &'static str {
+        ""
+    }
 }
 
 /// Dekoder ohne Datei: erzeugt ein bewegtes Testbild (Balken, laufender Streifen). Für Tests, Demo und Messungen
@@ -92,6 +96,10 @@ impl Testbild {
 }
 
 impl Dekoder for Testbild {
+    fn art(&self) -> &'static str {
+        "testbild"
+    }
+
     fn info(&self) -> StromInfo {
         self.info
     }
