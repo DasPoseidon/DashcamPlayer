@@ -26,6 +26,20 @@ pub fn zeichnen(ui: &mut egui::Ui, fahrt: &Fahrt, t: f64, marken: (Option<f64>, 
             p.rect_filled(r, 0.0, Color32::from_rgb(30, 58, 92));
         }
     }
+    // Tempoverlauf als dünne Kurve (oben = schnellstes Tempo der Fahrt)
+    let hoechstes = fahrt.gps.iter().filter_map(|g| g.kmh).fold(0.0f64, f64::max);
+    if hoechstes > 1.0 {
+        let schritt = (fahrt.gps.len() / (rect.width() as usize).max(1)).max(1);
+        let punkte: Vec<egui::Pos2> = fahrt
+            .gps
+            .iter()
+            .step_by(schritt)
+            .filter_map(|g| {
+                Some(pos2(x(g.t_s), rect.bottom() - 3.0 - (g.kmh? / hoechstes) as f32 * (rect.height() - 8.0)))
+            })
+            .collect();
+        p.add(egui::Shape::line(punkte, Stroke::new(1.2, Color32::from_rgba_unmultiplied(160, 200, 255, 140))));
+    }
     for (a, b) in &fahrt.luecken {
         let r = Rect::from_x_y_ranges(x(*a)..=x(*b), rect.y_range());
         p.rect_filled(r, 0.0, Color32::from_rgb(42, 47, 55));
