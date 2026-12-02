@@ -7,6 +7,7 @@ pub const BLAU: Color32 = Color32::from_rgb(0, 118, 222);
 pub const ORANGE: Color32 = Color32::from_rgb(255, 138, 0);
 pub const ROT: Color32 = Color32::from_rgb(255, 107, 92);
 pub const LESEZEICHEN: Color32 = Color32::from_rgb(140, 198, 255);
+pub const GRUEN: Color32 = Color32::from_rgb(61, 220, 132);
 
 /// Zeichnet die Zeitleiste mit In/Out-Marken; liefert die gewünschte Zeit, wenn geklickt/gezogen wurde.
 pub fn zeichnen(
@@ -22,28 +23,35 @@ pub fn zeichnen(
     let p = ui.painter_at(rect);
     let dauer = fahrt.dauer_s.max(0.001);
     let x = |s: f64| rect.left() + (s / dauer).clamp(0.0, 1.0) as f32 * rect.width();
-    p.rect_filled(rect, 6.0, Color32::from_rgb(20, 23, 27));
+    // Farben je Erscheinungsbild: (dunkel, hell)
+    let d = ui.visuals().dark_mode;
+    let je = |a: (u8, u8, u8), b: (u8, u8, u8)| {
+        crate::farben::je(d, Color32::from_rgb(a.0, a.1, a.2), Color32::from_rgb(b.0, b.1, b.2))
+    };
+    let akzent = |c: Color32| crate::farben::passend(d, c);
+    let vorn = je((255, 255, 255), (25, 30, 36));
+    p.rect_filled(rect, 6.0, je((20, 23, 27), (226, 230, 235)));
     p.line_segment(
         [pos2(rect.left(), rect.center().y), pos2(rect.right(), rect.center().y)],
-        Stroke::new(3.0, Color32::from_rgb(58, 69, 82)),
+        Stroke::new(3.0, je((58, 69, 82), (190, 198, 208))),
     );
     // Videobereiche (blau) und Abschnitte nur mit GPS (grau gestreift), über alle Perspektiven
     for s in &fahrt.spuren {
         for teil in &s.teile {
             let r = Rect::from_x_y_ranges(x(teil.start_s)..=x(teil.start_s + teil.dauer_s), rect.y_range());
             if teil.nur_telemetrie {
-                p.rect_filled(r, 0.0, Color32::from_rgb(36, 42, 50));
+                p.rect_filled(r, 0.0, je((36, 42, 50), (214, 219, 225)));
                 let streifen = p.with_clip_rect(r);
                 let mut sx = r.left() - r.height();
                 while sx < r.right() {
                     streifen.line_segment(
                         [pos2(sx, r.bottom()), pos2(sx + r.height(), r.top())],
-                        Stroke::new(1.0, Color32::from_rgb(58, 66, 78)),
+                        Stroke::new(1.0, je((58, 66, 78), (186, 194, 204))),
                     );
                     sx += 7.0;
                 }
             } else {
-                p.rect_filled(r, 0.0, Color32::from_rgb(30, 58, 92));
+                p.rect_filled(r, 0.0, je((30, 58, 92), (178, 208, 240)));
             }
         }
     }
@@ -59,18 +67,28 @@ pub fn zeichnen(
                 Some(pos2(x(g.t_s), rect.bottom() - 3.0 - (g.kmh? / hoechstes) as f32 * (rect.height() - 8.0)))
             })
             .collect();
-        p.add(egui::Shape::line(punkte, Stroke::new(1.2, Color32::from_rgba_unmultiplied(160, 200, 255, 140))));
+        p.add(egui::Shape::line(
+            punkte,
+            Stroke::new(
+                1.2,
+                crate::farben::je(
+                    d,
+                    Color32::from_rgba_unmultiplied(160, 200, 255, 140),
+                    Color32::from_rgba_unmultiplied(20, 70, 140, 160),
+                ),
+            ),
+        ));
     }
     for (a, b) in &fahrt.luecken {
         let r = Rect::from_x_y_ranges(x(*a)..=x(*b), rect.y_range());
-        p.rect_filled(r, 0.0, Color32::from_rgb(42, 47, 55));
+        p.rect_filled(r, 0.0, je((42, 47, 55), (205, 210, 216)));
     }
     for e in &fahrt.ereignisse {
         let mx = x(e.t_s);
         let mitte = pos2(mx, rect.top() + 11.0);
         match e.art {
             FahrtEreignisArt::Gesichert(_) | FahrtEreignisArt::Parkmodus => {
-                p.circle(mitte, 6.0, ORANGE, Stroke::new(2.0, Color32::from_rgb(15, 17, 20)));
+                p.circle(mitte, 6.0, ORANGE, Stroke::new(2.0, je((15, 17, 20), (255, 255, 255))));
             }
             FahrtEreignisArt::GSpitze { .. }
             | FahrtEreignisArt::StarkesBremsen { .. }
@@ -78,14 +96,14 @@ pub fn zeichnen(
                 p.rect_stroke(
                     Rect::from_center_size(mitte, vec2(10.0, 10.0)),
                     2.0,
-                    Stroke::new(2.0, Color32::WHITE),
+                    Stroke::new(2.0, vorn),
                     StrokeKind::Inside,
                 );
             }
         }
     }
     // In/Out: Bereich hell hinterlegt, Marken als gelbe Klammern
-    let gelb = Color32::from_rgb(255, 213, 79);
+    let gelb = akzent(Color32::from_rgb(255, 213, 79));
     if let (Some(a), Some(b)) = marken
         && b > a
     {
@@ -107,7 +125,7 @@ pub fn zeichnen(
     // Tempoüberschreitungen: rote Balken am oberen Rand (L-11.2)
     for &(a, b) in ueberschreitungen {
         let r = Rect::from_x_y_ranges(x(a)..=x(b).max(x(a) + 2.0), rect.top()..=rect.top() + 4.0);
-        p.rect_filled(r, 1.0, ROT);
+        p.rect_filled(r, 1.0, akzent(ROT));
     }
     // Lesezeichen: kleine Fähnchen unten
     for &l in lesezeichen {
@@ -118,12 +136,12 @@ pub fn zeichnen(
                 pos2(lx - 5.0, rect.bottom() - 11.0),
                 pos2(lx + 5.0, rect.bottom() - 11.0),
             ],
-            LESEZEICHEN,
+            akzent(LESEZEICHEN),
             Stroke::NONE,
         ));
     }
     let kopf = x(t);
-    p.line_segment([pos2(kopf, rect.top() - 2.0), pos2(kopf, rect.bottom() + 2.0)], Stroke::new(2.0, Color32::WHITE));
+    p.line_segment([pos2(kopf, rect.top() - 2.0), pos2(kopf, rect.bottom() + 2.0)], Stroke::new(2.0, vorn));
     if (antwort.clicked() || antwort.dragged())
         && let Some(z) = antwort.interact_pointer_pos()
     {

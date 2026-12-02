@@ -883,3 +883,18 @@ msgstr "Place names {n} of {m}"
 
 msgid "Offline-Karte: {n} von {m} MB"
 msgstr "Offline map: {n} of {m} MB"
+
+msgid "Darstellung"
+msgstr "Appearance"
+
+msgid "Erscheinungsbild"
+msgstr "Theme"
+
+msgid "wie das System"
+msgstr "like the system"
+
+msgid "hell"
+msgstr "light"
+
+msgid "dunkel"
+msgstr "dark"

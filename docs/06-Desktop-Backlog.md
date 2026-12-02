@@ -27,6 +27,7 @@ Cloud-Sitzung trägt neue Aufgaben hier ein; der Desktop-Agent arbeitet sie ab.
 | D-4 | offen | Zuschnitt echter Clips gegen die ffmpeg-Kommandozeile |
 | D-5 | offen | Tempolimits (Overpass) mit echten Fahrten |
 | D-6 | offen | Offline-Karte mit der eigenen Bibliothek laden, Größe und Darstellung prüfen |
+| D-7 | offen | Erscheinungsbild folgt dem Systemthema (hell/dunkel) |
 
 ### D-1 Leistung mit echter Hardware
 
@@ -75,3 +76,12 @@ eigenen Fahrten: Bibliothek einlesen (D-2), dann *Einstellungen → Offline-Kart
 Darstellung beim Abspielen mehrerer Fahrten (Ortsnamen lesbar? Lücken am Rand des Streifens? Ruckeln beim
 Zoomen?). Danach dieselbe Fahrt mit `--online-karte` und abgeschalteter Offline-Karte vergleichen. **Keine
 Bildschirmfotos mit echten Strecken in den Bericht** – nur Zahlen und Beschreibung.
+
+### D-7 Erscheinungsbild folgt dem Systemthema
+
+Player mit `--demo` starten (ohne `--thema`), dann das Systemthema umschalten (GNOME: *Einstellungen → Darstellung*;
+KDE: *Farbschema*; Windows: *Personalisierung → Farben*). Prüfen: Wechselt der Player **ohne Neustart** mit?
+Unter X11 und Wayland getrennt, falls beides verfügbar (`echo $XDG_SESSION_TYPE`). Wenn nicht: mit welchem Thema
+startet er, und folgt er nach einem Neustart? Außerdem *Einstellungen → Darstellung* auf hell/dunkel stellen und
+Lesbarkeit von Zeitleiste, Karte (Offline-Karte, falls aus D-6 vorhanden), Ereignisliste und Statusleiste
+beschreiben. Bildschirmfotos nur mit der Demo.

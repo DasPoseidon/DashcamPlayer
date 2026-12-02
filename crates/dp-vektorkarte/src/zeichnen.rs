@@ -1,4 +1,4 @@
-//! Eine Vektorkachel als Bild zeichnen – dunkler Stil passend zum Player, Ebenen des Protomaps-Basiskartenschemas
+//! Eine Vektorkachel als Bild zeichnen – heller oder dunkler Stil passend zum Erscheinungsbild des Players, Ebenen des Protomaps-Basiskartenschemas
 //! (`earth`, `landcover`, `landuse`, `water`, `buildings`, `roads`, `transit`, `boundaries`, `places`).
 //! Ortsnamen werden nicht ins Bild gemalt, sondern als [`Beschriftung`] zurückgegeben (die Oberfläche schreibt sie
 //! mit ihrer eigenen Schrift).
@@ -27,50 +27,120 @@ fn farbe(rgb: u32) -> Color {
     Color::from_rgba8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8, 255)
 }
 
-const LAND: u32 = 0x1b2027;
-const WASSER: u32 = 0x17324a;
+/// Farben eines Kartenstils (0xRRGGBB).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stil {
+    pub land: u32,
+    pub wasser: u32,
+    pub wald: u32,
+    pub wiese: u32,
+    pub stadtgebiet: u32,
+    pub park: u32,
+    pub friedhof: u32,
+    pub wohnen: u32,
+    pub gewerbe: u32,
+    pub einrichtung: u32,
+    pub fussgaenger: u32,
+    pub gebaeude: u32,
+    pub autobahn: u32,
+    pub hauptstrasse: u32,
+    pub strasse: u32,
+    pub nebenstrasse: u32,
+    pub weg: u32,
+    pub bahn: u32,
+    pub grenze: u32,
+    /// Dunkler Stil (für die Beschriftung: helle Schrift mit dunklem Rand).
+    pub dunkel: bool,
+}
 
-fn flaeche(o: &Objekt, ebene: &str) -> Option<u32> {
+impl Stil {
+    pub const DUNKEL: Stil = Stil {
+        land: 0x1b2027,
+        wasser: 0x17324a,
+        wald: 0x1d2a21,
+        wiese: 0x1e241f,
+        stadtgebiet: 0x1f2329,
+        park: 0x1f3226,
+        friedhof: 0x222c25,
+        wohnen: 0x20242b,
+        gewerbe: 0x23252b,
+        einrichtung: 0x262a31,
+        fussgaenger: 0x24282f,
+        gebaeude: 0x2b3038,
+        autobahn: 0x8a7640,
+        hauptstrasse: 0x66707c,
+        strasse: 0x535b66,
+        nebenstrasse: 0x434a54,
+        weg: 0x3a4048,
+        bahn: 0x3f3f46,
+        grenze: 0x5a5466,
+        dunkel: true,
+    };
+    pub const HELL: Stil = Stil {
+        land: 0xf2efe9,
+        wasser: 0xaad3df,
+        wald: 0xd3e5c4,
+        wiese: 0xe6edd8,
+        stadtgebiet: 0xebe8e3,
+        park: 0xc9e4b8,
+        friedhof: 0xd3e1cc,
+        wohnen: 0xe9e6e1,
+        gewerbe: 0xe6e0e4,
+        einrichtung: 0xf0e4dc,
+        fussgaenger: 0xeeeae4,
+        gebaeude: 0xd9d2ca,
+        autobahn: 0xe3a24a,
+        hauptstrasse: 0xb3aa9c,
+        strasse: 0xc4bdb2,
+        nebenstrasse: 0xd2ccc2,
+        weg: 0xc9c0b3,
+        bahn: 0xaaa4aa,
+        grenze: 0xa494b4,
+        dunkel: false,
+    };
+}
+
+fn flaeche(o: &Objekt, ebene: &str, st: &Stil) -> Option<u32> {
     let art = o.eigenschaft("kind").and_then(Wert::text).unwrap_or("");
     Some(match ebene {
-        "earth" => LAND,
-        "water" => WASSER,
+        "earth" => st.land,
+        "water" => st.wasser,
         "landcover" => match art {
-            "forest" => 0x1d2a21,
-            "grassland" | "farmland" | "scrub" => 0x1e241f,
-            "urban_area" => 0x1f2329,
+            "forest" => st.wald,
+            "grassland" | "farmland" | "scrub" => st.wiese,
+            "urban_area" => st.stadtgebiet,
             _ => return None,
         },
         "landuse" => match art {
-            "park" | "forest" | "wood" | "nature_reserve" | "garden" | "golf_course" | "grass" | "meadow" => 0x1f3226,
-            "cemetery" => 0x222c25,
-            "residential" | "neighbourhood" => 0x20242b,
-            "industrial" | "commercial" | "retail" | "railway" => 0x23252b,
-            "hospital" | "school" | "university" | "college" => 0x262a31,
-            "pedestrian" | "platform" => 0x24282f,
+            "park" | "forest" | "wood" | "nature_reserve" | "garden" | "golf_course" | "grass" | "meadow" => st.park,
+            "cemetery" => st.friedhof,
+            "residential" | "neighbourhood" => st.wohnen,
+            "industrial" | "commercial" | "retail" | "railway" => st.gewerbe,
+            "hospital" | "school" | "university" | "college" => st.einrichtung,
+            "pedestrian" | "platform" => st.fussgaenger,
             _ => return None,
         },
-        "buildings" => 0x2b3038,
+        "buildings" => st.gebaeude,
         _ => return None,
     })
 }
 
 /// Linienstil (Farbe, Breite in px bei 512 px je Kachel).
-fn linie(o: &Objekt, ebene: &str, zoom: u8) -> Option<(u32, f32)> {
+fn linie(o: &Objekt, ebene: &str, zoom: u8, st: &Stil) -> Option<(u32, f32)> {
     let art = o.eigenschaft("kind").and_then(Wert::text).unwrap_or("");
     let f = (f32::from(zoom) - 8.0).clamp(0.6, 8.0) / 3.0;
     Some(match ebene {
-        "water" => (WASSER, 1.2 * f),
+        "water" => (st.wasser, 1.2 * f),
         "roads" => match art {
-            "highway" => (0x8a7640, 3.0 * f),
-            "major_road" => (0x66707c, 2.4 * f),
-            "medium_road" => (0x535b66, 1.8 * f),
-            "minor_road" => (0x434a54, 1.3 * f),
-            "path" => (0x3a4048, 0.7 * f),
-            _ => (0x3a4048, 0.8 * f),
+            "highway" => (st.autobahn, 3.0 * f),
+            "major_road" => (st.hauptstrasse, 2.4 * f),
+            "medium_road" => (st.strasse, 1.8 * f),
+            "minor_road" => (st.nebenstrasse, 1.3 * f),
+            "path" => (st.weg, 0.7 * f),
+            _ => (st.weg, 0.8 * f),
         },
-        "transit" => (0x3f3f46, 1.0 * f),
-        "boundaries" => (0x5a5466, 1.0),
+        "transit" => (st.bahn, 1.0 * f),
+        "boundaries" => (st.grenze, 1.0),
         _ => return None,
     })
 }
@@ -92,9 +162,9 @@ fn pfad(o: &Objekt, s: f32, schliessen: bool) -> Option<tiny_skia::Path> {
 }
 
 /// Kachel zeichnen. `groesse` in Pixeln (z. B. 512), `zoom` steuert Linienbreiten und welche Namen erscheinen.
-pub fn zeichnen(ebenen: &[Ebene], groesse: u32, zoom: u8) -> Gezeichnet {
+pub fn zeichnen(ebenen: &[Ebene], groesse: u32, zoom: u8, stil: &Stil) -> Gezeichnet {
     let mut bild = Pixmap::new(groesse, groesse).expect("Größe > 0");
-    bild.fill(farbe(LAND));
+    bild.fill(farbe(stil.land));
     let mut beschriftungen = Vec::new();
     // Reihenfolge: Flächen von unten nach oben, dann Linien, dann Gebäude obenauf
     let reihenfolge = ["earth", "landcover", "landuse", "water", "transit", "roads", "buildings", "boundaries"];
@@ -105,13 +175,13 @@ pub fn zeichnen(ebenen: &[Ebene], groesse: u32, zoom: u8) -> Gezeichnet {
             for o in &e.objekte {
                 match o.typ {
                     Typ::Flaeche => {
-                        if let (Some(rgb), Some(p)) = (flaeche(o, name), pfad(o, s, true)) {
+                        if let (Some(rgb), Some(p)) = (flaeche(o, name, stil), pfad(o, s, true)) {
                             paint.set_color(farbe(rgb));
                             bild.fill_path(&p, &paint, FillRule::EvenOdd, Transform::identity(), None);
                         }
                     }
                     Typ::Linie => {
-                        if let (Some((rgb, breite)), Some(p)) = (linie(o, name, zoom), pfad(o, s, false)) {
+                        if let (Some((rgb, breite)), Some(p)) = (linie(o, name, zoom, stil), pfad(o, s, false)) {
                             paint.set_color(farbe(rgb));
                             let st = Stroke {
                                 width: breite,
@@ -186,13 +256,18 @@ mod tests {
                 &[Obj { typ: 1, tags: vec![(0, 0), (1, 1)], teile: vec![vec![(3000, 1000)]] }],
             ),
         ]);
-        let g = zeichnen(&lesen(&k), 256, 14);
+        let g = zeichnen(&lesen(&k), 256, 14, &Stil::DUNKEL);
         assert_eq!(pixel(&g, 32, 32), [0x17, 0x32, 0x4a], "Wasser");
         assert_eq!(pixel(&g, 200, 64), [0x1b, 0x20, 0x27], "Land");
         assert_eq!(pixel(&g, 128, 192), [0x8a, 0x76, 0x40], "Autobahn");
         assert_eq!(g.beschriftungen.len(), 1);
         assert_eq!(g.beschriftungen[0].text, "Musterstadt");
         assert!((g.beschriftungen[0].x - 3000.0 / 4096.0).abs() < 1e-6);
+        // heller Stil: gleiche Kachel, helle Farben
+        let h = zeichnen(&lesen(&k), 256, 14, &Stil::HELL);
+        assert_eq!(pixel(&h, 32, 32), [0xaa, 0xd3, 0xdf], "Wasser hell");
+        assert_eq!(pixel(&h, 200, 64), [0xf2, 0xef, 0xe9], "Land hell");
+        assert_eq!(h.beschriftungen, g.beschriftungen);
     }
 }
 
@@ -218,7 +293,7 @@ mod echt {
         let roh = a.kachel(z, x, y).unwrap().expect("Kachel vorhanden");
         let t0 = std::time::Instant::now();
         let ebenen = crate::mvt::lesen(&roh);
-        let g = super::zeichnen(&ebenen, 512, z);
+        let g = super::zeichnen(&ebenen, 512, z, &super::Stil::DUNKEL);
         eprintln!(
             "{} Bytes, {} Ebenen ({:?}), {} Namen, gezeichnet in {:?}",
             roh.len(),

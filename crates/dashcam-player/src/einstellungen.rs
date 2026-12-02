@@ -37,6 +37,8 @@ pub struct Einstellungen {
     pub signale: crate::vorschlaege::Signale,
     /// Videos über die Grafikhardware dekodieren (Rückfall auf Software).
     pub hardware_dekodierung: bool,
+    /// Hell, dunkel oder wie das System (Standard).
+    pub erscheinungsbild: crate::farben::Erscheinungsbild,
     /// Tempo in Meilen je Stunde statt km/h (unabhängig von der Sprache, L-6.4).
     pub meilen: bool,
     /// Spiegeln/Drehen je Perspektiven-Rolle (z. B. „Heck“).
@@ -88,6 +90,7 @@ impl Default for Einstellungen {
             toleranz_kmh: 5.0,
             signale: crate::vorschlaege::Signale::default(),
             hardware_dekodierung: true,
+            erscheinungsbild: Default::default(),
             meilen: false,
             ausrichtung: BTreeMap::new(),
             max_luecke_s: 300.0,

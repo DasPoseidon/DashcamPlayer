@@ -2,9 +2,10 @@
 //! Bedienung und Zeitleiste (unten).
 
 use crate::einstellungen::Einstellungen;
+use crate::farben::fb;
 use crate::lesezeichen::Lesezeichenliste;
 use crate::wiedergabe::Wiedergabe;
-use crate::zeitleiste::{BLAU, ORANGE, ROT};
+use crate::zeitleiste::{BLAU, GRUEN, ORANGE, ROT};
 use crate::{Start, import, karte, texte, zeitleiste, zuschnitt};
 use dc_heuristik::Rolle;
 use dp_bibliothek::{Bibliothek, HudPunkt, Optionen, Speicher, zeit};
@@ -120,7 +121,6 @@ fn speichern(e: &Einstellungen, pfad: Option<&Path>) -> Option<String> {
 
 impl App {
     pub fn neu(cc: &eframe::CreationContext<'_>, start: Start) -> Self {
-        cc.egui_ctx.set_visuals(egui::Visuals::dark());
         let einstellungen_pfad = if start.ohne_einstellungen { None } else { Einstellungen::pfad() };
         let einstellungen = Einstellungen::laden(einstellungen_pfad.as_deref());
         let sprache = start
@@ -215,6 +215,13 @@ impl App {
         {
             app.import_oeffnen(k);
         }
+        // Erscheinungsbild: Kommandozeile (nur für diesen Lauf) oder Einstellung
+        start
+            .thema
+            .as_deref()
+            .and_then(crate::farben::Erscheinungsbild::aus_text)
+            .unwrap_or(app.einstellungen.erscheinungsbild)
+            .anwenden(&cc.egui_ctx);
         app.einstellungen.online_karte |= start.online_karte;
         app.karte_quelle(&cc.egui_ctx);
         let letzter = app.einstellungen.letzter_ordner.clone().filter(|o| o.is_dir());
@@ -567,18 +574,15 @@ impl App {
                         } else {
                             tr.tf("Zweite Fahrt {d} s schneller", &[("d", tr.zahl(-d, 1))])
                         };
-                        ui.label(RichText::new(text).strong().color(if d >= 0.0 {
-                            ROT
-                        } else {
-                            Color32::from_rgb(61, 220, 132)
-                        }));
                         ui.label(
-                            RichText::new(tr.tf("{m} m ab dem gewählten Ort", &[("m", tr.zahl(s, 0))]))
-                                .color(Color32::GRAY),
+                            RichText::new(text)
+                                .strong()
+                                .color(crate::farben::fb(ui, if d >= 0.0 { ROT } else { GRUEN })),
                         );
+                        ui.label(RichText::new(tr.tf("{m} m ab dem gewählten Ort", &[("m", tr.zahl(s, 0))])).weak());
                     }
                     _ => {
-                        ui.label(RichText::new(tr.t("Die zweite Fahrt hat diese Stelle nicht.")).color(Color32::GRAY));
+                        ui.label(RichText::new(tr.t("Die zweite Fahrt hat diese Stelle nicht.")).weak());
                     }
                 }
             });
@@ -681,7 +685,7 @@ impl App {
                 tr.t("Karte"),
                 tr.tn("{n} gesichert", "{n} gesichert", k.gesicherte)
             ))
-            .color(ORANGE);
+            .color(fb(ui, ORANGE));
             let aktiv = self.import.as_ref().is_some_and(|d| d.karte() == k.pfad);
             if ui.add_enabled(!aktiv, egui::Button::new(text)).clicked() {
                 neu = Some(k.clone());
@@ -718,7 +722,7 @@ impl App {
             tr.t("Demo")
         });
         if let Some(o) = &self.ordner {
-            ui.label(RichText::new(o.display().to_string()).color(Color32::GRAY).small());
+            ui.label(RichText::new(o.display().to_string()).weak().small());
         }
         let mut filter = self.filter.clone();
         if self.filter_ausschnitt {
@@ -739,7 +743,7 @@ impl App {
             } else {
                 tr.tn("{n} Fahrt", "{n} Fahrten", n)
             })
-            .color(Color32::GRAY),
+            .weak(),
         );
         if self.bibliothek.is_some() {
             self.filter_ui(ui);
@@ -754,7 +758,7 @@ impl App {
                 ui.label(tr.t("Keine Fahrten. Ordner mit Dashcam-Videos öffnen oder die Demo starten."));
             }
             if !b.fahrten.is_empty() && passend.is_empty() {
-                ui.label(RichText::new(tr.t("Keine Fahrt passt zum Filter.")).color(Color32::GRAY));
+                ui.label(RichText::new(tr.t("Keine Fahrt passt zum Filter.")).weak());
             }
             for &i in &passend {
                 let f = &b.fahrten[i];
@@ -842,7 +846,8 @@ impl App {
                     } else {
                         tr.t("Pausiert – klicken zum Einschalten")
                     };
-                    let farbe = if *an { Color32::from_rgb(120, 200, 140) } else { Color32::GRAY };
+                    let farbe =
+                        if *an { fb(ui, Color32::from_rgb(120, 200, 140)) } else { ui.visuals().weak_text_color() };
                     if ui
                         .add(egui::Button::new(RichText::new(text).small().color(farbe)).frame(false))
                         .on_hover_text(hinweis)
@@ -852,7 +857,7 @@ impl App {
                         geaendert = true;
                     }
                 }
-                ui.label(RichText::new(tr.t("Automatiken:")).small().color(Color32::GRAY));
+                ui.label(RichText::new(tr.t("Automatiken:")).small().weak());
             });
         });
         if geaendert {
@@ -932,7 +937,7 @@ impl App {
                 if self.orte.alle.is_empty() {
                     ui.label(
                         RichText::new(tr.t("Orte anlegen: Rechtsklick in die Karte, „Als Ort speichern …“."))
-                            .color(Color32::GRAY)
+                            .weak()
                             .small(),
                     );
                 }
@@ -988,7 +993,7 @@ impl App {
                     ui.label(tr.t("Radius"));
                     ui.add(egui::DragValue::new(radius).range(10.0..=5000.0).speed(5.0).suffix(" m"));
                 });
-                ui.label(RichText::new(format!("{lat:.5}, {lon:.5}")).color(Color32::GRAY).small());
+                ui.label(RichText::new(format!("{lat:.5}, {lon:.5}")).weak().small());
                 ui.horizontal(|ui| {
                     speichern_ |=
                         ui.add_enabled(!name.trim().is_empty(), egui::Button::new(tr.t("Speichern"))).clicked();
@@ -1060,17 +1065,13 @@ impl App {
                 });
             }
             None => {
-                ui.label(RichText::new(tr.t("Keine Offline-Karte geladen.")).color(Color32::GRAY));
+                ui.label(RichText::new(tr.t("Keine Offline-Karte geladen.")).weak());
             }
         }
         #[cfg(feature = "online-karte")]
         self.offline_laden_ui(ui);
         #[cfg(not(feature = "online-karte"))]
-        ui.label(
-            RichText::new(tr.t("Laden der Offline-Karte ist in dieser Ausgabe nicht enthalten."))
-                .color(Color32::GRAY)
-                .small(),
-        );
+        ui.label(RichText::new(tr.t("Laden der Offline-Karte ist in dieser Ausgabe nicht enthalten.")).weak().small());
     }
 
     /// Streifen um die Fahrten laden: erst Größe ermitteln, dann nach Bestätigung laden.
@@ -1107,9 +1108,7 @@ impl App {
                     ));
                 }
                 if mit_gps == 0 {
-                    ui.label(
-                        RichText::new(tr.t("Keine Fahrten mit GPS in der Bibliothek.")).color(Color32::GRAY).small(),
-                    );
+                    ui.label(RichText::new(tr.t("Keine Fahrten mit GPS in der Bibliothek.")).weak().small());
                 }
             }
             Some(Zustand::Ermitteln) => {
@@ -1147,7 +1146,7 @@ impl App {
             Some(Zustand::Fertig) => verwerfen = true,
             Some(Zustand::Fehler(f)) => {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(format!("{}: {f}", tr.t("Fehler"))).color(Color32::from_rgb(255, 107, 92)));
+                    ui.label(RichText::new(format!("{}: {f}", tr.t("Fehler"))).color(fb(ui, ROT)));
                     verwerfen = ui.button(tr.t("Schließen")).clicked();
                 });
             }
@@ -1157,7 +1156,7 @@ impl App {
         }
         ui.label(
             RichText::new(tr.t("Lädt Kartendaten (OpenStreetMap, Protomaps-Build) für die Umgebung der Fahrten von build.protomaps.com. Dabei wird sichtbar, welche Kartenausschnitte gebraucht werden."))
-                .color(Color32::GRAY)
+                .weak()
                 .small(),
         );
     }
@@ -1182,7 +1181,7 @@ impl App {
                 ui.heading(tr.t("Automatiken"));
                 ui.label(
                     RichText::new(tr.t("Alles, was der Player von sich aus tut, lässt sich hier einzeln abschalten."))
-                        .color(Color32::GRAY),
+                        .weak(),
                 );
                 ui.checkbox(
                     &mut e.automatik.letzten_ordner_oeffnen,
@@ -1215,6 +1214,14 @@ impl App {
                     });
                 }
                 ui.add_space(8.0);
+                ui.heading(tr.t("Darstellung"));
+                ui.horizontal(|ui| {
+                    ui.label(tr.t("Erscheinungsbild"));
+                    for x in crate::farben::Erscheinungsbild::ALLE {
+                        ui.selectable_value(&mut e.erscheinungsbild, x, tr.t(x.name()));
+                    }
+                });
+                ui.add_space(8.0);
                 ui.heading(tr.t("Wiedergabe"));
                 ui.horizontal(|ui| {
                     ui.label(tr.t("Tempo in"));
@@ -1224,7 +1231,7 @@ impl App {
                 ui.checkbox(&mut e.hardware_dekodierung, tr.t("Hardware-Dekodierung (Grafikkarte)"));
                 ui.label(
                     RichText::new(tr.t("Wirkt beim nächsten Öffnen einer Fahrt. Bei Bildfehlern abschalten."))
-                        .color(Color32::GRAY)
+                        .weak()
                         .small(),
                 );
                 ui.add_space(8.0);
@@ -1234,7 +1241,7 @@ impl App {
                     ui.checkbox(&mut e.tempolimits, tr.t("Tempolimits aus OpenStreetMap abrufen (gefahren vs. erlaubt)"));
                     ui.label(
                         RichText::new(tr.t("Sendet den Kartenausschnitt der Fahrt an die Overpass-API. Die Daten können unvollständig oder veraltet sein."))
-                            .color(Color32::GRAY)
+                            .weak()
                             .small(),
                     );
                     ui.horizontal(|ui| {
@@ -1260,7 +1267,7 @@ impl App {
                     e.bibliotheksordner.remove(i);
                 }
                 if e.bibliotheksordner.is_empty() {
-                    ui.label(RichText::new(tr.t("Noch keine Bibliotheksordner.")).color(Color32::GRAY));
+                    ui.label(RichText::new(tr.t("Noch keine Bibliotheksordner.")).weak());
                 }
                 if ui.button(tr.t("Ordner hinzufügen …")).clicked()
                     && let Some(o) = crate::dialog::ordner()
@@ -1294,7 +1301,7 @@ impl App {
                         ui.end_row();
                     }
                 });
-                ui.label(RichText::new(tr.t("Wirkt beim nächsten Einlesen.")).color(Color32::GRAY).small());
+                ui.label(RichText::new(tr.t("Wirkt beim nächsten Einlesen.")).weak().small());
                 ui.add_space(8.0);
                 ui.heading(tr.t("Speicherorte"));
                 if let Some(p) = &self.einstellungen_pfad {
@@ -1305,6 +1312,9 @@ impl App {
                 }
             });
         self.einstellungen_offen = offen;
+        if self.einstellungen.erscheinungsbild != vorher.erscheinungsbild {
+            self.einstellungen.erscheinungsbild.anwenden(ctx);
+        }
         self.karte_quelle(ctx);
         if self.einstellungen != vorher {
             self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
@@ -1349,7 +1359,7 @@ fn kalender(
     let versatz = zeit::wochentag(erster);
     egui::Grid::new("kalender").spacing(vec2(2.0, 2.0)).min_col_width(26.0).show(ui, |ui| {
         for w in WOCHENTAGE {
-            ui.label(RichText::new(tr.t(w)).small().color(Color32::GRAY));
+            ui.label(RichText::new(tr.t(w)).small().weak());
         }
         ui.end_row();
         for _ in 0..versatz {
@@ -1362,7 +1372,11 @@ fn kalender(
                 .min_size(vec2(26.0, 20.0))
                 .selected(*gewaehlt == Some(tag));
             if n > 0 && *gewaehlt != Some(tag) {
-                knopf = knopf.fill(Color32::from_rgb(30, 70, 110));
+                knopf = knopf.fill(crate::farben::je(
+                    ui.visuals().dark_mode,
+                    Color32::from_rgb(30, 70, 110),
+                    Color32::from_rgb(196, 220, 245),
+                ));
             }
             let r = ui.add_enabled(n > 0, knopf);
             if r.clicked() {
@@ -1654,6 +1668,8 @@ impl eframe::App for App {
         self.fenster_import(&ctx);
         self.fenster_ort(&ctx);
         self.beobachten(&ctx);
+        // Kachelquelle (auch: Stil der Offline-Karte, wenn das System zwischen hell und dunkel wechselt)
+        self.karte_quelle(&ctx);
         let karte = self.offline_pfad().filter(|_| self.einstellungen.automatik.ortsnamen);
         let fahrten = self.bibliothek.as_ref().map_or(&[][..], |b| &b.fahrten[..]);
         self.ortsnamen.aktualisieren(karte.as_deref(), fahrten, &ctx);
@@ -1669,7 +1685,9 @@ impl eframe::App for App {
         // ---- oben
         egui::Panel::top("oben").show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new("DashcamPlayer").strong().size(16.0).color(Color32::from_rgb(74, 163, 255)));
+                ui.label(
+                    RichText::new("DashcamPlayer").strong().size(16.0).color(fb(ui, Color32::from_rgb(74, 163, 255))),
+                );
                 ui.separator();
                 if schmal {
                     for (b, text) in [
@@ -1861,7 +1879,7 @@ impl eframe::App for App {
                                     }
                                 });
                             } else {
-                                ui.label(RichText::new("–").color(Color32::GRAY));
+                                ui.label(RichText::new("–").weak());
                             }
                             // Stand der Tempolimits und Hinweis auf die Datenqualität (L-11.3)
                             if let Some(l) = &self.limits {
@@ -1881,7 +1899,7 @@ impl eframe::App for App {
                                     tr.tn("{n} Überschreitung", "{n} Überschreitungen", l.ueber().len())
                                 ),
                                 };
-                                ui.label(RichText::new(text).color(Color32::GRAY).small());
+                                ui.label(RichText::new(text).weak().small());
                             }
                             // Vorschläge (L-12): übernehmen → Lesezeichen, verwerfen → dauerhaft weg
                             if self.einstellungen.automatik.vorschlaege {
@@ -1892,7 +1910,7 @@ impl eframe::App for App {
                                 let ueber = self.limits.as_ref().map(|l| l.ueber().to_vec()).unwrap_or_default();
                                 let liste = kandidaten(fahrt, &self.einstellungen.signale, &ueber, &self.verworfen, &lz);
                                 if liste.is_empty() {
-                                    ui.label(RichText::new(tr.t("Keine Vorschläge.")).color(Color32::GRAY));
+                                    ui.label(RichText::new(tr.t("Keine Vorschläge.")).weak());
                                 }
                                 for k in &liste {
                                     let text = match &k.art {
@@ -1946,7 +1964,7 @@ impl eframe::App for App {
                                         format!("{}  {}", tr.dauer(rel), l.notiz)
                                     };
                                     if ui
-                                        .add(egui::Button::new(RichText::new(text).color(zeitleiste::LESEZEICHEN)).frame(false))
+                                        .add(egui::Button::new(RichText::new(text).color(fb(ui, zeitleiste::LESEZEICHEN))).frame(false))
                                         .clicked()
                                     {
                                         sprung = Some((rel - 3.0).max(0.0));
@@ -1954,7 +1972,7 @@ impl eframe::App for App {
                                 });
                             }
                             if leer {
-                                ui.label(RichText::new(tr.t("Keine Lesezeichen – Taste B setzt eins.")).color(Color32::GRAY));
+                                ui.label(RichText::new(tr.t("Keine Lesezeichen – Taste B setzt eins.")).weak());
                             }
                             if let Some(z) = weg
                                 && let Err(e) = self.lesezeichen.entfernen(z)
@@ -1964,14 +1982,14 @@ impl eframe::App for App {
                             ui.add_space(8.0);
                             ui.heading(tr.t("Ereignisse"));
                             if fahrt.ereignisse.is_empty() {
-                                ui.label(RichText::new(tr.t("Keine Ereignisse")).color(Color32::GRAY));
+                                ui.label(RichText::new(tr.t("Keine Ereignisse")).weak());
                             }
                             for e in &fahrt.ereignisse {
                                 let farbe = match e.art {
                                     dp_bibliothek::FahrtEreignisArt::Gesichert(_)
-                                    | dp_bibliothek::FahrtEreignisArt::Parkmodus => ORANGE,
-                                    dp_bibliothek::FahrtEreignisArt::StarkesBremsen { .. } => ROT,
-                                    _ => Color32::WHITE,
+                                    | dp_bibliothek::FahrtEreignisArt::Parkmodus => fb(ui, ORANGE),
+                                    dp_bibliothek::FahrtEreignisArt::StarkesBremsen { .. } => fb(ui, ROT),
+                                    _ => ui.visuals().strong_text_color(),
                                 };
                                 let text = format!("{}  {}", tr.dauer(e.t_s), texte::ereignis(&tr, &e.art));
                                 ui.horizontal(|ui| {
@@ -2003,7 +2021,9 @@ impl eframe::App for App {
                         }
                         let spielt = w.uhr.laeuft();
                         let knopf = egui::Button::new(
-                            RichText::new(if spielt { tr.t("Pause") } else { tr.t("Abspielen") }).strong(),
+                            RichText::new(if spielt { tr.t("Pause") } else { tr.t("Abspielen") })
+                                .strong()
+                                .color(Color32::WHITE),
                         )
                         .fill(BLAU)
                         .min_size(vec2(96.0, 28.0));
@@ -2039,7 +2059,7 @@ impl eframe::App for App {
                                 tr.dauer(t),
                                 tr.dauer(fahrt.dauer_s)
                             ))
-                            .color(Color32::GRAY),
+                            .weak(),
                         );
                         ui.separator();
                         ui.label(tr.t("Layout"));
@@ -2377,7 +2397,7 @@ impl eframe::App for App {
                         ui.label(tr.tf("Durchfahrten im Umkreis von {r} m", &[("r", tr.zahl(r, 0))]));
                     }
                     if liste.is_empty() {
-                        ui.label(RichText::new(tr.t("Keine Durchfahrten.")).color(Color32::GRAY));
+                        ui.label(RichText::new(tr.t("Keine Durchfahrten.")).weak());
                     }
                     egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
                         for (k, d) in liste.iter().enumerate() {
@@ -2466,7 +2486,7 @@ impl eframe::App for App {
                             ui.checkbox(&mut self.ereignis_filter[i], tr.t(name));
                         }
                     });
-                    ui.label(RichText::new(tr.tn("{n} Ereignis", "{n} Ereignisse", alle.len())).color(Color32::GRAY));
+                    ui.label(RichText::new(tr.tn("{n} Ereignis", "{n} Ereignisse", alle.len())).weak());
                     ui.separator();
                     let zeile = ui.text_style_height(&egui::TextStyle::Body) + 6.0;
                     egui::ScrollArea::vertical().auto_shrink([false, false]).show_rows(
@@ -2476,9 +2496,9 @@ impl eframe::App for App {
                         |ui, bereich| {
                             for (f, e, zeit) in &alle[bereich] {
                                 let farbe = match art(&e.art) {
-                                    0 | 1 => ORANGE,
-                                    3 => ROT,
-                                    _ => Color32::WHITE,
+                                    0 | 1 => fb(ui, ORANGE),
+                                    3 => fb(ui, ROT),
+                                    _ => ui.visuals().strong_text_color(),
                                 };
                                 let text = format!("{}  {}", texte::uhrzeit(*zeit), texte::ereignis(&tr, &e.art));
                                 if ui.add(egui::Button::new(RichText::new(text).color(farbe)).frame(false)).clicked() {

@@ -6,6 +6,7 @@ mod app;
 mod benannte_orte;
 mod dialog;
 mod einstellungen;
+mod farben;
 mod import;
 mod karte;
 mod lesezeichen;
@@ -49,6 +50,8 @@ pub struct Start {
     pub fenstergroesse: Option<(f32, f32)>,
     /// Bereich der schmalen Ansicht beim Start: `fahrten`, `video` oder `karte`.
     pub bereich: Option<String>,
+    /// Erscheinungsbild für diesen Lauf: `system`, `hell` oder `dunkel` (sonst aus den Einstellungen).
+    pub thema: Option<String>,
 }
 
 /// Startet die Oberfläche (blockiert bis zum Schließen).

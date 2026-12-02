@@ -14,7 +14,11 @@ use egui::{Color32, Pos2, Rect, Sense, Stroke, TextureHandle, pos2, vec2};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-fn farbe(kmh: Option<f64>) -> Color32 {
+fn farbe(kmh: Option<f64>, dunkel: bool) -> Color32 {
+    crate::farben::passend(dunkel, farbe_dunkel(kmh))
+}
+
+fn farbe_dunkel(kmh: Option<f64>) -> Color32 {
     match kmh {
         Some(v) if v > 90.0 => Color32::from_rgb(255, 107, 92),
         Some(v) if v >= 60.0 => Color32::from_rgb(245, 196, 0),
@@ -60,7 +64,8 @@ enum Lieferant {
 enum Modus {
     Online,
     /// Pfad und Änderungszeit der Datei (eine neu geladene Karte wird neu geöffnet).
-    Offline(PathBuf, Option<std::time::SystemTime>),
+    /// Pfad, Änderungszeit der Datei (eine neu geladene Karte wird neu geöffnet) und dunkler Stil.
+    Offline(PathBuf, Option<std::time::SystemTime>, bool),
 }
 
 /// Eine fertige Kachel: Bild, zuletzt gebraucht (Bildnummer), Ortsnamen.
@@ -141,10 +146,12 @@ impl Karte {
 
     /// Kachelquelle wählen: die Offline-Karte, wenn eine Datei angegeben ist und sich öffnen lässt, sonst online
     /// (nur nach Zustimmung), sonst keine.
+    /// Wechselt das Erscheinungsbild, wird die Offline-Karte im passenden Stil neu gezeichnet.
     pub fn quelle(&mut self, online: bool, offline: Option<&Path>, ctx: &egui::Context) {
+        let dunkel = ctx.theme() == egui::Theme::Dark;
         let offline = offline
             .filter(|p| p.is_file())
-            .map(|p| Modus::Offline(p.to_path_buf(), std::fs::metadata(p).and_then(|m| m.modified()).ok()));
+            .map(|p| Modus::Offline(p.to_path_buf(), std::fs::metadata(p).and_then(|m| m.modified()).ok(), dunkel));
         let gewuenscht = offline.or((online && ONLINE).then_some(Modus::Online));
         if self.kacheln.as_ref().map(|k| &k.modus) == gewuenscht.as_ref() {
             return;
@@ -174,14 +181,16 @@ impl Karte {
             }
             #[cfg(not(feature = "online-karte"))]
             Some(Modus::Online) => None,
-            Some(Modus::Offline(pfad, zeit)) => {
+            Some(Modus::Offline(pfad, zeit, dunkel)) => {
+                let stil =
+                    if dunkel { dp_vektorkarte::zeichnen::Stil::DUNKEL } else { dp_vektorkarte::zeichnen::Stil::HELL };
                 let groesse = (KACHEL_PX as f32 * ppp).round() as u32;
-                match dp_vektorkarte::zeichner::Zeichner::neu(&pfad, groesse, wecker) {
+                match dp_vektorkarte::zeichner::Zeichner::neu(&pfad, groesse, stil, wecker) {
                     Ok(z) => Some(Kacheln {
                         namensnennung: NAMENSNENNUNG_OFFLINE.into(),
                         max_zoom: z.max_zoom,
                         lader: Lieferant::Offline(z),
-                        modus: Modus::Offline(pfad, zeit),
+                        modus: Modus::Offline(pfad, zeit, dunkel),
                         max_texturen,
                         texturen: HashMap::new(),
                         fehlt: HashSet::new(),
@@ -224,7 +233,12 @@ impl Karte {
         let groesse = vec2(ui.available_width(), (ui.available_width() * 0.75).clamp(180.0, 320.0));
         let (rect, antwort) = ui.allocate_exact_size(groesse, Sense::click_and_drag());
         let p = ui.painter_at(rect);
-        p.rect_filled(rect, 8.0, Color32::from_rgb(22, 27, 34));
+        let dunkel = ui.visuals().dark_mode;
+        p.rect_filled(
+            rect,
+            8.0,
+            crate::farben::je(dunkel, Color32::from_rgb(22, 27, 34), Color32::from_rgb(232, 236, 240)),
+        );
         if gps.len() < 2 {
             p.text(
                 rect.center(),
@@ -282,7 +296,7 @@ impl Karte {
         for w in gps.windows(2) {
             p.line_segment(
                 [bildschirm(w[0].lat, w[0].lon), bildschirm(w[1].lat, w[1].lon)],
-                Stroke::new(4.0, farbe(w[0].kmh)),
+                Stroke::new(4.0, farbe(w[0].kmh, dunkel)),
             );
         }
         if let Some((la, lo, r)) = self.abfrage {
@@ -292,9 +306,9 @@ impl Karte {
                 ort,
                 (r / m_je_px) as f32,
                 Color32::from_rgba_unmultiplied(255, 213, 79, 40),
-                Stroke::new(2.0, Color32::from_rgb(255, 213, 79)),
+                Stroke::new(2.0, crate::farben::passend(dunkel, Color32::from_rgb(255, 213, 79))),
             );
-            p.circle_filled(ort, 3.0, Color32::from_rgb(255, 213, 79));
+            p.circle_filled(ort, 3.0, crate::farben::passend(dunkel, Color32::from_rgb(255, 213, 79)));
         }
         if let Some((la, lo)) = position(gps, t) {
             p.circle(bildschirm(la, lo), 7.0, Color32::from_rgb(0, 118, 222), Stroke::new(2.5, Color32::WHITE));
@@ -305,9 +319,12 @@ impl Karte {
         let mut ebene = ui.new_child(egui::UiBuilder::new().max_rect(rect));
         let ui = &mut ebene;
         let knopf = |ui: &mut egui::Ui, r: Rect, text: &str, hinweis: &str, an: bool| {
-            ui.put(r, egui::Button::new(text).fill(Color32::from_black_alpha(170)).selected(an))
-                .on_hover_text(hinweis)
-                .clicked()
+            let grund = crate::farben::je(
+                ui.visuals().dark_mode,
+                Color32::from_black_alpha(170),
+                Color32::from_white_alpha(215),
+            );
+            ui.put(r, egui::Button::new(text).fill(grund).selected(an)).on_hover_text(hinweis).clicked()
         };
         let oben_rechts = pos2(rect.right() - 6.0, rect.top() + 6.0);
         if knopf(
@@ -541,19 +558,32 @@ impl Kacheln {
             }
         }
         self.lader.ausduennen(&sichtbar);
+        let dunkel = match self.modus {
+            Modus::Offline(_, _, d) => d,
+            Modus::Online => p.ctx().theme() == egui::Theme::Dark,
+        };
         match self.lader {
-            // Rasterkacheln etwas abdunkeln, damit die Strecke hervortritt (die Offline-Karte ist schon dunkel)
+            // Rasterkacheln im dunklen Thema abdunkeln, damit die Strecke hervortritt (die Offline-Karte hat ihren
+            // eigenen Stil)
             #[cfg(feature = "online-karte")]
             Lieferant::Online(_) => {
-                p.rect_filled(rect, 0.0, Color32::from_black_alpha(60));
+                if dunkel {
+                    p.rect_filled(rect, 0.0, Color32::from_black_alpha(60));
+                }
             }
-            Lieferant::Offline(_) => ortsnamen(p, &mut namen),
+            Lieferant::Offline(_) => ortsnamen(p, &mut namen, dunkel),
         }
     }
 }
 
 /// Ortsnamen ohne Überlappung zeichnen, wichtigere zuerst.
-fn ortsnamen(p: &egui::Painter, namen: &mut [(Pos2, Beschriftung)]) {
+fn ortsnamen(p: &egui::Painter, namen: &mut [(Pos2, Beschriftung)], dunkel: bool) {
+    // dunkler Stil: helle Schrift mit dunklem Rand; heller Stil umgekehrt
+    let (schrift, rand) = if dunkel {
+        (Color32::from_gray(215), Color32::from_black_alpha(200))
+    } else {
+        (Color32::from_gray(45), Color32::from_white_alpha(220))
+    };
     namen.sort_by_key(|(_, b)| b.rang);
     let mut belegt: Vec<Rect> = Vec::new();
     for (ort, b) in namen.iter() {
@@ -563,14 +593,13 @@ fn ortsnamen(p: &egui::Painter, namen: &mut [(Pos2, Beschriftung)]) {
             2 => 12.5,
             _ => 11.0,
         };
-        let text = p.layout_no_wrap(b.text.clone(), egui::FontId::proportional(groesse), Color32::from_gray(215));
+        let text = p.layout_no_wrap(b.text.clone(), egui::FontId::proportional(groesse), schrift);
         let r = Rect::from_center_size(*ort, text.size());
         if !p.clip_rect().contains_rect(r) || belegt.iter().any(|o| o.expand(4.0).intersects(r)) {
             continue;
         }
         belegt.push(r);
-        let schatten =
-            p.layout_no_wrap(b.text.clone(), egui::FontId::proportional(groesse), Color32::from_black_alpha(200));
+        let schatten = p.layout_no_wrap(b.text.clone(), egui::FontId::proportional(groesse), rand);
         for d in [vec2(1.0, 1.0), vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(-1.0, 1.0)] {
             p.galley(r.min + d, schatten.clone(), Color32::BLACK);
         }

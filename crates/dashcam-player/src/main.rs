@@ -2,7 +2,7 @@
 //!
 //! Aufruf:
 //! ```text
-//! dashcam-player [ORDNER] [--demo] [--sprache de|en] [--bildschirmfoto DATEI.png] [--nach-sekunden S] [--fenstergroesse BxH] [--bereich fahrten|video|karte] [--abspielen]
+//! dashcam-player [ORDNER] [--demo] [--sprache de|en] [--bildschirmfoto DATEI.png] [--nach-sekunden S] [--fenstergroesse BxH] [--bereich fahrten|video|karte] [--thema system|hell|dunkel] [--abspielen]
 //!                [--layout front|raster|bib] [--zeit S] [--marken IN,OUT] [--ohne-einstellungen]
 //!                [--fenster einstellungen|zuschnitt|import|hier|ereignisse|vergleich|kalender] [--online-karte] [--offline-karte DATEI.pmtiles] [--tempolimits DATEI.json]
 //! ```
@@ -59,6 +59,13 @@ fn start() -> Result<Start, String> {
                     o.parse().map_err(|_| "--marken: Zahl erwartet")?,
                 ));
             }
+            "--thema" => {
+                s.thema = Some(
+                    a.next()
+                        .filter(|t| ["system", "hell", "dunkel"].contains(&t.as_str()))
+                        .ok_or("--thema braucht system, hell oder dunkel")?,
+                )
+            }
             "--bereich" => {
                 s.bereich = Some(
                     a.next()
@@ -77,7 +84,7 @@ fn start() -> Result<Start, String> {
             "--zeit" => s.zeit = Some(a.next().and_then(|v| v.parse().ok()).ok_or("--zeit braucht eine Zahl")?),
             "-h" | "--hilfe" | "--help" => {
                 println!(
-                    "dashcam-player [ORDNER] [--demo] [--sprache de|en] [--abspielen] [--layout front|raster|bib] [--zeit S] [--marken IN,OUT]\n               [--ohne-einstellungen] [--fenster einstellungen|zuschnitt|import|hier|ereignisse|vergleich|kalender] [--online-karte] [--offline-karte DATEI.pmtiles] [--tempolimits DATEI.json]\n               [--bildschirmfoto DATEI.png] [--nach-sekunden S] [--fenstergroesse BxH] [--bereich fahrten|video|karte]"
+                    "dashcam-player [ORDNER] [--demo] [--sprache de|en] [--abspielen] [--layout front|raster|bib] [--zeit S] [--marken IN,OUT]\n               [--ohne-einstellungen] [--fenster einstellungen|zuschnitt|import|hier|ereignisse|vergleich|kalender] [--online-karte] [--offline-karte DATEI.pmtiles] [--tempolimits DATEI.json]\n               [--bildschirmfoto DATEI.png] [--nach-sekunden S] [--fenstergroesse BxH] [--bereich fahrten|video|karte] [--thema system|hell|dunkel]"
                 );
                 std::process::exit(0);
             }

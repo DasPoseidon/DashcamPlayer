@@ -1,7 +1,7 @@
 //! Zeichnet Kacheln aus einer lokalen Karte (PMTiles) im Hintergrund – das Gegenstück zum Online-Lader.
 
 use crate::pmtiles::{Archiv, Datei, Fehler};
-use crate::zeichnen::{Gezeichnet, zeichnen};
+use crate::zeichnen::{Gezeichnet, Stil, zeichnen};
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -31,8 +31,9 @@ pub struct Zeichner {
 }
 
 impl Zeichner {
-    /// Karte öffnen. `groesse`: Kantenlänge der Bilder in Pixeln; `nachricht` nach jeder fertigen Kachel.
-    pub fn neu(pfad: &Path, groesse: u32, nachricht: impl Fn() + Send + 'static) -> Result<Self, Fehler> {
+    /// Karte öffnen. `groesse`: Kantenlänge der Bilder in Pixeln; `stil`: hell oder dunkel; `nachricht` nach jeder
+    /// fertigen Kachel.
+    pub fn neu(pfad: &Path, groesse: u32, stil: Stil, nachricht: impl Fn() + Send + 'static) -> Result<Self, Fehler> {
         let archiv = Archiv::oeffnen(Datei::oeffnen(pfad)?)?;
         let (min_zoom, max_zoom) = (archiv.kopf.min_zoom, archiv.kopf.max_zoom);
         let metadaten = archiv.metadaten().unwrap_or_default();
@@ -46,7 +47,7 @@ impl Zeichner {
                 let naechste = || a.lock().ok().and_then(|mut a| a.pop());
                 while let Some(k) = naechste() {
                     let antwort = match archiv.kachel(k.0, k.1, k.2) {
-                        Ok(Some(d)) => Antwort::Fertig(k, zeichnen(&crate::mvt::lesen(&d), groesse, k.0)),
+                        Ok(Some(d)) => Antwort::Fertig(k, zeichnen(&crate::mvt::lesen(&d), groesse, k.0, &stil)),
                         Ok(None) => Antwort::Fehlt(k),
                         Err(e) => Antwort::Fehler(k, e.0),
                     };
@@ -112,7 +113,7 @@ mod tests {
         );
         let pfad = std::env::temp_dir().join(format!("dp-zeichner-{}.pmtiles", std::process::id()));
         std::fs::write(&pfad, datei).unwrap();
-        let z = Zeichner::neu(&pfad, 64, || {}).unwrap();
+        let z = Zeichner::neu(&pfad, 64, Stil::HELL, || {}).unwrap();
         assert_eq!((z.min_zoom, z.max_zoom), (3, 3));
         assert!(z.metadaten.contains("\"t\""));
         z.anfragen((3, 4, 2));

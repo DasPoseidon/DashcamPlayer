@@ -278,6 +278,9 @@ gesichert hat, lässt sich auf der Karte durchsehen und **nachsichern**.*
 
 - L-17.2 Laufende Automatiken sind **sichtbar** (Statusleiste) und einzeln pausierbar.
 - L-17.3 Einstellungen je Profil überschreibbar, wo sinnvoll (Layout, Einheiten, Versatz, Ereignis-Schwelle).
+- L-17.4 Das **Erscheinungsbild folgt dem Systemthema** (hell/dunkel), auch wenn es während der Laufzeit wechselt;
+  in den Einstellungen fest auf hell oder dunkel umstellbar. Karte, Zeitleiste und Akzentfarben passen sich an;
+  Einblendungen über dem Video bleiben gleich.
 
 ### L-18 Mehrsprachigkeit
 - L-18.1 Alle Texte der Oberfläche übersetzbar; zum Start **Deutsch und Englisch**.

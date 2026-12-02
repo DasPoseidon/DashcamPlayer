@@ -10,6 +10,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
+use crate::farben::fb;
+
 const GRUEN: Color32 = Color32::from_rgb(61, 220, 132);
 const ROT: Color32 = Color32::from_rgb(255, 107, 92);
 const ORANGE: Color32 = Color32::from_rgb(255, 138, 0);
@@ -229,7 +231,7 @@ impl Dialog {
                     }
                 });
                 if self.ziel.as_ref().is_some_and(|z| z.starts_with(&self.karte.pfad)) {
-                    ui.label(RichText::new(tr.t("Die Bibliothek darf nicht auf der Karte liegen.")).color(ROT));
+                    ui.label(RichText::new(tr.t("Die Bibliothek darf nicht auf der Karte liegen.")).color(fb(ui, ROT)));
                 }
                 if ui
                     .add_enabled(
@@ -276,7 +278,7 @@ impl Dialog {
                                 "{n} Dateien schon in der Bibliothek",
                                 p.schon_da.len(),
                             ))
-                            .color(Color32::GRAY),
+                            .weak(),
                         );
                     }
                     if !p.telemetrie.is_empty() {
@@ -286,7 +288,7 @@ impl Dialog {
                                 "Telemetrie von {n} ungesicherten Aufnahmen wird übernommen",
                                 p.telemetrie.len(),
                             ))
-                            .color(Color32::GRAY),
+                            .weak(),
                         );
                     }
                     if p.ungesichert > 0 {
@@ -296,7 +298,7 @@ impl Dialog {
                                 "{n} ungesicherte Videos bleiben auf der Karte",
                                 p.ungesichert,
                             ))
-                            .color(Color32::GRAY),
+                            .weak(),
                         );
                     }
                     ui.horizontal(|ui| {
@@ -323,7 +325,7 @@ impl Dialog {
                     )));
                 }
                 if let Some(b) = &self.bericht {
-                    let farbe = if b.fehler.is_empty() && !b.abgebrochen { GRUEN } else { ORANGE };
+                    let farbe = fb(ui, if b.fehler.is_empty() && !b.abgebrochen { GRUEN } else { ORANGE });
                     ui.label(
                         RichText::new(tr.tf("{n} Dateien kopiert und geprüft", &[("n", b.kopiert.len().to_string())]))
                             .color(farbe),
@@ -335,17 +337,17 @@ impl Dialog {
                                 "{n} Begleitdateien mit Telemetrie geschrieben",
                                 b.telemetrie,
                             ))
-                            .color(GRUEN),
+                            .color(fb(ui, GRUEN)),
                         );
                     }
                     if b.abgebrochen {
                         ui.label(
                             RichText::new(tr.t("Abgebrochen – erneut prüfen und importieren setzt fort."))
-                                .color(ORANGE),
+                                .color(fb(ui, ORANGE)),
                         );
                     }
                     for (p, e) in b.fehler.iter().take(8) {
-                        ui.label(RichText::new(format!("{}: {e}", p.display())).color(ROT));
+                        ui.label(RichText::new(format!("{}: {e}", p.display())).color(fb(ui, ROT)));
                     }
                     ui.horizontal(|ui| {
                         if let Some(z) = &self.ziel

@@ -138,14 +138,14 @@ impl Dialog {
                 ));
                 ui.label(
                     RichText::new(tr.t("Verlustfrei: Der Schnitt beginnt am Schlüsselbild vor dem In-Punkt."))
-                        .color(Color32::GRAY)
+                        .weak()
                         .small(),
                 );
                 ui.separator();
                 if self.plan.is_empty() {
                     ui.label(
                         RichText::new(tr.t("Im Ausschnitt liegt kein Videomaterial."))
-                            .color(Color32::from_rgb(255, 107, 92)),
+                            .color(crate::farben::fb(ui, Color32::from_rgb(255, 107, 92))),
                     );
                     return;
                 }
@@ -179,7 +179,7 @@ impl Dialog {
                         RichText::new(
                             tr.t("Achtung: Das Ziel liegt im eingelesenen Ordner (evtl. der Speicherkarte)."),
                         )
-                        .color(Color32::from_rgb(255, 138, 0)),
+                        .color(crate::farben::fb(ui, Color32::from_rgb(255, 138, 0))),
                     );
                 }
                 ui.add_enabled(
@@ -189,9 +189,7 @@ impl Dialog {
                 ui.add_space(6.0);
                 ui.label(RichText::new(tr.t("Nachsichern (optional)")).strong());
                 ui.label(
-                    RichText::new(tr.t("Mit Grund gilt das Ergebnis in der Bibliothek als gesichert."))
-                        .color(Color32::GRAY)
-                        .small(),
+                    RichText::new(tr.t("Mit Grund gilt das Ergebnis in der Bibliothek als gesichert.")).weak().small(),
                 );
                 ui.add_enabled_ui(self.lauf.is_none(), |ui| {
                     ui.horizontal(|ui| {
@@ -230,8 +228,7 @@ impl Dialog {
                     }
                     if !cfg!(feature = "ffmpeg") {
                         ui.label(
-                            RichText::new(tr.t("Zuschnitt braucht FFmpeg – in diesem Build nicht enthalten."))
-                                .color(Color32::GRAY),
+                            RichText::new(tr.t("Zuschnitt braucht FFmpeg – in diesem Build nicht enthalten.")).weak(),
                         );
                     }
                 });
@@ -257,7 +254,7 @@ impl Dialog {
                     } else {
                         Color32::from_rgb(61, 220, 132)
                     };
-                    ui.label(RichText::new(text).color(farbe));
+                    ui.label(RichText::new(text).color(crate::farben::fb(ui, farbe)));
                 }
             });
         if self.laeuft() {

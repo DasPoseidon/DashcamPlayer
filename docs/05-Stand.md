@@ -22,7 +22,7 @@ Rechnern mit echten Clips steht der Test noch aus (`03-Testanleitung-Desktop.md`
 | L-14 Einsendung | – | |
 | L-15 Lesezeichen | ◐ | Lesezeichen mit Notiz ✔; Tags, Markierungen im Bild |
 | L-16 Export | ◐ | GPX/KML/CSV, Standbild, ganze Ansicht ✔; Video mit Einblendungen (zweite Stufe) |
-| L-17 Einstellungen, Automatiken | ◐ | Schalter für alle vorhandenen Automatiken, Statusleiste mit laufenden Arbeiten und Automatiken zum Pausieren ✔; Einstellungen je Profil |
+| L-17 Einstellungen, Automatiken | ◐ | Schalter für alle vorhandenen Automatiken, Statusleiste mit laufenden Arbeiten und Automatiken zum Pausieren, Erscheinungsbild folgt dem Systemthema (hell/dunkel, auch Offline-Karte und Zeitleiste; fest umstellbar) ✔; Live-Wechsel des Systemthemas auf echten Desktops prüfen (D-7), Einstellungen je Profil |
 | L-18 Mehrsprachigkeit | ◐ | Deutsch/Englisch, Zahlen/Datum ✔; Zeitzone je Profil |
 | L-19 Profile | – | |
 | Hardware-Dekodierung | ◐ | VA-API/CUDA/D3D11VA/VideoToolbox eingebaut, Rückfall geprüft; Messung auf echter Hardware offen |
