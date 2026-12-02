@@ -165,6 +165,7 @@ pub(crate) fn bilden(
                 gps,
                 hud,
                 ereignisse,
+                zuschnitt: false,
             }
         })
         .collect()

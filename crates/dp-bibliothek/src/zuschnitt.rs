@@ -173,6 +173,7 @@ mod tests {
                 .collect(),
             hud: vec![],
             ereignisse: vec![],
+            zuschnitt: false,
         };
         (bib, f)
     }

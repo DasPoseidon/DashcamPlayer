@@ -69,6 +69,8 @@ pub struct Fahrt {
     pub gps: Vec<GpsPunkt>,
     pub hud: Vec<HudPunkt>,
     pub ereignisse: Vec<FahrtEreignis>,
+    /// Stammt aus dem Zielordner der Zuschnitte (L-13) – ein eigener Eintrag neben der Originalfahrt.
+    pub zuschnitt: bool,
 }
 
 impl Fahrt {
@@ -187,6 +189,30 @@ pub fn stand(ordner: &[PathBuf]) -> u64 {
     h
 }
 
+/// Begleitdatei neben dem Video (`clip.mp4.gps.json`, z. B. von einem Zuschnitt): Liefert das Video selbst keine
+/// GPS-Spur (beim verlustfreien Schneiden gehen herstellereigene Telemetrie-Blöcke verloren), kommen Spur, HUD und
+/// Ereignisse aus der Begleitdatei.
+pub fn begleitdatei_ergaenzen(a: &mut DateiAnalyse, video: &Path) {
+    if a.spur.is_some() {
+        return;
+    }
+    let neben = PathBuf::from(format!("{}{}", video.to_string_lossy(), dc_begleit::ENDUNG));
+    if !neben.is_file() {
+        return;
+    }
+    let b = analysieren_begleitdatei(&neben);
+    if b.spur.is_none() {
+        return;
+    }
+    a.spur = b.spur;
+    if a.hud.is_empty() {
+        a.hud = b.hud;
+    }
+    a.ereignisse.extend(b.ereignisse);
+    a.ereignisse.sort_by(|x, y| x.t_s.total_cmp(&y.t_s));
+    a.telemetrie_quelle = a.telemetrie_quelle.take().or(b.telemetrie_quelle).or_else(|| Some("begleitdatei".into()));
+}
+
 /// Mehrere Ordner zu einer Bibliothek einlesen (Lastenheft L-1.1).
 pub fn einlesen_ordner(
     ordner: &[PathBuf],
@@ -251,7 +277,10 @@ pub fn einlesen_ordner(
     for ((pfad, name), a) in pfade.iter().zip(&namen).zip(analysen) {
         let schluessel = aufnahme_schluessel(name);
         let rolle = erkenne_rolle(name).unwrap_or(Rolle::Front);
-        let (analyse, aus_speicher) = a.expect("jede Datei ausgewertet");
+        let (mut analyse, aus_speicher) = a.expect("jede Datei ausgewertet");
+        if optionen.telemetrie {
+            begleitdatei_ergaenzen(&mut analyse, pfad);
+        }
         if aus_speicher {
             bib.statistik.aus_speicher += 1;
         } else {
@@ -317,6 +346,28 @@ pub fn einlesen_ordner(
         c.einordnung.merkmal.starts_with("tesla:").then(|| tesla_events.get(&c.ordner()?).cloned().flatten()).flatten()
     });
     bib
+}
+
+impl Bibliothek {
+    /// Eine zweite Bibliothek anhängen (Clip-Nummern werden verschoben). `zuschnitt`: ihre Fahrten als Zuschnitte
+    /// markieren – sie werden **nicht** mit Fahrten derselben Zeit zusammengelegt.
+    pub fn anhaengen(&mut self, andere: Bibliothek, zuschnitt: bool) {
+        let versatz = self.clips.len();
+        self.clips.extend(andere.clips);
+        for mut f in andere.fahrten {
+            for s in &mut f.spuren {
+                for t in &mut s.teile {
+                    t.clip += versatz;
+                }
+            }
+            f.zuschnitt |= zuschnitt;
+            self.fahrten.push(f);
+        }
+        self.fahrten.sort_by(|a, b| a.start_s.total_cmp(&b.start_s));
+        self.statistik.dateien += andere.statistik.dateien;
+        self.statistik.aus_speicher += andere.statistik.aus_speicher;
+        self.statistik.neu_ausgewertet += andere.statistik.neu_ausgewertet;
+    }
 }
 
 impl Clip {

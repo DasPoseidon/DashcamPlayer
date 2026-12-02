@@ -219,6 +219,8 @@ gesichert hat, lässt sich auf der Karte durchsehen und **nachsichern**.*
 - L-13.4 Ablage in einen wählbaren Ordner, mit Begleitdatei (Telemetrie des Ausschnitts) und sprechendem Namen
   (Vorlage einstellbar, z. B. `Datum_Ort_Perspektive`).
 - L-13.5 Ausschnitte bleiben in der Bibliothek als **eigene Einträge** sichtbar, mit Verweis auf das Original.
+- L-13.6 Filter **„nur Zuschnitte“** in der Fahrtenliste (Grundlage für das Einsenden, L-14); Zuschnitte lassen sich
+  wie Fahrten abspielen.
 
 ### L-14 Einsendung an Kanäle
 - L-14.1 Aus einem Ausschnitt heraus **an einen Kanal einsenden**; Kanäle sind über **Integrationen

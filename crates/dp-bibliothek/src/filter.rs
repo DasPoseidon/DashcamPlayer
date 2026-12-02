@@ -23,6 +23,8 @@ pub struct Filter {
     /// Tag (Tage seit 1970).
     pub tag: Option<i64>,
     pub nur_gesicherte: bool,
+    /// Nur Zuschnitte (L-13) – z. B. zum Einsenden.
+    pub nur_zuschnitte: bool,
     /// Fahrt führt durch diesen Ort.
     pub ort: Option<Ort>,
     /// Fahrt hat einen Punkt in diesem Ausschnitt.
@@ -82,6 +84,7 @@ impl Filter {
     pub fn passt(&self, f: &Fahrt, texte: &[String]) -> bool {
         self.tag.is_none_or(|t| zeit::tag(f.start_s) == t)
             && (!self.nur_gesicherte || f.gesichert())
+            && (!self.nur_zuschnitte || f.zuschnitt)
             && self.ort.as_ref().is_none_or(|o| durch_ort(f, o))
             && self.ausschnitt.is_none_or(|r| im_ausschnitt(f, r))
             && (!self.mit_ereignis || hat_ereignis(f))
@@ -141,6 +144,10 @@ mod tests {
         assert!(Filter { ausschnitt: Some((51.505, 7.49, 51.52, 7.51)), ..Default::default() }.passt(&f, &[]));
         assert!(!Filter { ausschnitt: Some((52.0, 7.0, 52.1, 7.1)), ..Default::default() }.passt(&f, &[]));
         assert!(Filter { mit_ereignis: true, ..Default::default() }.passt(&f, &[]));
+        assert!(!Filter { nur_zuschnitte: true, ..Default::default() }.passt(&f, &[]));
+        assert!(
+            Filter { nur_zuschnitte: true, ..Default::default() }.passt(&Fahrt { zuschnitt: true, ..f.clone() }, &[])
+        );
         assert!(Filter { tempo_ab_kmh: Some(75.0), ..Default::default() }.passt(&f, &[]));
         assert!(!Filter { tempo_ab_kmh: Some(90.0), ..Default::default() }.passt(&f, &[]));
         assert!(!Filter { dauer_ab_s: Some(600.0), ..Default::default() }.passt(&f, &[]));

@@ -904,3 +904,15 @@ msgstr "{n} area not loaded (service overloaded) – reopen the trip later"
 
 msgid "{n} Bereiche nicht geladen (Dienst überlastet) – Fahrt später neu öffnen"
 msgstr "{n} areas not loaded (service overloaded) – reopen the trip later"
+
+msgid "Zuschnitt"
+msgstr "Cut"
+
+msgid "nur Zuschnitte"
+msgstr "cuts only"
+
+msgid "Zuschnitte (Zielordner) als eigene Einträge zeigen"
+msgstr "Show cuts (target folder) as separate entries"
+
+msgid "Original zeigen"
+msgstr "Show original"

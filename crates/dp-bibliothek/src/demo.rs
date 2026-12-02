@@ -75,6 +75,7 @@ pub fn demo() -> Bibliothek {
             FahrtEreignis { t_s: 57.0, art: FahrtEreignisArt::StarkesBremsen { g: 0.52 } },
             FahrtEreignis { t_s: 60.0, art: FahrtEreignisArt::Gesichert(Some(Grund::Hupe)) },
         ],
+        zuschnitt: false,
     };
     Bibliothek { clips, fahrten: vec![fahrt], ..Default::default() }
 }

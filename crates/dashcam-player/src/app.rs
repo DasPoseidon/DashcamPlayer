@@ -93,6 +93,10 @@ pub struct App {
     limits: Option<crate::limits::Limits>,
     ereignis_filter: [bool; 5],
     import: Option<import::Dialog>,
+    /// Im nächsten Bild zu dieser Fahrt und Stelle (s ab Fahrtbeginn) wechseln.
+    zur_stelle: Option<(usize, f64)>,
+    /// Nach dem Schließen des Zuschnitt-Dialogs die Liste auffrischen (neue Zuschnitte zeigen).
+    nach_zuschnitt_auffrischen: bool,
     /// Schmale Ansicht (Telefon im Hochformat): welcher Bereich gerade zu sehen ist.
     bereich: Bereich,
     /// Laden der Offline-Karte (Größe ermitteln, dann laden).
@@ -187,6 +191,8 @@ impl App {
             limits: None,
             ereignis_filter: [true; 5],
             import: None,
+            nach_zuschnitt_auffrischen: false,
+            zur_stelle: None,
             bereich: match start.bereich.as_deref() {
                 Some("karte") => Bereich::Karte,
                 Some("video") => Bereich::Video,
@@ -227,6 +233,15 @@ impl App {
         let letzter = app.einstellungen.letzter_ordner.clone().filter(|o| o.is_dir());
         if start.demo {
             let mut d = dp_bibliothek::demo();
+            if start.fenster.as_deref() == Some("kalender") {
+                // ein Zuschnitt der Demo-Fahrt (Bildschirmfotos der Fahrtenliste mit Zuschnitten)
+                let mut z = d.fahrten[0].clone();
+                z.start_s += 40.0;
+                d.anhaengen(
+                    dp_bibliothek::Bibliothek { clips: d.clips.clone(), fahrten: vec![z], ..Default::default() },
+                    true,
+                );
+            }
             if matches!(start.fenster.as_deref(), Some("hier" | "vergleich")) {
                 // zweite Durchfahrt derselben Strecke am Folgetag, 10 % langsamer
                 let mut f = d.fahrten[0].clone();
@@ -325,16 +340,22 @@ impl App {
             telemetrie: a.telemetrie_lesen,
             schwellen: self.einstellungen.schwellen,
         };
+        let zuschnitte = self.zuschnitt_ordner().filter(|z| !ordner.iter().any(|o| z.starts_with(o)));
         std::thread::spawn(move || {
             let speicher = dirs::cache_dir()
                 .filter(|_| mit_speicher)
                 .and_then(|d| Speicher::neu(d.join("dashcam-player").join("analysen")).ok());
             let tx2 = tx.clone();
             let ctx2 = ctx.clone();
-            let b = dp_bibliothek::einlesen_ordner(&ordner, speicher.as_ref(), &optionen, &mut |n, m| {
+            let mut b = dp_bibliothek::einlesen_ordner(&ordner, speicher.as_ref(), &optionen, &mut |n, m| {
                 let _ = tx2.send(Nachricht::Fortschritt(n, m));
                 ctx2.request_repaint();
             });
+            // Zuschnitte getrennt einlesen: sonst landen sie (gleiche Kamerazeit) in der Originalfahrt
+            if let Some(z) = zuschnitte {
+                let zb = dp_bibliothek::einlesen_ordner(&[z], speicher.as_ref(), &optionen, &mut |_, _| {});
+                b.anhaengen(zb, true);
+            }
             let _ = tx.send(Nachricht::Fertig(b));
             ctx.request_repaint();
         });
@@ -358,7 +379,8 @@ impl App {
         }
         if self.stand_lauf.is_none() && self.beobachtet.is_none_or(|t| t.elapsed() >= BEOBACHTEN_ALLE) {
             self.beobachtet = Some(Instant::now());
-            let ordner = self.einstellungen.bibliotheksordner.clone();
+            let mut ordner = self.einstellungen.bibliotheksordner.clone();
+            ordner.extend(self.zuschnitt_ordner());
             let (tx, rx) = channel();
             let ctx2 = ctx.clone();
             std::thread::spawn(move || {
@@ -374,13 +396,20 @@ impl App {
     fn bibliothek_auffrischen(&mut self, b: Bibliothek) {
         let vorher = self.wiedergabe.as_ref().zip(self.bibliothek.as_ref()).map(|(w, alt)| {
             let f = &alt.fahrten[w.fahrt];
-            (f.start_s, f.spuren.iter().map(|s| s.teile.len()).collect::<Vec<_>>(), w.zeit(), w.uhr.laeuft())
+            (
+                f.start_s,
+                f.zuschnitt,
+                f.spuren.iter().map(|s| s.teile.len()).collect::<Vec<_>>(),
+                w.zeit(),
+                w.uhr.laeuft(),
+            )
         });
-        let Some((start, teile, t, lief)) = vorher else {
+        let Some((start, zuschnitt, teile, t, lief)) = vorher else {
             self.bibliothek_setzen(b);
             return;
         };
-        let neu = b.fahrten.iter().position(|f| f.start_s == start);
+        // gleiche Fahrt: gleicher Beginn und gleiche Art (ein Zuschnitt kann zur selben Zeit beginnen)
+        let neu = b.fahrten.iter().position(|f| f.start_s == start && f.zuschnitt == zuschnitt);
         let gleich =
             neu.is_some_and(|j| b.fahrten[j].spuren.iter().map(|s| s.teile.len()).collect::<Vec<_>>() == teile);
         self.bibliothek = Some(b);
@@ -776,6 +805,9 @@ impl App {
                 if f.gesichert() {
                     text.push_str(&format!(" · {}", tr.t("gesichert")));
                 }
+                if f.zuschnitt {
+                    text.push_str(&format!(" · {}", tr.t("Zuschnitt")));
+                }
                 if let Some(o) = self.ortsnamen.von_nach(f) {
                     text.push('\n');
                     text.push_str(&o);
@@ -869,6 +901,21 @@ impl App {
         }
     }
 
+    /// Zielordner der Zuschnitte, wenn sie in der Fahrtenliste erscheinen sollen und es ihn gibt.
+    fn zuschnitt_ordner(&self) -> Option<PathBuf> {
+        let e = &self.einstellungen;
+        e.zuschnitt_ziel.clone().filter(|z| e.zuschnitte_zeigen && z.is_dir())
+    }
+
+    /// Nach einem Zuschnitt: Liste auffrischen (Fahrt und Stelle bleiben), damit der neue Eintrag erscheint.
+    fn auffrischen(&mut self, ctx: &egui::Context) {
+        if self.ist_bibliothek {
+            self.bibliothek_einlesen(ctx.clone(), true);
+        } else if let Some(o) = self.ordner.clone() {
+            self.lesen(vec![o], ctx.clone(), true);
+        }
+    }
+
     /// Fahrt ohne Video (nur Telemetrie aus Begleitdateien)?
     fn nur_gps(f: &dp_bibliothek::Fahrt) -> bool {
         f.spuren.iter().flat_map(|s| &s.teile).all(|t| t.nur_telemetrie)
@@ -921,7 +968,12 @@ impl App {
         if let Some(monat) = &mut self.kalender {
             kalender(ui, &tr, monat, &tage, &mut self.filter.tag);
         }
-        ui.checkbox(&mut self.filter.nur_gesicherte, tr.t("nur gesicherte"));
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut self.filter.nur_gesicherte, tr.t("nur gesicherte"));
+            if b.fahrten.iter().any(|f| f.zuschnitt) || self.filter.nur_zuschnitte {
+                ui.checkbox(&mut self.filter.nur_zuschnitte, tr.t("nur Zuschnitte"));
+            }
+        });
         let offen = self.start.fenster.as_deref() == Some("kalender");
         egui::CollapsingHeader::new(tr.t("Weitere Filter")).id_salt("weitere_filter").default_open(offen).show(
             ui,
@@ -1291,6 +1343,7 @@ impl App {
                     &mut e.automatik.ordner_beobachten,
                     tr.t("Bibliotheksordner beobachten und neue Dateien einlesen"),
                 );
+                ui.checkbox(&mut e.zuschnitte_zeigen, tr.t("Zuschnitte (Zielordner) als eigene Einträge zeigen"));
                 ui.add_space(8.0);
                 ui.heading(tr.t("Fahrten"));
                 ui.horizontal(|ui| {
@@ -1668,6 +1721,15 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.einlesen_pruefen();
+        if let Some((j, t)) = self.zur_stelle.take() {
+            self.fahrt_waehlen(j);
+            if let Some(w) = &mut self.wiedergabe {
+                w.suchen(t);
+            }
+        }
+        if std::mem::take(&mut self.nach_zuschnitt_auffrischen) && self.einlesen.is_none() {
+            self.auffrischen(&ctx);
+        }
         self.tasten(&ctx);
         if let Some(w) = &mut self.wiedergabe {
             w.aktualisieren(&ctx);
@@ -1792,6 +1854,20 @@ impl eframe::App for App {
                 if seite_zeigen {
                     seite.show(ui, |ui| {
                         egui::ScrollArea::vertical().show(ui, |ui| {
+                            // Zuschnitt: Verweis auf das Original (L-13.5)
+                            if fahrt.zuschnitt {
+                                let original = bib.fahrten.iter().position(|o| {
+                                    !o.zuschnitt && o.start_s <= fahrt.start_s && fahrt.start_s < o.start_s + o.dauer_s
+                                });
+                                ui.horizontal(|ui| {
+                                    ui.label(RichText::new(tr.t("Zuschnitt")).strong());
+                                    if let Some(j) = original
+                                        && ui.small_button(tr.t("Original zeigen")).clicked()
+                                    {
+                                        self.zur_stelle = Some((j, fahrt.start_s - bib.fahrten[j].start_s + t));
+                                    }
+                                });
+                            }
                             ui.heading(tr.t("Strecke"));
                             let aktion = self.karte.zeichnen(ui, &tr, &fahrt.gps, t);
                             if let Some(z) = aktion.sprung {
@@ -2186,6 +2262,7 @@ impl eframe::App for App {
                 self.einstellungen.zuschnitt_begleitdatei = begleit;
                 self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
                 self.zuschnitt = None;
+                self.nach_zuschnitt_auffrischen = self.einstellungen.zuschnitte_zeigen;
             }
         }
         if let Some(z) = sprung {

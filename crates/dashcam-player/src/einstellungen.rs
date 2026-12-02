@@ -16,6 +16,8 @@ pub struct Einstellungen {
     /// Ordner der Bibliothek (L-1.1); zusammen eingelesen und auf Wunsch beobachtet.
     pub bibliotheksordner: Vec<PathBuf>,
     pub zuschnitt_ziel: Option<PathBuf>,
+    /// Zuschnitte aus dem Zielordner als eigene Einträge in der Fahrtenliste zeigen (L-13).
+    pub zuschnitte_zeigen: bool,
     pub zuschnitt_begleitdatei: bool,
     /// Ziel des Imports von der Speicherkarte.
     pub bibliothek_ordner: Option<PathBuf>,
@@ -80,6 +82,7 @@ impl Default for Einstellungen {
             bibliotheksordner: Vec::new(),
             zuschnitt_ziel: dirs::video_dir().map(|d| d.join("DashcamPlayer")),
             zuschnitt_begleitdatei: true,
+            zuschnitte_zeigen: true,
             bibliothek_ordner: dirs::video_dir().map(|d| d.join("Dashcam")),
             import_nur_gesicherte: true,
             import_telemetrie: true,

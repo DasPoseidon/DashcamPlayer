@@ -127,3 +127,40 @@ fn mehrere_ordner_und_stand() {
     assert_ne!(s1, stand(&[a, b]));
     std::fs::remove_dir_all(k).unwrap();
 }
+
+/// Zuschnitte (L-13): eigener Ordner, eigene Fahrten neben der Originalfahrt; Rolle und Zeit aus dem Namen, GPS aus
+/// der Begleitdatei, wenn das Video keines mehr hat.
+#[test]
+fn zuschnitte_als_eigene_fahrten() {
+    let k = ordner("zuschnitte");
+    let (orig, schnitt) = (k.join("bibliothek"), k.join("zuschnitte"));
+    std::fs::create_dir_all(&orig).unwrap();
+    std::fs::create_dir_all(&schnitt).unwrap();
+    std::fs::copy(testdatei("tesla_h264.mp4"), orig.join("2026-11-28_17-42-06-front.mp4")).unwrap();
+    // so benennt der Zuschnitt seine Ergebnisse
+    for r in ["Front", "Heck"] {
+        std::fs::copy(testdatei("tesla_h264.mp4"), schnitt.join(format!("2026-11-28_17-42-07_{r}.mp4"))).unwrap();
+    }
+    let opt = Optionen { telemetrie: false, ..Optionen::default() };
+    let mut bib = einlesen_ordner(std::slice::from_ref(&orig), None, &opt, &mut |_, _| {});
+    let zs = einlesen_ordner(std::slice::from_ref(&schnitt), None, &opt, &mut |_, _| {});
+    assert_eq!(zs.fahrten.len(), 1);
+    let rollen: Vec<Rolle> = zs.fahrten[0].spuren.iter().map(|s| s.rolle).collect();
+    assert_eq!(rollen, [Rolle::Front, Rolle::Heck]);
+    bib.anhaengen(zs, true);
+    assert_eq!(bib.fahrten.len(), 2, "nicht mit der Originalfahrt zusammengelegt");
+    assert_eq!(bib.fahrten.iter().filter(|f| f.zuschnitt).count(), 1);
+    // Clip-Nummern zeigen auf die richtigen Dateien
+    let z = bib.fahrten.iter().find(|f| f.zuschnitt).unwrap();
+    for s in &z.spuren {
+        assert!(bib.clips[s.teile[0].clip].name.contains("_17-42-07_"));
+    }
+    // Begleitdatei liefert das GPS, wenn das Video keines hat
+    let video = schnitt.join("2026-11-28_17-42-07_Front.mp4");
+    let b = zuschnitt::begleitdatei(&demo().fahrten[0], 10.0, 20.0, "x").unwrap();
+    std::fs::write(dc_begleit::pfad_fuer(&video), b.schreiben()).unwrap();
+    let mut a = DateiAnalyse::default();
+    begleitdatei_ergaenzen(&mut a, &video);
+    assert!(a.spur.as_ref().is_some_and(|s| s.punkte.len() > 50), "Spur aus der Begleitdatei");
+    std::fs::remove_dir_all(k).unwrap();
+}
