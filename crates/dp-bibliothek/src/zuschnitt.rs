@@ -65,6 +65,46 @@ pub fn dateiname(fahrt: &Fahrt, von_s: f64, rolle: Rolle) -> String {
     format!("{}_{r}.mp4", zeit::dateiname(fahrt.start_s + von_s))
 }
 
+/// Vom Nutzer nachgesichert: Grund und Notiz, gespeichert in der Begleitdatei unter `nachgesichert`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Nachsicherung {
+    pub grund: String,
+    pub notiz: String,
+}
+
+const FELD: &str = "nachgesichert";
+
+impl Nachsicherung {
+    pub fn leer(&self) -> bool {
+        self.grund.trim().is_empty() && self.notiz.trim().is_empty()
+    }
+
+    /// In eine Begleitdatei eintragen.
+    pub fn eintragen(&self, b: &mut Begleitdatei) {
+        b.weitere.insert(FELD.into(), serde_json::json!({ "grund": self.grund.trim(), "notiz": self.notiz.trim() }));
+    }
+
+    /// Aus einer Begleitdatei lesen.
+    pub fn aus(b: &Begleitdatei) -> Option<Self> {
+        let v = b.weitere.get(FELD)?;
+        let feld = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or_default().to_owned();
+        Some(Self { grund: feld("grund"), notiz: feld("notiz") })
+    }
+
+    /// Aus der Begleitdatei neben `video`, falls vorhanden.
+    pub fn neben(video: &std::path::Path) -> Option<Self> {
+        let t = std::fs::read_to_string(dc_begleit::pfad_fuer(video)).ok()?;
+        Self::aus(&Begleitdatei::lesen(&t).ok()?)
+    }
+}
+
+/// Leere Begleitdatei (ohne GPS-Punkte), z. B. nur für die Nachsicherung.
+pub fn begleitdatei_leer(name: &str) -> Begleitdatei {
+    let mut b = Begleitdatei::neu(Some(name.into()), "dashcam-player", Vec::new());
+    b.app = Some("DashcamPlayer".into());
+    b
+}
+
 /// Begleitdatei für ein Ergebnis, das in der Fahrt bei `beginn_s` beginnt und `laenge_s` lang ist: die
 /// GPS-Punkte der Fahrt in diesem Bereich, Zeiten ab Anfang des Ergebnisses. `None` ohne Punkte.
 pub fn begleitdatei(fahrt: &Fahrt, beginn_s: f64, laenge_s: f64, name: &str) -> Option<Begleitdatei> {
@@ -153,6 +193,20 @@ mod tests {
         assert!(p[0].teile.iter().all(|t| t.ganz));
         assert!(p[0].luecke, "zwischen b (bis 120 s) und c (ab 130 s) fehlt Material");
         assert!(planen(&bib, &f, 121.0, 129.0).is_empty());
+    }
+
+    #[test]
+    fn nachsicherung_hin_und_zurueck() {
+        let n = Nachsicherung { grund: "Beinahe-Unfall".into(), notiz: " Radfahrer von rechts ".into() };
+        let mut b = begleitdatei_leer("x.mp4");
+        assert!(Nachsicherung::aus(&b).is_none());
+        n.eintragen(&mut b);
+        let zurueck = Begleitdatei::lesen(&b.schreiben()).unwrap();
+        assert_eq!(
+            Nachsicherung::aus(&zurueck),
+            Some(Nachsicherung { grund: "Beinahe-Unfall".into(), notiz: "Radfahrer von rechts".into() })
+        );
+        assert!(Nachsicherung::default().leer());
     }
 
     #[test]

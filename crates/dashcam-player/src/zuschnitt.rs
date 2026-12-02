@@ -3,7 +3,7 @@
 
 use crate::texte;
 use dc_heuristik::Rolle;
-use dp_bibliothek::zuschnitt::{self, PlanSpur};
+use dp_bibliothek::zuschnitt::{self, Nachsicherung, PlanSpur};
 use dp_bibliothek::{Bibliothek, Fahrt};
 use dp_l10n::Uebersetzer;
 use egui::{Color32, RichText};
@@ -38,6 +38,8 @@ pub struct Dialog {
     auswahl: Vec<bool>,
     ziel: Option<PathBuf>,
     begleitdatei: bool,
+    /// Nachsichern (L-2.5): Grund und Notiz; leer = einfacher Zuschnitt.
+    nachsicherung: Nachsicherung,
     lauf: Option<Receiver<Meldung>>,
     fortschritt: f64,
     zeilen: Vec<Zeile>,
@@ -61,6 +63,7 @@ impl Dialog {
             plan,
             ziel,
             begleitdatei,
+            nachsicherung: Nachsicherung::default(),
             lauf: None,
             fortschritt: 0.0,
             zeilen: Vec::new(),
@@ -184,6 +187,36 @@ impl Dialog {
                     egui::Checkbox::new(&mut self.begleitdatei, tr.t("GPS-Begleitdatei mitschreiben (.gps.json)")),
                 );
                 ui.add_space(6.0);
+                ui.label(RichText::new(tr.t("Nachsichern (optional)")).strong());
+                ui.label(
+                    RichText::new(tr.t("Mit Grund gilt das Ergebnis in der Bibliothek als gesichert."))
+                        .color(Color32::GRAY)
+                        .small(),
+                );
+                ui.add_enabled_ui(self.lauf.is_none(), |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(tr.t("Grund"));
+                        egui::ComboBox::from_id_salt("grund_vorschlag").selected_text("…").show_ui(ui, |ui| {
+                            for v in
+                                ["Beinahe-Unfall", "Unfall", "Verkehrsverstoß", "Gefährliche Situation", "Sehenswert"]
+                            {
+                                if ui.selectable_label(false, tr.t(v)).clicked() {
+                                    self.nachsicherung.grund = tr.t(v).to_owned();
+                                }
+                            }
+                        });
+                        ui.add(egui::TextEdit::singleline(&mut self.nachsicherung.grund).desired_width(220.0));
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label(tr.t("Notiz"));
+                        ui.add(
+                            egui::TextEdit::multiline(&mut self.nachsicherung.notiz)
+                                .desired_rows(2)
+                                .desired_width(300.0),
+                        );
+                    });
+                });
+                ui.add_space(6.0);
                 let bereit = self.ziel.is_some() && self.auswahl.iter().any(|a| *a) && self.lauf.is_none();
                 ui.horizontal(|ui| {
                     if ui
@@ -239,12 +272,12 @@ impl Dialog {
             self.plan.iter().zip(&self.auswahl).filter(|(_, a)| **a).map(|(s, _)| s.clone()).collect();
         let (tx, rx) = channel();
         let fahrt = fahrt.clone();
-        let (von, begleit) = (self.von_s, self.begleitdatei);
+        let (von, begleit, nachsicherung) = (self.von_s, self.begleitdatei, self.nachsicherung.clone());
         self.zeilen.clear();
         self.fortschritt = 0.0;
         self.lauf = Some(rx);
         std::thread::spawn(move || {
-            ausfuehren(&auftraege, &fahrt, von, &ordner, begleit, &tx);
+            ausfuehren(&auftraege, &fahrt, von, &ordner, begleit, &nachsicherung, &tx);
             let _ = tx.send(Meldung::Ende);
             ctx.request_repaint();
         });
@@ -262,7 +295,15 @@ fn frei(ordner: &Path, name: &str) -> PathBuf {
 }
 
 #[cfg(feature = "ffmpeg")]
-fn ausfuehren(auftraege: &[PlanSpur], fahrt: &Fahrt, von: f64, ordner: &Path, begleit: bool, tx: &Sender<Meldung>) {
+fn ausfuehren(
+    auftraege: &[PlanSpur],
+    fahrt: &Fahrt,
+    von: f64,
+    ordner: &Path,
+    begleit: bool,
+    nachsicherung: &Nachsicherung,
+    tx: &Sender<Meldung>,
+) {
     if let Err(e) = std::fs::create_dir_all(ordner) {
         for s in auftraege {
             let _ = tx.send(Meldung::Fehler { rolle: s.rolle, text: format!("{}: {e}", ordner.display()) });
@@ -288,10 +329,13 @@ fn ausfuehren(auftraege: &[PlanSpur], fahrt: &Fahrt, von: f64, ordner: &Path, be
             Ok(e) => {
                 let beginn = s.teile[0].datei_start_s + e.start_s;
                 let name = ziel.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                let mut geschrieben = false;
-                if begleit && let Some(b) = zuschnitt::begleitdatei(fahrt, beginn, e.laenge_s, &name) {
-                    geschrieben = std::fs::write(dc_begleit::pfad_fuer(&ziel), b.schreiben()).is_ok();
+                let mut b = if begleit { zuschnitt::begleitdatei(fahrt, beginn, e.laenge_s, &name) } else { None };
+                if !nachsicherung.leer() {
+                    let b = b.get_or_insert_with(|| zuschnitt::begleitdatei_leer(&name));
+                    nachsicherung.eintragen(b);
                 }
+                let geschrieben =
+                    b.is_some_and(|b| std::fs::write(dc_begleit::pfad_fuer(&ziel), b.schreiben()).is_ok());
                 let _ = tx.send(Meldung::Fertig {
                     rolle: s.rolle,
                     datei: ziel,
@@ -309,7 +353,15 @@ fn ausfuehren(auftraege: &[PlanSpur], fahrt: &Fahrt, von: f64, ordner: &Path, be
 }
 
 #[cfg(not(feature = "ffmpeg"))]
-fn ausfuehren(auftraege: &[PlanSpur], _: &Fahrt, _: f64, ordner: &Path, _: bool, tx: &Sender<Meldung>) {
+fn ausfuehren(
+    auftraege: &[PlanSpur],
+    _: &Fahrt,
+    _: f64,
+    ordner: &Path,
+    _: bool,
+    _: &Nachsicherung,
+    tx: &Sender<Meldung>,
+) {
     for s in auftraege {
         let _ = tx.send(Meldung::Fehler {
             rolle: s.rolle,
@@ -340,7 +392,8 @@ mod tests {
         assert_eq!(plan[0].teile.len(), 2, "über die Dateigrenze");
 
         let (tx, rx) = channel();
-        ausfuehren(&plan, fahrt, 1.5, &ziel, true, &tx);
+        let n = Nachsicherung { grund: "Beinahe-Unfall".into(), notiz: String::new() };
+        ausfuehren(&plan, fahrt, 1.5, &ziel, true, &n, &tx);
         drop(tx);
         let fertig: Vec<_> = rx
             .iter()
@@ -361,11 +414,17 @@ mod tests {
             dc_begleit::Begleitdatei::lesen(&std::fs::read_to_string(dc_begleit::pfad_fuer(datei)).unwrap()).unwrap();
         assert!(!b.points.is_empty());
         assert_eq!(b.zeitbezug.as_deref(), Some("clip"));
+        assert_eq!(Nachsicherung::aus(&b).unwrap().grund, "Beinahe-Unfall");
+        // Die Bibliothek erkennt das Ergebnis als nachgesichert
+        let lib = dp_bibliothek::einlesen(&ziel, None, &dp_bibliothek::Optionen::default(), &mut |_, _| {});
+        let c = &lib.clips[0];
+        assert_eq!(c.einordnung.sicherung, dc_format::ereignis::Sicherung::Gesichert);
+        assert_eq!(c.einordnung.grund, Some(dc_format::ereignis::Grund::Nachgesichert("Beinahe-Unfall".into())));
         // Quelle unverändert, nichts in den Quellordner geschrieben
         assert_eq!(std::fs::read_dir(&ordner).unwrap().count(), 2);
         // zweiter Lauf: freier Name statt Überschreiben
         let (tx, rx) = channel();
-        ausfuehren(&plan, fahrt, 1.5, &ziel, false, &tx);
+        ausfuehren(&plan, fahrt, 1.5, &ziel, false, &Nachsicherung::default(), &tx);
         drop(tx);
         assert!(rx.iter().any(|m| matches!(m, Meldung::Fertig { ref datei, .. } if datei.file_name().unwrap() == "2026-11-28_17-42-07_Front_2.mp4")));
         std::fs::remove_dir_all(d).unwrap();

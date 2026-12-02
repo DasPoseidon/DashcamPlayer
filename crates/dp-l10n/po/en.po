@@ -394,3 +394,30 @@ msgstr "Card"
 
 msgid "{n} gesichert"
 msgstr "{n} saved"
+
+msgid "Nachsichern (optional)"
+msgstr "Re-save (optional)"
+
+msgid "Mit Grund gilt das Ergebnis in der Bibliothek als gesichert."
+msgstr "With a reason, the result counts as saved in the library."
+
+msgid "Grund"
+msgstr "Reason"
+
+msgid "Notiz"
+msgstr "Note"
+
+msgid "Beinahe-Unfall"
+msgstr "Near miss"
+
+msgid "Unfall"
+msgstr "Accident"
+
+msgid "Verkehrsverstoß"
+msgstr "Traffic violation"
+
+msgid "Gefährliche Situation"
+msgstr "Dangerous situation"
+
+msgid "Sehenswert"
+msgstr "Worth watching"

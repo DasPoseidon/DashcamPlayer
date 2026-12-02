@@ -161,6 +161,16 @@ pub fn einlesen(
         }
         let schreibschutz = std::fs::metadata(pfad).map(|m| m.permissions().readonly()).unwrap_or(false);
         let mut einordnung = ereignis::einordnen(pfad, schreibschutz);
+        if einordnung.sicherung == Sicherung::Ungesichert
+            && let Some(n) = zuschnitt::Nachsicherung::neben(pfad)
+        {
+            let text = if n.grund.is_empty() { n.notiz } else { n.grund };
+            einordnung = Einordnung {
+                sicherung: Sicherung::Gesichert,
+                grund: Some(ereignis::Grund::Nachgesichert(text)),
+                merkmal: "nachgesichert".into(),
+            };
+        }
         if einordnung.sicherung == Sicherung::Gesichert
             && let Some(ordner) = pfad.parent()
         {
