@@ -70,12 +70,24 @@ pub fn auswerten(speicher: Option<&Speicher>, pfad: &Path, telemetrie: bool) -> 
         return (e.analyse, true);
     }
     let analyse = analysieren(pfad, telemetrie);
-    if let Some(z) = ziel
+    // Ein anderer Faden kann inzwischen einen vollständigeren Eintrag (mit Telemetrie) geschrieben haben – nicht
+    // mit einem ärmeren überschreiben.
+    let besser_da = !telemetrie
+        && ziel.as_ref().is_some_and(|z| {
+            std::fs::read_to_string(z)
+                .ok()
+                .and_then(|t| serde_json::from_str::<Eintrag>(&t).ok())
+                .is_some_and(|e| e.version == AUSWERTER_VERSION && e.telemetrie)
+        });
+    if let Some(z) = ziel.filter(|_| !besser_da)
         && let Ok(text) =
             serde_json::to_string(&Eintrag { version: AUSWERTER_VERSION, telemetrie, analyse: analyse.clone() })
     {
         // atomar: erst temporär schreiben, dann umbenennen
-        let tmp = z.with_extension("tmp");
+        // eindeutige Hilfsdatei: mehrere Fäden können dieselbe Datei (Duplikat) gleichzeitig schreiben
+        static ZAEHLER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = ZAEHLER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp = z.with_extension(format!("{}-{n}.tmp", std::process::id()));
         if std::fs::write(&tmp, text).is_ok() {
             let _ = std::fs::rename(&tmp, &z);
         }

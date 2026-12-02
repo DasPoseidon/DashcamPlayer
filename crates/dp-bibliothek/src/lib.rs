@@ -183,19 +183,54 @@ pub fn einlesen_ordner(
             mit_front.insert(k);
         }
     }
+    // 1) Wer liest Telemetrie? (der Reihe nach – hängt von den Dateien davor ab)
     let mut schon: HashSet<String> = HashSet::new();
+    let mit_telemetrie: Vec<bool> = namen
+        .iter()
+        .map(|name| {
+            let rolle = erkenne_rolle(name).unwrap_or(Rolle::Front);
+            optionen.telemetrie
+                && match aufnahme_schluessel(name) {
+                    Some(k) if mit_front.contains(&k) => rolle == Rolle::Front,
+                    Some(k) => schon.insert(k),
+                    None => true,
+                }
+        })
+        .collect();
+    // 2) Auswerten auf allen Kernen – jede Datei für sich
+    let mut analysen: Vec<Option<(DateiAnalyse, bool)>> = (0..pfade.len()).map(|_| None).collect();
+    let faeden = std::thread::available_parallelism().map_or(4, |n| n.get()).min(pfade.len().max(1));
+    let naechste = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|bereich| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        for _ in 0..faeden {
+            let (tx, naechste, pfade, mit_telemetrie) = (tx.clone(), &naechste, &pfade, &mit_telemetrie);
+            bereich.spawn(move || {
+                loop {
+                    let i = naechste.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    if i >= pfade.len() {
+                        break;
+                    }
+                    let a = speicher::auswerten(speicher, &pfade[i], mit_telemetrie[i]);
+                    if tx.send((i, a)).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+        drop(tx);
+        for (fertig, (i, a)) in rx.iter().enumerate() {
+            analysen[i] = Some(a);
+            fortschritt(fertig + 1, pfade.len());
+        }
+    });
+    // 3) Einordnen und zusammensetzen
     let mut tesla_events: HashMap<PathBuf, Option<ereignis::TeslaEreignis>> = HashMap::new();
     let mut bib = Bibliothek::default();
-    for (i, (pfad, name)) in pfade.iter().zip(&namen).enumerate() {
+    for ((pfad, name), a) in pfade.iter().zip(&namen).zip(analysen) {
         let schluessel = aufnahme_schluessel(name);
         let rolle = erkenne_rolle(name).unwrap_or(Rolle::Front);
-        let telemetrie = optionen.telemetrie
-            && match &schluessel {
-                Some(k) if mit_front.contains(k) => rolle == Rolle::Front,
-                Some(k) => schon.insert(k.clone()),
-                None => true,
-            };
-        let (analyse, aus_speicher) = speicher::auswerten(speicher, pfad, telemetrie);
+        let (analyse, aus_speicher) = a.expect("jede Datei ausgewertet");
         if aus_speicher {
             bib.statistik.aus_speicher += 1;
         } else {
@@ -235,7 +270,6 @@ pub fn einlesen_ordner(
             einordnung,
             analyse,
         });
-        fortschritt(i + 1, pfade.len());
     }
     bib.statistik.dateien = bib.clips.len();
     bib.fahrten = fahrt::bilden(&bib.clips, optionen.max_luecke_s, |c| {

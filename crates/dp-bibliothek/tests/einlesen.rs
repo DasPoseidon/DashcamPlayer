@@ -31,8 +31,10 @@ fn viofo_karte_mit_speicher() {
     let mut schritte = 0;
     let b = einlesen(&k, Some(&speicher), &Optionen::default(), &mut |_, _| schritte += 1);
     assert_eq!(schritte, 4);
-    // vier Kopien derselben Testdatei: gleicher Inhalt → einmal ausgewertet, dreimal aus dem Speicher
-    assert_eq!((b.statistik.neu_ausgewertet, b.statistik.aus_speicher), (1, 3));
+    // vier Kopien derselben Testdatei, gleichzeitig ausgewertet: wie oft der Speicher schon trifft, hängt von der
+    // Reihenfolge der Fäden ab; der zweite Lauf unten holt alles aus dem Speicher
+    assert_eq!(b.statistik.neu_ausgewertet + b.statistik.aus_speicher, 4);
+    assert!(b.statistik.neu_ausgewertet >= 1);
     assert_eq!(b.fahrten.len(), 2);
     let f = &b.fahrten[0];
     assert_eq!(f.spuren.iter().map(|s| s.rolle).collect::<Vec<_>>(), [Rolle::Front, Rolle::Heck]);
