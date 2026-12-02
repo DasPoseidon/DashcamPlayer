@@ -1,0 +1,69 @@
+# Desktop-Backlog
+
+Aufgaben, die auf dem **Rechner des Nutzers** besser gehen als in der Cloud – wegen echter Hardware (GPU,
+Bildschirm), **echter Dashcam-Clips und der Speicherkarte** (nur lesend!) oder eines Netzes ohne Proxy. Die
+Cloud-Sitzung trägt neue Aufgaben hier ein; der Desktop-Agent arbeitet sie ab.
+
+## Für den Desktop-Agenten
+
+1. Erst den **Desktop-Test** nach `03-Testanleitung-Desktop.md`, falls es für den aktuellen Stand noch keinen
+   Bericht unter `berichte/` gibt (Commit-Stand im Bericht vergleichen).
+2. Dann die **offenen Aufgaben** unten, von oben nach unten. Je Aufgabe: Status auf `in Arbeit` setzen, erledigen,
+   Ergebnis nach `berichte/<Datum>-<ID>.md`, Status auf `erledigt` (oder `blockiert: Grund`).
+3. Alles auf den Zweig `test/<system>-JJJJ-MM-TT` committen und pushen; keinen Pull Request. Dem Nutzer am Ende
+   kurz sagen, was erledigt ist und was blockiert.
+4. Die Regeln der Testanleitung (Abschnitt 0) gelten auch hier: **nichts auf die Karte schreiben**, keine echten
+   Clips, Koordinaten, Kennzeichen oder Bildschirmfotos echter Aufnahmen ins Repository – nur Zahlen und Befunde.
+5. Fehler im Code nicht selbst „reparieren“, sondern genau beschreiben (Befehl, Ausgabe, Erwartung). Kleine,
+   offensichtliche Korrekturen an Doku oder Testanleitung sind erlaubt und im Bericht zu nennen.
+
+## Aufgaben
+
+| ID | Status | Aufgabe |
+|---|---|---|
+| D-1 | offen | Leistung (Spike S1) mit echter Hardware |
+| D-2 | offen | Import und Einlesen mit der echten Karte |
+| D-3 | offen | Schwellen für Ereignisse an echten Fahrten prüfen |
+| D-4 | offen | Zuschnitt echter Clips gegen die ffmpeg-Kommandozeile |
+| D-5 | offen | Tempolimits (Overpass) mit echten Fahrten |
+| D-6 | offen | Größe der Offline-Karten messen |
+
+### D-1 Leistung mit echter Hardware
+
+Testanleitung §3.1 vollständig, **jede Messung einmal ohne und einmal mit `--hw`**. Vorher `vainfo` (Paket
+`vainfo`) ausführen und die unterstützten Profile (H.264, HEVC) notieren. Ergebnis: Tabelle wie in §4 plus
+`dekodierung` je Strom; CPU-Last (`top`) bei 2 × 4K mit und ohne Hardware. Frage dahinter: Reicht Hardware-
+Dekodierung für 2–4 Perspektiven in 4K, oder brauchen wir Proxies / Zero-Copy zuerst?
+
+### D-2 Import und Einlesen mit der echten Karte
+
+Testanleitung §3.5 mit der eingesteckten Karte (nur lesend) und Ziel unter `/tmp/dp-bibliothek`. Zusätzlich:
+Bibliothek `/tmp/dp-bibliothek` im Player als Bibliotheksordner einrichten, Dauer des ersten Einlesens (alle Kerne)
+und des zweiten (Zwischenspeicher) messen. Prüfen: stimmen Fahrten (Anzahl, Grenzen), Perspektiven, Gründe der
+Sicherung, „nur GPS“-Abschnitte für ungesicherte Aufnahmen? Auffälligkeiten mit anonymisierten Dateinamen-Mustern
+berichten (z. B. `JJJJ_MMTT_hhmmss_NNNNF.MP4`).
+
+### D-3 Schwellen für Ereignisse
+
+Mit 3–5 echten Fahrten (gesicherte Clips): Wie viele „G-Kraft-Spitze“ und „starkes Bremsen“ meldet der Player, wie
+viele davon sind echte Ereignisse (im Video ansehen), wie viele Fehlalarme (Schlaglöcher, Ruckeln)? Heute gelten
+0,40 g (G-Spitze) und 0,45 g (Bremsen über das Tempo). Ergebnis: Tabelle Ereignis → echt/Fehlalarm, Vorschlag für
+Schwellen. Keine Zeiten oder Orte ins Repository, nur Zählungen.
+
+### D-4 Zuschnitt echter Clips
+
+Testanleitung §3.4, und für **je einen Clip jeder Kamera** (Tesla, Viofo …) den `framecrc`-Vergleich gegen die
+Kommandozeile: einmal mitten im Clip, einmal über eine Dateigrenze. Ergebnis: gleich/ungleich je Fall, bei
+ungleich die ersten abweichenden Zeilen (ohne Pfade).
+
+### D-5 Tempolimits mit echten Fahrten
+
+*Wartet auf die Funktion (Cloud-Sitzung baut sie gerade); vorher überspringen.* Online-Karte und Tempolimits
+zustimmen, 3 bekannte Fahrten öffnen: Stimmen die angezeigten Limits auf den Abschnitten, die du kennst (Ort,
+Landstraße, Autobahn)? Wie viele Abschnitte haben kein Limit? Ergebnis: Trefferquote grob in %, Auffälligkeiten
+(Kreuzungen, Parallelstraßen). Keine Orte ins Repository.
+
+### D-6 Größe der Offline-Karten
+
+*Wartet auf die Funktion.* Für die Gebiete Deutschland (Zoom 13/14/15), ein Bundesland (Zoom 14) und den Streifen
+um die eigene Bibliothek die tatsächliche Dateigröße und Ladedauer messen.

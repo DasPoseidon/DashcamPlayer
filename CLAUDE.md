@@ -7,10 +7,13 @@ Lizenz AGPL-3.0-or-later, öffentlich. Planung: `docs/00-Ideen.md`, `docs/01-Las
 
 - **Auf dem Rechner des Nutzers** (keine Umgebungsvariable `CLAUDE_CODE_REMOTE_SDK_URL`, aber `DISPLAY` oder
   `WAYLAND_DISPLAY` gesetzt) **und ohne genaueren Auftrag** – „mach mal“, „leg los“, „teste“, „prüf das“ o. ä.:
-  Das ist ein **Desktop-Testauftrag**. Lies **`docs/03-Testanleitung-Desktop.md`** und arbeite sie von oben nach
-  unten ab (Kurzfassung steht dort am Anfang). Nicht entwickeln, keine Funktionen ändern.
+  Das ist ein **Desktop-Auftrag**: erst der Desktop-Test nach **`docs/03-Testanleitung-Desktop.md`** (Kurzfassung
+  dort am Anfang), dann die offenen Aufgaben aus **`docs/06-Desktop-Backlog.md`**. Nicht entwickeln, keine
+  Funktionen ändern.
 - **In einer Cloud-Sitzung** oder mit konkretem Entwicklungsauftrag: Weiterentwicklung nach Lastenheft und
   Projektplan; Stand je Anforderung in `docs/05-Stand.md`.
+  Aufgaben, die echte Hardware, echte Clips, die Speicherkarte oder ein Netz ohne Proxy brauchen, kommen in
+  `docs/06-Desktop-Backlog.md`. Ergebnisse des Desktop-Agenten liegen auf Zweigen `test/*` unter `berichte/`.
 
 ## Aufbau
 
