@@ -17,6 +17,9 @@ pub struct Perspektive {
     pub seitenverhaeltnis: f32,
     /// Zuletzt gezeigtes Bild (für Standbilder).
     pub letztes: Option<dp_wiedergabe::Bild>,
+    /// Zoom im Bild (1 = ganz) und Verschiebung des Bildmittelpunkts in Bildschirmpunkten.
+    pub zoom: f32,
+    pub versatz: egui::Vec2,
 }
 
 pub struct Wiedergabe {
@@ -68,6 +71,8 @@ impl Wiedergabe {
                     // ohne Medieninfo: 16:9, das übliche Format von Dashcams
                     seitenverhaeltnis: if a.breite > 0 && a.hoehe > 0 { b as f32 / h as f32 } else { 16.0 / 9.0 },
                     letztes: None,
+                    zoom: 1.0,
+                    versatz: egui::Vec2::ZERO,
                 }
             })
             .collect();

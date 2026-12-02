@@ -562,3 +562,18 @@ msgstr "Whole trip"
 
 msgid "Nur der In/Out-Ausschnitt"
 msgstr "In/out range only"
+
+msgid "Tempo in"
+msgstr "Speed in"
+
+msgid "Zoom zurücksetzen"
+msgstr "Reset zoom"
+
+msgid "Alle Perspektiven zeigen"
+msgstr "Show all views"
+
+msgid "Maximieren"
+msgstr "Maximise"
+
+msgid "Lesezeichen setzen"
+msgstr "Add bookmark"

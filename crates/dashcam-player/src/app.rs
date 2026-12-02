@@ -43,6 +43,8 @@ pub struct App {
     layout_stand: u32,
     /// Größe der Fläche für die Perspektiven beim letzten Anordnen.
     flaeche: Option<Rect>,
+    /// Eine Perspektive füllt die ganze Fläche (Doppelklick).
+    maximiert: Option<usize>,
     tempo: f64,
     foto: Option<Arc<AtomicBool>>,
     meldung: Option<String>,
@@ -105,6 +107,7 @@ impl App {
             },
             layout_stand: 0,
             flaeche: None,
+            maximiert: None,
             tempo: 1.0,
             foto: None,
             meldung: None,
@@ -181,6 +184,7 @@ impl App {
             w.umschalten();
         }
         self.wiedergabe = Some(w);
+        self.maximiert = None;
         self.marken = self.start.marken.map_or((None, None), |(a, b)| (Some(a), Some(b)));
         self.zuschnitt = None;
         if self.start.fenster.as_deref() == Some("hier")
@@ -503,6 +507,11 @@ impl App {
                 );
                 ui.add_space(8.0);
                 ui.heading(tr.t("Wiedergabe"));
+                ui.horizontal(|ui| {
+                    ui.label(tr.t("Tempo in"));
+                    ui.selectable_value(&mut e.meilen, false, "km/h");
+                    ui.selectable_value(&mut e.meilen, true, "mph");
+                });
                 ui.checkbox(&mut e.hardware_dekodierung, tr.t("Hardware-Dekodierung (Grafikkarte)"));
                 ui.label(
                     RichText::new(tr.t("Wirkt beim nächsten Öffnen einer Fahrt. Bei Bildfehlern abschalten."))
@@ -585,6 +594,8 @@ fn layout_name(tr: &Uebersetzer, l: Layout) -> String {
 
 /// Was im Kontextmenü einer Perspektive gewählt wurde.
 enum PerspektivAktion {
+    Maximieren,
+    ZoomZurueck,
     Spiegeln(bool),
     Drehen,
     Standbild,
@@ -703,7 +714,7 @@ fn hud_bei(hud: &[HudPunkt], t: f64) -> Option<&HudPunkt> {
     i.checked_sub(1).map(|j| &hud[j]).filter(|h| t - h.t_s < 1.5)
 }
 
-fn hud_zeichnen(ui: &egui::Ui, rect: Rect, h: &HudPunkt, tr: &Uebersetzer) {
+fn hud_zeichnen(ui: &egui::Ui, rect: Rect, h: &HudPunkt, tr: &Uebersetzer, meilen: bool) {
     let p = ui.painter_at(rect);
     let kasten = Rect::from_min_size(
         pos2(rect.left() + 10.0, rect.bottom() - 58.0),
@@ -715,7 +726,7 @@ fn hud_zeichnen(ui: &egui::Ui, rect: Rect, h: &HudPunkt, tr: &Uebersetzer) {
         let g = p.text(
             pos2(x, kasten.center().y),
             Align2::LEFT_CENTER,
-            tr.zahl(v, 0),
+            texte::tempo(tr, v, meilen).0,
             FontId::proportional(28.0),
             Color32::WHITE,
         );
@@ -723,7 +734,7 @@ fn hud_zeichnen(ui: &egui::Ui, rect: Rect, h: &HudPunkt, tr: &Uebersetzer) {
         let g = p.text(
             pos2(x, kasten.center().y + 6.0),
             Align2::LEFT_CENTER,
-            "km/h",
+            texte::tempo(tr, v, meilen).1,
             FontId::proportional(12.0),
             Color32::LIGHT_GRAY,
         );
@@ -1010,7 +1021,8 @@ impl eframe::App for App {
                     egui::Grid::new("telemetrie").num_columns(2).show(ui, |ui| {
                         if let Some(v) = h.kmh {
                             ui.label(tr.t("Tempo"));
-                            ui.label(format!("{} km/h", tr.zahl(v, 0)));
+                            let (z, e) = texte::tempo(&tr, v, self.einstellungen.meilen);
+                            ui.label(format!("{z} {e}"));
                             ui.end_row();
                         }
                         if let Some(g) = &h.gang {
@@ -1244,9 +1256,21 @@ impl eframe::App for App {
             let ausrichtungen = self.einstellungen.ausrichtung.clone();
             let ausr = |r: Rolle| ausrichtungen.get(r.name()).copied().unwrap_or_default();
             let aspekte: Vec<f32> = w.perspektiven.iter().map(|p| ausr(p.rolle).aspekt(p.seitenverhaeltnis)).collect();
+            let rects = match self.maximiert.filter(|m| *m < aspekte.len()) {
+                // maximiert: diese Perspektive über die ganze Fläche, die übrigen bleiben verborgen
+                Some(m) => {
+                    let einzeln = layout_rects(self.layout, &aspekte[m..=m], flaeche)[0];
+                    (0..aspekte.len()).map(|_| einzeln).collect()
+                }
+                None => layout_rects(self.layout, &aspekte, flaeche),
+            };
             let mut aktionen: Vec<(usize, PerspektivAktion)> = Vec::new();
-            let rects = layout_rects(self.layout, &aspekte, flaeche);
-            for (i, (p, r)) in w.perspektiven.iter().zip(rects).enumerate() {
+            let meilen = self.einstellungen.meilen;
+            let maximiert = self.maximiert.filter(|m| *m < w.perspektiven.len());
+            for (i, (p, r)) in w.perspektiven.iter_mut().zip(rects).enumerate() {
+                if maximiert.is_some_and(|m| m != i) {
+                    continue;
+                }
                 let titel = texte::rolle(&tr, p.rolle);
                 egui::Window::new(titel)
                     .id(Id::unique(("perspektive", i, self.layout_stand)))
@@ -1256,7 +1280,10 @@ impl eframe::App for App {
                     .resizable(true)
                     .show(&ctx, |ui| {
                         let platz = ui.available_size();
-                        let (rect, antwort) = ui.allocate_exact_size(platz, egui::Sense::click());
+                        let (rect, antwort) = ui.allocate_exact_size(platz, egui::Sense::click_and_drag());
+                        if antwort.double_clicked() {
+                            aktionen.push((i, PerspektivAktion::Maximieren));
+                        }
                         let a = ausr(p.rolle);
                         antwort.context_menu(|ui| {
                             let mut sp = a.spiegeln;
@@ -1265,6 +1292,16 @@ impl eframe::App for App {
                             }
                             if ui.button(tr.t("Um 90° drehen")).clicked() {
                                 aktionen.push((i, PerspektivAktion::Drehen));
+                                ui.close();
+                            }
+                            if ui.add_enabled(p.zoom > 1.0, egui::Button::new(tr.t("Zoom zurücksetzen"))).clicked() {
+                                aktionen.push((i, PerspektivAktion::ZoomZurueck));
+                                ui.close();
+                            }
+                            let text =
+                                if maximiert.is_some() { tr.t("Alle Perspektiven zeigen") } else { tr.t("Maximieren") };
+                            if ui.button(text).clicked() {
+                                aktionen.push((i, PerspektivAktion::Maximieren));
                                 ui.close();
                             }
                             ui.separator();
@@ -1292,11 +1329,32 @@ impl eframe::App for App {
                                     b = h * asp;
                                 }
                                 let bild = Rect::from_center_size(rect.center(), vec2(b, h));
-                                a.zeichnen(&painter, tx.id(), bild);
+                                // Zoom: Mausrad um den Zeiger, Ziehen verschiebt (L-3.5)
+                                if antwort.hovered() {
+                                    let rad = ui.input(|i| i.smooth_scroll_delta.y);
+                                    if rad != 0.0
+                                        && let Some(m) = antwort.hover_pos()
+                                    {
+                                        let neu = (p.zoom * (rad / 300.0).exp()).clamp(1.0, 8.0);
+                                        let um = m - bild.center();
+                                        p.versatz = (p.versatz - um) * (neu / p.zoom) + um;
+                                        p.zoom = neu;
+                                    }
+                                }
+                                if antwort.dragged() && p.zoom > 1.0 {
+                                    p.versatz += antwort.drag_delta();
+                                }
+                                let rand = bild.size() * (p.zoom - 1.0) / 2.0;
+                                p.versatz = p.versatz.clamp(-rand, rand);
+                                if p.zoom <= 1.0 {
+                                    p.versatz = egui::Vec2::ZERO;
+                                }
+                                let gezoomt = Rect::from_center_size(bild.center() + p.versatz, bild.size() * p.zoom);
+                                a.zeichnen(&ui.painter_at(bild), tx.id(), gezoomt);
                                 if p.rolle == Rolle::Front
                                     && let Some(h) = hud_bei(&fahrt.hud, t)
                                 {
-                                    hud_zeichnen(ui, bild, h, &tr);
+                                    hud_zeichnen(ui, bild, h, &tr, meilen);
                                 }
                             }
                             (None, Err(e)) => {
@@ -1325,6 +1383,17 @@ impl eframe::App for App {
                 let name = p.rolle.name().to_owned();
                 let mut a = ausr(p.rolle);
                 match aktion {
+                    PerspektivAktion::Maximieren => {
+                        self.maximiert = if self.maximiert.is_some() { None } else { Some(i) };
+                        self.layout_stand += 1;
+                        continue;
+                    }
+                    PerspektivAktion::ZoomZurueck => {
+                        let p = &mut w.perspektiven[i];
+                        p.zoom = 1.0;
+                        p.versatz = egui::Vec2::ZERO;
+                        continue;
+                    }
                     PerspektivAktion::Spiegeln(sp) => a.spiegeln = sp,
                     PerspektivAktion::Drehen => a.drehung = (a.drehung + 1) % 4,
                     PerspektivAktion::Standbild => {
@@ -1392,7 +1461,8 @@ impl eframe::App for App {
                                 text.push_str(&format!(" · {}", texte::himmelsrichtung(&tr, r)));
                             }
                             if let Some(v) = d.kmh {
-                                text.push_str(&format!(" · {} km/h", tr.zahl(v, 0)));
+                                let (z, e) = texte::tempo(&tr, v, self.einstellungen.meilen);
+                                text.push_str(&format!(" · {z} {e}"));
                             }
                             if d.fahrt == aktuell {
                                 text.push_str(&format!(" · {}", tr.t("diese Fahrt")));

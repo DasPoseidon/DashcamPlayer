@@ -31,6 +31,11 @@ pub fn ereignis(tr: &Uebersetzer, art: &FahrtEreignisArt) -> String {
     }
 }
 
+/// Tempo in der gewählten Einheit: (Zahl, Einheit).
+pub fn tempo(tr: &Uebersetzer, kmh: f64, meilen: bool) -> (String, &'static str) {
+    if meilen { (tr.zahl(kmh * 0.621_371, 0), "mph") } else { (tr.zahl(kmh, 0), "km/h") }
+}
+
 /// Himmelsrichtung (8 Teile) aus Grad: 0 = Nord.
 pub fn himmelsrichtung(tr: &Uebersetzer, grad: f64) -> String {
     const NAMEN: [&str; 8] = [

@@ -25,6 +25,8 @@ pub struct Einstellungen {
     pub online_karte: bool,
     /// Videos über die Grafikhardware dekodieren (Rückfall auf Software).
     pub hardware_dekodierung: bool,
+    /// Tempo in Meilen je Stunde statt km/h (unabhängig von der Sprache, L-6.4).
+    pub meilen: bool,
     /// Spiegeln/Drehen je Perspektiven-Rolle (z. B. „Heck“).
     pub ausrichtung: BTreeMap<String, Ausrichtung>,
     /// Größte Lücke zwischen Clips, die noch zur selben Fahrt zählt (s).
@@ -62,6 +64,7 @@ impl Default for Einstellungen {
             import_nur_gesicherte: true,
             online_karte: false,
             hardware_dekodierung: true,
+            meilen: false,
             ausrichtung: BTreeMap::new(),
             max_luecke_s: 300.0,
             automatik: Automatik::default(),
