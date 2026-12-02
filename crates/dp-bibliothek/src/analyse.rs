@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 /// Steigt, wenn sich die Auswertung verbessert – ältere Einträge im Zwischenspeicher werden dann neu gerechnet.
-pub const AUSWERTER_VERSION: u32 = 2;
+pub const AUSWERTER_VERSION: u32 = 3;
 
 /// Werte für die Einblendung über dem Video (HUD), höchstens 5 je Sekunde.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -131,8 +131,22 @@ fn aus_begleitung(a: &mut DateiAnalyse, b: &dc_begleit::Begleitdatei) {
     }
     let tempo: Vec<(f64, f64)> = a.hud.iter().filter_map(|h| Some((h.t_s, h.kmh?))).collect();
     a.ereignisse.extend(ereignisse::starkes_bremsen(&tempo, 0.45, 1.0));
+    // Ausweichbewegung: aus dem Lenkwinkel (Tesla), sonst aus dem Kurs – nur bei dichter Spur (≥ 2 Punkte/s)
+    let lenkung: Vec<(f64, f64, f64)> = a.hud.iter().filter_map(|h| Some((h.t_s, h.lenkwinkel?, h.kmh?))).collect();
+    let quer = if !lenkung.is_empty() {
+        ereignisse::quer_aus_lenkung(&lenkung)
+    } else {
+        let kurs: Vec<(f64, f64, f64)> =
+            s.punkte.iter().filter_map(|p| Some((p.t_ms as f64 / 1000.0, p.kurs?, p.kmh?))).collect();
+        let dicht = kurs.len() >= 2 && (kurs[kurs.len() - 1].0 - kurs[0].0) / (kurs.len() - 1) as f64 <= 0.5;
+        if dicht { ereignisse::quer_aus_kurs(&kurs) } else { Vec::new() }
+    };
+    a.ereignisse.extend(ereignisse::ausweichen(&quer, AUSWEICHEN_G, 2.0));
     a.spur = Some(s);
 }
+
+/// Schwelle für Ausweichbewegungen (Querbeschleunigung in g, in beide Richtungen).
+pub const AUSWEICHEN_G: f64 = 0.35;
 
 /// Feld in der Begleitdatei: Dauer des Videos, zu dem sie gehört (s) – nötig, wenn das Video fehlt.
 pub const FELD_DAUER: &str = "video_dauer_s";

@@ -72,7 +72,9 @@ pub fn zeichnen(
             FahrtEreignisArt::Gesichert(_) | FahrtEreignisArt::Parkmodus => {
                 p.circle(mitte, 6.0, ORANGE, Stroke::new(2.0, Color32::from_rgb(15, 17, 20)));
             }
-            FahrtEreignisArt::GSpitze { .. } | FahrtEreignisArt::StarkesBremsen { .. } => {
+            FahrtEreignisArt::GSpitze { .. }
+            | FahrtEreignisArt::StarkesBremsen { .. }
+            | FahrtEreignisArt::Ausweichen { .. } => {
                 p.rect_stroke(
                     Rect::from_center_size(mitte, vec2(10.0, 10.0)),
                     2.0,

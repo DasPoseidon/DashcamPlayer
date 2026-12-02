@@ -29,6 +29,8 @@ pub struct Einstellungen {
     pub tempolimits: bool,
     /// Toleranz für Überschreitungen (km/h).
     pub toleranz_kmh: f64,
+    /// Welche Signale Vorschläge liefern (L-12.3).
+    pub signale: crate::vorschlaege::Signale,
     /// Videos über die Grafikhardware dekodieren (Rückfall auf Software).
     pub hardware_dekodierung: bool,
     /// Tempo in Meilen je Stunde statt km/h (unabhängig von der Sprache, L-6.4).
@@ -56,6 +58,8 @@ pub struct Automatik {
     pub karten_erkennen: bool,
     /// Bibliotheksordner beobachten und neue Dateien einlesen (L-1.1).
     pub ordner_beobachten: bool,
+    /// Interessante Stellen vorschlagen (L-12) – Standard aus.
+    pub vorschlaege: bool,
 }
 
 impl Default for Einstellungen {
@@ -72,6 +76,7 @@ impl Default for Einstellungen {
             online_karte: false,
             tempolimits: false,
             toleranz_kmh: 5.0,
+            signale: crate::vorschlaege::Signale::default(),
             hardware_dekodierung: true,
             meilen: false,
             ausrichtung: BTreeMap::new(),
@@ -90,6 +95,7 @@ impl Default for Automatik {
             sofort_abspielen: false,
             karten_erkennen: true,
             ordner_beobachten: true,
+            vorschlaege: false,
         }
     }
 }

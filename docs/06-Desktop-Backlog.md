@@ -45,9 +45,10 @@ berichten (z. B. `JJJJ_MMTT_hhmmss_NNNNF.MP4`).
 
 ### D-3 Schwellen für Ereignisse
 
-Mit 3–5 echten Fahrten (gesicherte Clips): Wie viele „G-Kraft-Spitze“ und „starkes Bremsen“ meldet der Player, wie
+Mit 3–5 echten Fahrten (gesicherte Clips): Wie viele „G-Kraft-Spitze“, „starkes Bremsen“ und „Ausweichbewegung“ meldet der Player, wie
 viele davon sind echte Ereignisse (im Video ansehen), wie viele Fehlalarme (Schlaglöcher, Ruckeln)? Heute gelten
-0,40 g (G-Spitze) und 0,45 g (Bremsen über das Tempo). Ergebnis: Tabelle Ereignis → echt/Fehlalarm, Vorschlag für
+0,40 g (G-Spitze), 0,45 g (Bremsen über das Tempo) und 0,35 g quer in beide Richtungen
+(Ausweichbewegung, neu). Ergebnis: Tabelle Ereignis → echt/Fehlalarm, Vorschlag für
 Schwellen. Keine Zeiten oder Orte ins Repository, nur Zählungen.
 
 ### D-4 Zuschnitt echter Clips

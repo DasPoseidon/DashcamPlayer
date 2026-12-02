@@ -28,6 +28,7 @@ pub fn ereignis(tr: &Uebersetzer, art: &FahrtEreignisArt) -> String {
         FahrtEreignisArt::Parkmodus => tr.t("Parkmodus").to_owned(),
         FahrtEreignisArt::GSpitze { g } => format!("{} ({} g)", tr.t("G-Kraft-Spitze"), tr.zahl(*g, 2)),
         FahrtEreignisArt::StarkesBremsen { g } => format!("{} ({} g)", tr.t("starkes Bremsen"), tr.zahl(*g, 2)),
+        FahrtEreignisArt::Ausweichen { g } => format!("{} ({} g)", tr.t("Ausweichbewegung"), tr.zahl(*g, 2)),
     }
 }
 

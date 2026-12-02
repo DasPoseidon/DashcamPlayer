@@ -37,8 +37,16 @@ pub struct GpsPunkt {
 pub enum FahrtEreignisArt {
     Gesichert(Option<Grund>),
     Parkmodus,
-    GSpitze { g: f64 },
-    StarkesBremsen { g: f64 },
+    GSpitze {
+        g: f64,
+    },
+    StarkesBremsen {
+        g: f64,
+    },
+    /// Ausweichbewegung (Querbeschleunigung in g).
+    Ausweichen {
+        g: f64,
+    },
 }
 
 /// Ereignis auf der Zeitleiste einer Fahrt.
@@ -106,6 +114,7 @@ pub(crate) fn bilden(
                     let art = match e.art {
                         Art::GSpitze => FahrtEreignisArt::GSpitze { g: e.staerke_g },
                         Art::StarkesBremsen => FahrtEreignisArt::StarkesBremsen { g: e.staerke_g },
+                        Art::Ausweichen => FahrtEreignisArt::Ausweichen { g: e.staerke_g },
                     };
                     ereignisse.push(crate::FahrtEreignis { t_s: versatz + e.t_s, art });
                 }

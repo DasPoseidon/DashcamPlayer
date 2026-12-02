@@ -10,6 +10,7 @@ mod karte;
 mod lesezeichen;
 mod limits;
 mod texte;
+mod vorschlaege;
 mod wiedergabe;
 mod zeitleiste;
 mod zuschnitt;

@@ -658,3 +658,30 @@ msgstr "{n} time over the limit"
 
 msgid "{n} Überschreitungen"
 msgstr "{n} times over the limit"
+
+msgid "Ausweichbewegung"
+msgstr "evasive manoeuvre"
+
+msgid "Interessante Stellen vorschlagen"
+msgstr "Suggest interesting moments"
+
+msgid "Tempoüberschreitung ab"
+msgstr "Speeding from"
+
+msgid "Vorschläge"
+msgstr "Suggestions"
+
+msgid "Keine Vorschläge."
+msgstr "No suggestions."
+
+msgid "{um} km/h zu schnell (erlaubt {g})"
+msgstr "{um} km/h too fast (limit {g})"
+
+msgid "Übernehmen"
+msgstr "Keep"
+
+msgid "Als Lesezeichen behalten"
+msgstr "Keep as bookmark"
+
+msgid "Verwerfen"
+msgstr "Dismiss"

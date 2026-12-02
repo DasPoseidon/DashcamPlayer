@@ -69,19 +69,20 @@ pub struct App {
     nur_gesicherte: bool,
     kartensuche: import::Kartensuche,
     lesezeichen: Lesezeichenliste,
+    verworfen: crate::vorschlaege::Verworfen,
     /// Notiz für das nächste Lesezeichen.
     lesezeichen_notiz: String,
     karte: karte::Karte,
     /// Ergebnis von „Was war hier?“ (Fenster offen, solange `Some`).
     durchfahrten: Option<Vec<dp_bibliothek::orte::Durchfahrt>>,
-    /// Fenster „Alle Ereignisse“ (L-7.4) und Filter: gesichert, Parkmodus, G-Spitze, starkes Bremsen.
+    /// Fenster „Alle Ereignisse“ (L-7.4) und Filter: gesichert, Parkmodus, G-Spitze, starkes Bremsen, Ausweichen.
     ereignisse_offen: bool,
     /// Durchfahrten ortsgleich vergleichen (L-10): Auswahl in „Was war hier?“ und laufender Vergleich.
     vergleich_wahl: Vec<usize>,
     vergleich: Option<VergleichZustand>,
     /// Tempolimits der gewählten Fahrt (L-11).
     limits: Option<crate::limits::Limits>,
-    ereignis_filter: [bool; 4],
+    ereignis_filter: [bool; 5],
     import: Option<import::Dialog>,
 }
 
@@ -139,13 +140,18 @@ impl App {
                 Lesezeichenliste::pfad()
             }),
             lesezeichen_notiz: String::new(),
+            verworfen: crate::vorschlaege::Verworfen::laden(if start.ohne_einstellungen {
+                None
+            } else {
+                crate::vorschlaege::Verworfen::pfad()
+            }),
             karte: karte::Karte::neu(),
             durchfahrten: None,
             ereignisse_offen: false,
             vergleich_wahl: Vec::new(),
             vergleich: None,
             limits: None,
-            ereignis_filter: [true; 4],
+            ereignis_filter: [true; 5],
             import: None,
         };
         app.einstellungen_offen = start.fenster.as_deref() == Some("einstellungen");
@@ -600,6 +606,18 @@ impl App {
                     &mut e.automatik.karten_erkennen,
                     tr.t("Eingesteckte Speicherkarten erkennen und Import anbieten"),
                 );
+                ui.checkbox(&mut e.automatik.vorschlaege, tr.t("Interessante Stellen vorschlagen"));
+                if e.automatik.vorschlaege {
+                    ui.indent("signale", |ui| {
+                        ui.checkbox(&mut e.signale.g_spitze, tr.t("G-Kraft-Spitze"));
+                        ui.checkbox(&mut e.signale.bremsen, tr.t("starkes Bremsen"));
+                        ui.checkbox(&mut e.signale.ausweichen, tr.t("Ausweichbewegung"));
+                        ui.horizontal(|ui| {
+                            ui.checkbox(&mut e.signale.ueberschreitung, tr.t("Tempoüberschreitung ab"));
+                            ui.add(egui::DragValue::new(&mut e.signale.ueber_ab_kmh).range(5.0..=60.0).speed(1.0).suffix(" km/h"));
+                        });
+                    });
+                }
                 ui.add_space(8.0);
                 ui.heading(tr.t("Wiedergabe"));
                 ui.horizontal(|ui| {
@@ -1276,6 +1294,49 @@ impl eframe::App for App {
                     };
                     ui.label(RichText::new(text).color(Color32::GRAY).small());
                 }
+                // Vorschläge (L-12): übernehmen → Lesezeichen, verwerfen → dauerhaft weg
+                if self.einstellungen.automatik.vorschlaege {
+                    use crate::vorschlaege::{Art as VArt, kandidaten};
+                    ui.add_space(8.0);
+                    ui.heading(tr.t("Vorschläge"));
+                    let lz: Vec<f64> = self.lesezeichen.alle.iter().map(|l| l.zeit_s).collect();
+                    let ueber = self.limits.as_ref().map(|l| l.ueber().to_vec()).unwrap_or_default();
+                    let liste = kandidaten(fahrt, &self.einstellungen.signale, &ueber, &self.verworfen, &lz);
+                    if liste.is_empty() {
+                        ui.label(RichText::new(tr.t("Keine Vorschläge.")).color(Color32::GRAY));
+                    }
+                    for k in &liste {
+                        let text = match &k.art {
+                            VArt::Ereignis(a) => texte::ereignis(&tr, a),
+                            VArt::Ueberschreitung { um_kmh, limit_kmh } => tr.tf(
+                                "{um} km/h zu schnell (erlaubt {g})",
+                                &[("um", tr.zahl(*um_kmh, 0)), ("g", tr.zahl(*limit_kmh, 0))],
+                            ),
+                        };
+                        ui.horizontal_wrapped(|ui| {
+                            if ui.add(egui::Button::new(format!("{}  {text}", tr.dauer(k.t_s))).frame(false)).clicked()
+                            {
+                                sprung = Some((k.t_s - 3.0).max(0.0));
+                            }
+                            if ui
+                                .small_button(tr.t("Übernehmen"))
+                                .on_hover_text(tr.t("Als Lesezeichen behalten"))
+                                .clicked()
+                                && let Err(e) = self.lesezeichen.setzen(fahrt.start_s + k.t_s.floor(), &text)
+                            {
+                                self.meldung = Some(e);
+                            }
+                            if ui.small_button(tr.t("In/Out")).clicked() {
+                                self.marken = (Some((k.t_s - 10.0).max(0.0)), Some((k.t_s + 5.0).min(fahrt.dauer_s)));
+                            }
+                            if ui.small_button(tr.t("Verwerfen")).clicked()
+                                && let Err(e) = self.verworfen.hinzufuegen(fahrt.start_s + k.t_s)
+                            {
+                                self.meldung = Some(e);
+                            }
+                        });
+                    }
+                }
                 ui.add_space(8.0);
                 ui.heading(tr.t("Lesezeichen"));
                 let mut weg = None;
@@ -1756,6 +1817,7 @@ impl eframe::App for App {
                 A::Parkmodus => 1,
                 A::GSpitze { .. } => 2,
                 A::StarkesBremsen { .. } => 3,
+                A::Ausweichen { .. } => 4,
             };
             let mut alle: Vec<(usize, &dp_bibliothek::FahrtEreignis, f64)> = bib
                 .fahrten
@@ -1775,7 +1837,9 @@ impl eframe::App for App {
                 .show(&ctx, |ui| {
                     ui.horizontal_wrapped(|ui| {
                         for (i, name) in
-                            ["gesichert", "Parkmodus", "G-Kraft-Spitze", "starkes Bremsen"].into_iter().enumerate()
+                            ["gesichert", "Parkmodus", "G-Kraft-Spitze", "starkes Bremsen", "Ausweichbewegung"]
+                                .into_iter()
+                                .enumerate()
                         {
                             ui.checkbox(&mut self.ereignis_filter[i], tr.t(name));
                         }
