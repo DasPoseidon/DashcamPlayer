@@ -234,14 +234,65 @@ Demo-Bildschirmfotos dürfen nach `berichte/JJJJ-MM-TT-debian/` mitkommen.
 
 ---
 
-## Später: Windows
+## Windows
 
-Gleicher Ablauf mit diesen Abweichungen:
+Gleiche Regeln (Abschnitt 0), anderer Ablauf. Schwerpunkt: die **portablen Ausgaben** (L-0.1a) und die
+**Hardware-Dekodierung (D3D11VA)** auf echter Grafik. Befehle für PowerShell.
 
-- Rust über `rustup-init.exe` (MSVC-Toolchain, Visual Studio Build Tools mit „Desktopentwicklung mit C++“).
-- Ohne FFmpeg bauen: `cargo build --release --no-default-features` (nur Testbild-Dekoder; die CI baut so).
-- Mit FFmpeg: FFmpeg-„shared“-Bibliotheken (z. B. von gyan.dev oder BtbN, Version 6 oder 7) entpacken,
-  `FFMPEG_DIR` auf den Ordner setzen, LLVM/Clang installieren (`LIBCLANG_PATH`), die `.dll` aus `bin/` neben die
-  `.exe` legen. Gelingt das nicht, den Fehler berichten – die Windows-Anbindung ist noch nicht festgelegt.
-- Kein `xvfb-run`: `--bildschirmfoto` funktioniert direkt auf dem Desktop.
-- Berichtsname `berichte/JJJJ-MM-TT-windows.md`, Zweig `test/windows-JJJJ-MM-TT`.
+### W.1 Vorbereitung
+
+- Git, Rust (`rustup-init.exe`, MSVC-Toolchain; Visual Studio Build Tools mit „Desktopentwicklung mit C++“),
+  LLVM/Clang (`winget install LLVM.LLVM`), optional GitHub CLI (`winget install GitHub.cli`, `gh auth login`).
+- Repository klonen, Zweig `claude/sharp-cannon-pkzaun`, immer erst `git pull`.
+- Speicherkarte (falls eingesteckt): Laufwerksbuchstabe mit `Get-Volume | Where-Object DriveType -eq Removable`.
+  **Nur lesen** – kein Import mit Ziel auf der Karte, keine Dateien dort anlegen.
+
+### W.2 Portable Ausgaben testen (D-9)
+
+Die Dateien kommen aus dem letzten Lauf des Workflows „Release“ (Actions → Release → Artefakte), mit GitHub CLI:
+
+```powershell
+$id = gh run list -R DasPoseidon/DashcamPlayer --workflow release.yml --branch claude/sharp-cannon-pkzaun --status success --limit 1 --json databaseId --jq '.[0].databaseId'
+gh run download $id -R DasPoseidon/DashcamPlayer -n windows-zip -n windows-exe -D $env:TEMP\dp-release
+```
+
+Ohne GitHub CLI: im Browser herunterladen lassen (den Nutzer fragen) oder selbst bauen (W.4).
+
+1. **ZIP** nach `%TEMP%\dp-zip` entpacken, `DashcamPlayer.exe --demo` starten: Fenster ohne Konsole? Symbol in
+   Taskleiste/Titel? Demo spielt? Danach muss `DashcamPlayer-Daten\` neben der EXE entstehen (portabel, weil
+   `portable.txt` daneben liegt) – und **kein** `%APPDATA%\dashcam-player`.
+2. **Einzel-EXE** nach `%TEMP%\dp-exe` kopieren und starten: dasselbe, aber ohne `portable.txt` → Einstellungen
+   unter `%APPDATA%\dashcam-player`. Danach `portable.txt` neben die EXE legen → `DashcamPlayer-Daten\` entsteht.
+3. Mit beiden: echte Fahrt öffnen (Ordner der Karte, nur lesend), abspielen, Zuschnitt nach `%TEMP%\dp-zuschnitt`,
+   Hardware-Dekodierung an/aus (Einstellungen → Wiedergabe). Notieren: startet / Fehlermeldung, Startzeit,
+   flüssig ja/nein, Speicher im Task-Manager nach 5 min Wiedergabe.
+4. Bildschirmfoto für den Bericht nur mit der Demo:
+   `.\DashcamPlayer.exe --demo --abspielen --ohne-einstellungen --zeit 30 --bildschirmfoto $env:TEMP\demo.png`
+   (läuft direkt auf dem Desktop, kein Xvfb).
+
+### W.3 Leistung mit D3D11VA (D-1, Windows-Teil)
+
+`dp-messung` aus dem Quelltext bauen (W.4), FFmpeg-DLLs neben `target\release\dp-messung.exe` legen, dann die
+Zeilen aus §3.1 jeweils ohne und mit `--hw` messen. Erwartung: `dekodierung` = `d3d11va` mit `--hw`. Zusätzlich
+GPU-Modell und Treiberversion (`Get-CimInstance Win32_VideoController`) notieren.
+
+### W.4 Aus dem Quelltext bauen
+
+Wie die CI (`.github/workflows/release.yml`, Job „Windows portabel“): FFmpeg „shared“ LGPL von BtbN (höchste
+Version bis 8.x, `ffmpeg-n8.*-latest-win64-lgpl-shared-*.zip`) entpacken, dann
+
+```powershell
+$env:FFMPEG_DIR = "C:\pfad\zu\ffmpeg-n8.1-latest-win64-lgpl-shared-8.1"
+$env:LIBCLANG_PATH = "C:\Program Files\LLVM\bin"
+cargo test --workspace
+cargo build --release
+Copy-Item "$env:FFMPEG_DIR\bin\*.dll" target\release\
+```
+
+Gelingt das Bauen nicht: Fehler genau berichten und mit den fertigen Ausgaben (W.2) weitermachen.
+
+### W.5 Bericht
+
+`berichte/JJJJ-MM-TT-windows.md` mit Windows-Version, CPU, GPU/Treiber, Ergebnissen je Schritt (Tabelle wie §4),
+auf den Zweig `test/windows-JJJJ-MM-TT` committen und pushen; keinen Pull Request. Danach die Windows-Aufgaben
+aus dem Backlog.

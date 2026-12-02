@@ -5,11 +5,12 @@ Lizenz AGPL-3.0-or-later, öffentlich. Planung: `docs/00-Ideen.md`, `docs/01-Las
 
 ## Zuerst: Wo läufst du, was ist zu tun?
 
-- **Auf dem Rechner des Nutzers** (keine Umgebungsvariable `CLAUDE_CODE_REMOTE_SDK_URL`, aber `DISPLAY` oder
-  `WAYLAND_DISPLAY` gesetzt) **und ohne genaueren Auftrag** – „mach mal“, „leg los“, „teste“, „prüf das“ o. ä.:
+- **Auf dem Rechner des Nutzers** (keine Umgebungsvariable `CLAUDE_CODE_REMOTE_SDK_URL`; unter Linux ist `DISPLAY`
+  oder `WAYLAND_DISPLAY` gesetzt, **unter Windows gilt das immer**) **und ohne genaueren Auftrag** – „mach mal“,
+  „leg los“, „teste“, „prüf das“ o. ä.:
   Das ist ein **Desktop-Auftrag**: erst der Desktop-Test nach **`docs/03-Testanleitung-Desktop.md`** (Kurzfassung
-  dort am Anfang), dann die offenen Aufgaben aus **`docs/06-Desktop-Backlog.md`**. Nicht entwickeln, keine
-  Funktionen ändern.
+  dort am Anfang; **unter Windows der Abschnitt „Windows“** am Ende), dann die offenen Aufgaben aus
+  **`docs/06-Desktop-Backlog.md`** (dort steht, welche für Windows gelten). Nicht entwickeln, keine Funktionen ändern.
 - **In einer Cloud-Sitzung** oder mit konkretem Entwicklungsauftrag: Weiterentwicklung nach Lastenheft und
   Projektplan; Stand je Anforderung in `docs/05-Stand.md`.
   Aufgaben, die echte Hardware, echte Clips, die Speicherkarte oder ein Netz ohne Proxy brauchen, kommen in

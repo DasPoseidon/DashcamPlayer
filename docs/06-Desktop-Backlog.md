@@ -17,6 +17,13 @@ Cloud-Sitzung trägt neue Aufgaben hier ein; der Desktop-Agent arbeitet sie ab.
 5. Fehler im Code nicht selbst „reparieren“, sondern genau beschreiben (Befehl, Ausgabe, Erwartung). Kleine,
    offensichtliche Korrekturen an Doku oder Testanleitung sind erlaubt und im Bericht zu nennen.
 
+## Welche Aufgaben unter Windows?
+
+Unter **Windows**: erst Testanleitung Abschnitt „Windows“ (W.1–W.5), dann **D-9** (Windows-Teil), **D-1**
+(W.3: Leistung mit D3D11VA), **D-8** Punkte 1, 6 und 7 (Speicher, Zuschnitte, Karte/Liste/Einstellungen), **D-7**
+(Erscheinungsbild: Windows-Einstellungen → Personalisierung → Farben). Die übrigen Aufgaben gelten für Linux. Status
+in der Tabelle mit „(Windows)“ ergänzen, z. B. „erledigt (Windows)“.
+
 ## Aufgaben
 
 | ID | Status | Aufgabe |
