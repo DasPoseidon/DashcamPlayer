@@ -80,7 +80,7 @@ pub struct Verworfen {
 
 impl Verworfen {
     pub fn pfad() -> Option<PathBuf> {
-        dirs::data_dir().map(|d| d.join("dashcam-player").join("vorschlaege-verworfen.json"))
+        crate::pfade::daten().map(|d| d.join("vorschlaege-verworfen.json"))
     }
 
     pub fn laden(pfad: Option<PathBuf>) -> Self {

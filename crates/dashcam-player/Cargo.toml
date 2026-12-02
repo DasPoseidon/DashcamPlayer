@@ -12,6 +12,8 @@ publish.workspace = true
 default = ["ffmpeg", "online-karte"]
 # Videodateien über FFmpeg dekodieren (ohne: nur Demo mit Testbild)
 ffmpeg = ["dp-wiedergabe/ffmpeg", "dep:dp-schnitt"]
+# FFmpeg statisch einbinden – die portable Windows-EXE aus einem Stück (siehe docs/07-Release.md)
+ffmpeg-statisch = ["ffmpeg", "dp-wiedergabe/statisch", "dp-schnitt/statisch"]
 # Kartenkacheln aus dem Netz laden (Online-Karte)
 online-karte = ["dp-kacheln/netz", "dp-tempolimit/netz", "dp-vektorkarte/netz"]
 # Android (NativeActivity) – genutzt von crates/dashcam-player-android
@@ -38,6 +40,10 @@ dc-format.workspace = true
 
 [lints]
 workspace = true
+
+# Programmsymbol in der Windows-EXE
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
 
 # Dateidialoge gibt es auf Android nicht (dort später der Speicherzugriff des Systems)
 [target.'cfg(not(target_os = "android"))'.dependencies]

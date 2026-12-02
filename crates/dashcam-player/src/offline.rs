@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 /// Ort der Offline-Karte im Zwischenspeicher.
 pub fn pfad() -> Option<PathBuf> {
-    dirs::cache_dir().map(|d| d.join("dashcam-player").join("karten").join("gebiet.pmtiles"))
+    crate::pfade::cache().map(|d| d.join("karten").join("gebiet.pmtiles"))
 }
 
 /// Angaben zu einer geladenen Karte.

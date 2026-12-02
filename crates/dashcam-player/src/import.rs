@@ -143,7 +143,7 @@ impl Dialog {
             Optionen {
                 nur_gesicherte: self.nur_gesicherte,
                 telemetrie_ungesichert: self.telemetrie,
-                ohne_telemetrie: dirs::cache_dir().map(|d| d.join("dashcam-player").join("import-ohne-telemetrie.txt")),
+                ohne_telemetrie: crate::pfade::cache().map(|d| d.join("import-ohne-telemetrie.txt")),
                 ..Optionen::default()
             },
         );

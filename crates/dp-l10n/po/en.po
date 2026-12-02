@@ -922,3 +922,9 @@ msgstr "{n} recording without GPS – will not be offered again"
 
 msgid "{n} Aufnahmen ohne GPS – werden nicht mehr angeboten"
 msgstr "{n} recordings without GPS – will not be offered again"
+
+msgid "Daten"
+msgstr "Data"
+
+msgid "Portabler Betrieb: alles liegt neben dem Programm."
+msgstr "Portable mode: everything is stored next to the program."

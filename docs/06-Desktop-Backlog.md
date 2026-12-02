@@ -29,6 +29,7 @@ Cloud-Sitzung trägt neue Aufgaben hier ein; der Desktop-Agent arbeitet sie ab.
 | D-6 | erledigt | Offline-Karte mit der eigenen Bibliothek laden, Größe und Darstellung prüfen |
 | D-7 | offen | Erscheinungsbild folgt dem Systemthema (hell/dunkel) |
 | D-8 | offen | Nachtest nach den Korrekturen aus dem Bericht 2026-12-02 |
+| D-9 | offen | Portable Ausgaben (AppImage, Windows-ZIP, Einzel-EXE) ausprobieren |
 
 ### D-1 Leistung mit echter Hardware
 
@@ -110,3 +111,14 @@ Erst `git pull` – alle Punkte brauchen mindestens den Stand mit „Zuschnitte 
 7. **Offline-Karte:** Mit dem Mausrad bis Stufe 19 hineinzoomen – scharf, Ortsnamen bleiben. Fahrtenliste zeigt
    „Start – Ziel“ ohne Kästchen. Einstellungsfenster passt in ein 900 px hohes Fenster (scrollt).
 8. Danach D-7 (Erscheinungsbild).
+
+### D-9 Portable Ausgaben
+
+Die Dateien liegen als Artefakte am letzten Lauf von „Release“ (GitHub → Actions) bzw. später im Release-Entwurf.
+1. **AppImage** (Linux): `chmod +x`, starten (Doppelklick und Terminal). Erscheint das Symbol im Dock/Fenster?
+   Echte Fahrt abspielen (FFmpeg im AppImage), Hardware-Dekodierung, Datei-Dialog. Mit `portable.txt` neben der
+   AppImage-Datei: entsteht `DashcamPlayer-Daten/` daneben und bleibt `~/.config/dashcam-player` unberührt?
+2. **Windows** (falls ein Windows-Rechner da ist, sonst überspringen): ZIP entpacken, `DashcamPlayer.exe`
+   starten – kein Konsolenfenster, Symbol vorhanden, echte Clips abspielbar, `DashcamPlayer-Daten/` entsteht
+   im Ordner. Dasselbe mit der Einzel-EXE (ohne `portable.txt` → `%APPDATA%`).
+Ergebnis: läuft / läuft nicht (Fehlermeldung), Größe der Dateien, Startzeit.

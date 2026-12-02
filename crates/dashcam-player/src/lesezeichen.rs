@@ -21,7 +21,7 @@ pub struct Lesezeichenliste {
 
 impl Lesezeichenliste {
     pub fn pfad() -> Option<PathBuf> {
-        dirs::data_dir().map(|d| d.join("dashcam-player").join("lesezeichen.json"))
+        crate::pfade::daten().map(|d| d.join("lesezeichen.json"))
     }
 
     /// Lesen; ohne Datei leer. `pfad = None`: nur im Speicher (z. B. `--ohne-einstellungen`).

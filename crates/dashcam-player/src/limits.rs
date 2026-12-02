@@ -63,7 +63,7 @@ impl Limits {
     #[cfg(feature = "online-karte")]
     pub fn abrufen(fahrt: &Fahrt, ctx: &egui::Context) -> Self {
         let mut l = Self::leer(fahrt);
-        let speicher = dirs::cache_dir().map(|d| d.join("dashcam-player").join("tempolimits"));
+        let speicher = crate::pfade::cache().map(|d| d.join("tempolimits"));
         let ctx = ctx.clone();
         let ua =
             concat!("DashcamPlayer/", env!("CARGO_PKG_VERSION"), " (+https://github.com/DasPoseidon/DashcamPlayer)");

@@ -1,0 +1,6 @@
+Diese Datei schaltet den portablen Betrieb ein: Einstellungen, Zwischenspeicher und Daten (Lesezeichen, Orte)
+liegen im Ordner „DashcamPlayer-Daten“ neben dem Programm statt im Benutzerprofil.
+Datei löschen, um die Ordner des Systems zu verwenden.
+
+This file enables portable mode: settings, cache and data are stored in the folder "DashcamPlayer-Daten" next to
+the program instead of the user profile. Delete this file to use the system folders.

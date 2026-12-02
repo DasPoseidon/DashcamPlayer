@@ -166,7 +166,7 @@ impl Karte {
             None => None,
             #[cfg(feature = "online-karte")]
             Some(Modus::Online) => {
-                let speicher = dirs::cache_dir().map(|d| d.join("dashcam-player").join("kacheln"));
+                let speicher = crate::pfade::cache().map(|d| d.join("kacheln"));
                 let quelle = dp_kacheln::Quelle::openstreetmap();
                 Some(Kacheln {
                     namensnennung: quelle.namensnennung.clone(),

@@ -12,9 +12,16 @@ publish.workspace = true
 default = []
 # Dekodierung über die FFmpeg-Bibliotheken (libavcodec …); braucht deren Entwicklerpakete beim Bauen
 ffmpeg = ["dep:ffmpeg-next"]
+# FFmpeg statisch einbinden (portable Windows-EXE aus einem Stück)
+statisch = ["ffmpeg", "ffmpeg-next/static"]
 
 [dependencies]
-ffmpeg-next = { version = "9", optional = true }
+ffmpeg-next = { version = "9", optional = true, default-features = false, features = [
+    "codec",
+    "format",
+    "software-scaling",
+    "software-resampling",
+] }
 
 # Eigene Lint-Regeln: Hardware-Dekodierung braucht wenige `unsafe`-Zugriffe (Modul `roh`), sonst verboten.
 [lints.rust]

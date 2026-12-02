@@ -27,3 +27,4 @@ Rechnern mit echten Clips steht der Test noch aus (`03-Testanleitung-Desktop.md`
 | L-19 Profile | – | |
 | Hardware-Dekodierung | ◐ | VA-API/CUDA/D3D11VA/VideoToolbox eingebaut, Rückfall geprüft; Messung auf echter Hardware offen |
 | Android | ◐ | APK (aarch64, x86_64) startet die Demo im Emulator der CI (Bildschirmfoto, kein Absturz) ✔, schmale Ansicht für Hochformat (Reiter Fahrten/Video/Karte, Menü) ✔; Bedienung per Touch auf echtem Gerät prüfen, Videos über den Speicherzugriff des Systems, FFmpeg für Android |
+| L-0.1a Portable Ausgaben | ◐ | AppImage, Windows-ZIP und Einzel-EXE im Release-Workflow, portabler Betrieb über `portable.txt` ✔; erster CI-Lauf der Windows-Ausgaben und Test auf echtem Windows (D-9) |

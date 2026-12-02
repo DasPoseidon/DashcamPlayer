@@ -120,7 +120,7 @@ impl Default for Automatik {
 
 impl Einstellungen {
     pub fn pfad() -> Option<PathBuf> {
-        dirs::config_dir().map(|d| d.join("dashcam-player").join("einstellungen.json"))
+        crate::pfade::konfig().map(|d| d.join("einstellungen.json"))
     }
 
     /// Lesen; bei fehlender oder kaputter Datei die Standardwerte.

@@ -1,0 +1,38 @@
+# Release und portable Ausgaben
+
+Lastenheft L-0.1a. Gebaut von `.github/workflows/release.yml`.
+
+| Datei | Inhalt | Läuft auf |
+|---|---|---|
+| `DashcamPlayer-<v>-x86_64.AppImage` | eine Datei; FFmpeg und weitere Bibliotheken eingebunden (linuxdeploy) | Linux x86_64 mit glibc ≥ 2.39 (gebaut auf Ubuntu 24.04) |
+| `DashcamPlayer-<v>-windows-x64-portable.zip` | `DashcamPlayer.exe`, FFmpeg-DLLs (BtbN, LGPL, n7.1), `portable.txt`, Lizenzen | Windows 10/11 x64 |
+| `DashcamPlayer-<v>-windows-x64.exe` | eine Datei; FFmpeg statisch (vcpkg, `x64-windows-static-md`, Feature `ffmpeg-statisch`) | Windows 10/11 x64 |
+
+## Ablauf
+
+1. Version in `Cargo.toml` (`[workspace.package] version`) setzen, committen.
+2. Tag setzen und pushen: `git tag v0.2.0 && git push origin v0.2.0`.
+3. Der Workflow baut alle drei Dateien, startet das AppImage einmal unter Xvfb (Demo, Bildschirmfoto), prüft, dass
+   die Einzel-EXE keine FFmpeg-DLL braucht, und legt einen **Release-Entwurf** an. Veröffentlichen von Hand.
+
+Änderungen an `packaging/`, `assets/` oder dem Workflow auf einem Arbeitszweig bauen die Dateien ebenfalls – nur als
+Artefakte, ohne Release (zum Prüfen).
+
+## Portabler Betrieb
+
+`crates/dashcam-player/src/pfade.rs`: Liegt `portable.txt` neben dem Programm (beim AppImage neben der
+AppImage-Datei), landen Einstellungen, Zwischenspeicher und Daten in `DashcamPlayer-Daten/` daneben. Die ZIP-Ausgabe
+bringt die Datei mit; bei der Einzel-EXE und dem AppImage legt man sie bei Bedarf selbst an. Videos und
+Speicherkarten werden wie immer nie verändert.
+
+## Lizenzen
+
+DashcamPlayer: AGPL-3.0-or-later. FFmpeg: LGPL-2.1-or-later (die Windows-Ausgaben nutzen LGPL-Builds; das AppImage
+die Bibliotheken von Ubuntu). AGPL und LGPL vertragen sich; die Lizenztexte liegen der ZIP-Ausgabe bei, Quelltexte
+unter github.com/DasPoseidon/DashcamPlayer bzw. ffmpeg.org.
+
+## Bekannte Grenzen
+
+- AppImage: Grafiktreiber (OpenGL), Wayland/X11-Bibliotheken kommen vom System (wie üblich nicht eingebunden).
+- Windows ohne OpenGL-2-Treiber (z. B. manche VMs) startet die Oberfläche nicht.
+- macOS und Android: noch keine Release-Ausgabe (Android-APK nur als CI-Artefakt).

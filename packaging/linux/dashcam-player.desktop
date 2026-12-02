@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=DashcamPlayer
+GenericName=Dashcam Video Player
+GenericName[de]=Videoplayer für Dashcams
+Comment=Play dashcam recordings: several perspectives in sync, map, telemetry
+Comment[de]=Dashcam-Aufnahmen abspielen: mehrere Perspektiven synchron, Karte, Telemetrie
+Exec=dashcam-player %F
+Icon=dashcam-player
+Terminal=false
+Categories=AudioVideo;Video;Player;
+MimeType=inode/directory;
+StartupWMClass=dashcam-player

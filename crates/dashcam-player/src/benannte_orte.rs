@@ -12,7 +12,7 @@ pub struct Ortsliste {
 
 impl Ortsliste {
     pub fn pfad() -> Option<PathBuf> {
-        dirs::data_dir().map(|d| d.join("dashcam-player").join("orte.json"))
+        crate::pfade::daten().map(|d| d.join("orte.json"))
     }
 
     /// Lesen; ohne Datei leer. `pfad = None`: nur im Speicher.

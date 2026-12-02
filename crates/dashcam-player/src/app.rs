@@ -342,9 +342,8 @@ impl App {
         };
         let zuschnitte = self.zuschnitt_ordner().filter(|z| !ordner.iter().any(|o| z.starts_with(o)));
         std::thread::spawn(move || {
-            let speicher = dirs::cache_dir()
-                .filter(|_| mit_speicher)
-                .and_then(|d| Speicher::neu(d.join("dashcam-player").join("analysen")).ok());
+            let speicher =
+                crate::pfade::cache().filter(|_| mit_speicher).and_then(|d| Speicher::neu(d.join("analysen")).ok());
             let tx2 = tx.clone();
             let ctx2 = ctx.clone();
             let mut b = dp_bibliothek::einlesen_ordner(&ordner, speicher.as_ref(), &optionen, &mut |n, m| {
@@ -1372,8 +1371,14 @@ impl App {
                 if let Some(p) = &self.einstellungen_pfad {
                     ui.label(format!("{}: {}", tr.t("Einstellungen"), p.display()));
                 }
-                if let Some(d) = dirs::cache_dir() {
-                    ui.label(format!("{}: {}", tr.t("Zwischenspeicher"), d.join("dashcam-player").display()));
+                if let Some(d) = crate::pfade::cache() {
+                    ui.label(format!("{}: {}", tr.t("Zwischenspeicher"), d.display()));
+                }
+                if let Some(d) = crate::pfade::daten() {
+                    ui.label(format!("{}: {}", tr.t("Daten"), d.display()));
+                }
+                if crate::pfade::portabel().is_some() {
+                    ui.label(RichText::new(tr.t("Portabler Betrieb: alles liegt neben dem Programm.")).weak().small());
                 }
             });
         self.einstellungen_offen = offen;

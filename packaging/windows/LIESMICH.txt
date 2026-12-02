@@ -1,0 +1,18 @@
+DashcamPlayer – portable Ausgabe für Windows (x64)
+==================================================
+
+Starten: DashcamPlayer.exe (keine Installation nötig, läuft auch vom USB-Stick).
+Die FFmpeg-Bibliotheken (*.dll) müssen im selben Ordner bleiben.
+
+Portabel: Solange „portable.txt“ neben dem Programm liegt, schreibt der Player nur in den Ordner
+„DashcamPlayer-Daten“ daneben. Eingelesene Ordner und Speicherkarten werden nie verändert.
+
+Lizenzen: DashcamPlayer steht unter der AGPL-3.0-or-later (Quelltext: https://github.com/DasPoseidon/DashcamPlayer),
+FFmpeg unter der LGPL (Quelltext: https://ffmpeg.org) – siehe Ordner „lizenzen“.
+
+----
+
+DashcamPlayer – portable edition for Windows (x64)
+
+Start DashcamPlayer.exe (no installation). Keep the FFmpeg *.dll files in the same folder. While "portable.txt" is
+present, the player only writes to the folder "DashcamPlayer-Daten" next to it. Licences: see folder "lizenzen".

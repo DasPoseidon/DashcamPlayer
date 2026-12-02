@@ -43,6 +43,9 @@ kein Zusammenhang. Ziel ist ein **Player für Dashcam-Material**, der
 - L-0.1 **Plattformen:** Windows 10/11, macOS (aktuelle und Vorversion), Linux (x86_64, arm64 wünschenswert),
   **Android**. Eine **Browser-Variante** nur, wenn sie performant und gut benutzbar ist (Entscheidung nach
   der Desktop-Fassung, siehe Projektplan M9).
+- L-0.1a **Portable Ausgaben** ohne Installation: Linux als **AppImage** (eine Datei), Windows als **ZIP** (EXE +
+  Bibliotheken) und als **einzelne EXE**. Liegt `portable.txt` neben dem Programm, schreibt es nur in den Ordner
+  daneben (Einstellungen, Zwischenspeicher, Daten).
 - L-0.2 **Video nativ:** Die Wiedergabe läuft über native, hardwarebeschleunigte Dekodierung – nicht über
   ein Browser-`<video>` in einer Webview.
 - L-0.3 **Originale sind unantastbar.** Das Programm verändert, verschiebt oder löscht Originaldateien nie

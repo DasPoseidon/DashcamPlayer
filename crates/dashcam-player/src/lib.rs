@@ -13,6 +13,7 @@ mod lesezeichen;
 mod limits;
 mod offline;
 mod ortsnamen;
+mod pfade;
 mod texte;
 mod vorschlaege;
 mod wiedergabe;

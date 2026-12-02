@@ -19,6 +19,17 @@ Unterstützt (über [dashcam-core](https://github.com/DasPoseidon/dashcam-core))
 Videos), Viofo/Novatek (GPS aus `freeGPS`-Blöcken), Vantrue/Kenwood/Transcend-Dateinamen, OCR-Rückfall in
 Vorbereitung.
 
+## Herunterladen
+
+Unter [Releases](https://github.com/DasPoseidon/DashcamPlayer/releases) gibt es portable Ausgaben ohne Installation:
+
+- **Linux:** `DashcamPlayer-…-x86_64.AppImage` – ausführbar machen (`chmod +x`) und starten; braucht glibc ≥ 2.39
+  (Ubuntu 24.04, Debian 13, Fedora 40 oder neuer).
+- **Windows:** `…-windows-x64-portable.zip` (entpacken, `DashcamPlayer.exe` starten; schreibt nur in den Ordner
+  daneben) oder `…-windows-x64.exe` (eine einzelne Datei).
+
+Details: [docs/07-Release.md](docs/07-Release.md).
+
 ## Bauen
 
 Linux (Debian/Ubuntu):

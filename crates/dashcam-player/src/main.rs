@@ -9,6 +9,9 @@
 //! `--bildschirmfoto` speichert nach `--nach-sekunden` (Standard 3) ein Bild des Fensters und beendet das Programm –
 //! für automatische Tests auf einem Desktop.
 
+// Unter Windows ohne Konsolenfenster starten (im Release-Build)
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 use dashcam_player::{Start, starten};
 use std::path::PathBuf;
 
@@ -107,8 +110,21 @@ fn main() -> eframe::Result {
         viewport: egui::ViewportBuilder::default()
             .with_title("DashcamPlayer")
             .with_inner_size(start.fenstergroesse.map_or([1440.0, 900.0], |(b, h)| [b, h]))
-            .with_min_inner_size([320.0, 480.0]),
+            .with_min_inner_size([320.0, 480.0])
+            .with_app_id("dashcam-player")
+            .with_icon(symbol()),
         ..Default::default()
     };
     starten(start, optionen)
+}
+
+/// Programmsymbol (eigene Zeichnung, `assets/icon-256.png`).
+fn symbol() -> egui::IconData {
+    let mut leser = png::Decoder::new(std::io::Cursor::new(&include_bytes!("../../../assets/icon-256.png")[..]))
+        .read_info()
+        .expect("eingebautes Symbol lesbar");
+    let mut rgba = vec![0; leser.output_buffer_size().expect("Größe bekannt")];
+    let info = leser.next_frame(&mut rgba).expect("eingebautes Symbol lesbar");
+    rgba.truncate(info.buffer_size());
+    egui::IconData { rgba, width: info.width, height: info.height }
 }

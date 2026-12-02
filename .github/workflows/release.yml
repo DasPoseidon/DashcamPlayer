@@ -1,0 +1,191 @@
+name: Release
+
+# Portable Ausgaben (docs/07-Release.md):
+#   Linux:   DashcamPlayer-<version>-x86_64.AppImage        (eine Datei, FFmpeg eingebunden)
+#   Windows: DashcamPlayer-<version>-windows-x64-portable.zip (EXE + FFmpeg-DLLs, portabler Betrieb)
+#            DashcamPlayer-<version>-windows-x64.exe          (eine Datei, FFmpeg statisch)
+# Ein Tag „v*“ legt einen Release-Entwurf mit allen drei Dateien an (veröffentlichen von Hand). Änderungen an
+# der Paketierung auf anderen Zweigen bauen nur die Dateien (als Artefakte) – zum Prüfen.
+on:
+  push:
+    tags: ["v*"]
+    branches-ignore: [main]
+    paths:
+      - .github/workflows/release.yml
+      - packaging/**
+      - assets/**
+      - crates/dashcam-player/build.rs
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      v: ${{ steps.v.outputs.v }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "v=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            basis=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+            echo "v=${basis}-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          fi
+
+  appimage:
+    name: Linux AppImage
+    needs: version
+    # Bauumgebung bestimmt die kleinste glibc: Ubuntu 24.04 → läuft ab glibc 2.39 (Ubuntu 24.04, Debian 13, Fedora 40)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Systempakete
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config clang file \
+            libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev \
+            libavdevice-dev libavfilter-dev \
+            libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libgl1-mesa-dri libegl1 xvfb
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Bauen
+        run: cargo build --release -p dashcam-player
+      - name: AppImage
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+          VERSION: ${{ needs.version.outputs.v }}
+          LDAI_OUTPUT: DashcamPlayer-${{ needs.version.outputs.v }}-x86_64.AppImage
+          OUTPUT: DashcamPlayer-${{ needs.version.outputs.v }}-x86_64.AppImage
+        run: |
+          curl -fsSLo linuxdeploy https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          chmod +x linuxdeploy
+          cp assets/icon-256.png dashcam-player.png
+          ./linuxdeploy --appdir AppDir \
+            -e target/release/dashcam-player \
+            -d packaging/linux/dashcam-player.desktop \
+            -i dashcam-player.png \
+            --output appimage
+          ls -la *.AppImage
+      - name: Starten (Demo, Bildschirmfoto)
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: |
+          xvfb-run -a -s "-screen 0 1600x1000x24" ./DashcamPlayer-*.AppImage --demo --abspielen --ohne-einstellungen \
+            --sprache de --zeit 30 --bildschirmfoto appimage.png
+          test -s appimage.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-appimage
+          path: |
+            DashcamPlayer-*.AppImage
+            appimage.png
+
+  windows-zip:
+    name: Windows portabel (ZIP)
+    needs: version
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: FFmpeg (gemeinsame Bibliotheken, LGPL)
+        shell: pwsh
+        run: |
+          $url = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n7.1-latest-win64-lgpl-shared-7.1.zip"
+          Invoke-WebRequest $url -OutFile ffmpeg.zip
+          Expand-Archive ffmpeg.zip -DestinationPath C:\ffmpeg
+          $dir = (Get-ChildItem C:\ffmpeg -Directory | Select-Object -First 1).FullName
+          "FFMPEG_DIR=$dir" >> $env:GITHUB_ENV
+          "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
+      - name: Bauen
+        run: cargo build --release -p dashcam-player
+      - name: Packen
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.version.outputs.v }}
+        run: |
+          $z = "DashcamPlayer"
+          New-Item -ItemType Directory $z, "$z\lizenzen" | Out-Null
+          Copy-Item target\release\dashcam-player.exe "$z\DashcamPlayer.exe"
+          Copy-Item "$env:FFMPEG_DIR\bin\*.dll" $z
+          Copy-Item LICENSE "$z\lizenzen\DashcamPlayer-AGPL-3.0.txt"
+          Copy-Item "$env:FFMPEG_DIR\LICENSE.txt" "$z\lizenzen\FFmpeg.txt"
+          Copy-Item packaging\windows\portable.txt "$z\portable.txt"
+          Copy-Item packaging\windows\LIESMICH.txt "$z\LIESMICH.txt"
+          Compress-Archive $z "DashcamPlayer-$env:VERSION-windows-x64-portable.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-zip
+          path: DashcamPlayer-*-windows-x64-portable.zip
+
+  windows-exe:
+    name: Windows Einzel-EXE (FFmpeg statisch)
+    needs: version
+    runs-on: windows-latest
+    env:
+      VCPKG_ROOT: C:\vcpkg
+      VCPKG_DEFAULT_BINARY_CACHE: C:\vcpkg-binaer
+      VCPKGRS_TRIPLET: x64-windows-static-md
+      LIBCLANG_PATH: C:\Program Files\LLVM\bin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: vcpkg-Zwischenspeicher
+        uses: actions/cache@v4
+        with:
+          path: C:\vcpkg-binaer
+          key: vcpkg-ffmpeg-x64-windows-static-md-v1
+      - name: FFmpeg statisch (vcpkg)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
+          & "$env:VCPKG_ROOT\vcpkg.exe" install "ffmpeg[avcodec,avformat,swresample,swscale]:x64-windows-static-md"
+      - name: Bauen
+        run: cargo build --release -p dashcam-player --features ffmpeg-statisch
+      - name: Prüfen und benennen
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.version.outputs.v }}
+        run: |
+          # Keine FFmpeg-DLL darf gebraucht werden
+          $dumpbin = Get-ChildItem "C:\Program Files\Microsoft Visual Studio" -Recurse -Filter dumpbin.exe -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match "Hostx64\\x64" } | Select-Object -First 1
+          $abh = & $dumpbin.FullName /dependents target\release\dashcam-player.exe
+          $abh
+          if ($abh -match "av(codec|format|util)|sw(scale|resample)") { throw "FFmpeg ist nicht statisch eingebunden" }
+          Copy-Item target\release\dashcam-player.exe "DashcamPlayer-$env:VERSION-windows-x64.exe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-exe
+          path: DashcamPlayer-*-windows-x64.exe
+
+  release:
+    name: Release-Entwurf
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [version, appimage, windows-zip, windows-exe]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dateien
+          merge-multiple: true
+      - name: Entwurf anlegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la dateien
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft \
+            --title "DashcamPlayer ${{ needs.version.outputs.v }}" \
+            --notes "Portable Ausgaben: AppImage (Linux, ab glibc 2.39), ZIP mit EXE und FFmpeg-DLLs sowie eine einzelne EXE (Windows x64). Lizenz AGPL-3.0-or-later; FFmpeg unter LGPL (Quellen: ffmpeg.org)." \
+            dateien/*.AppImage dateien/*.zip dateien/*.exe

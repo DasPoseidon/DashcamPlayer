@@ -8,8 +8,13 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# FFmpeg statisch einbinden (portable Windows-EXE aus einem Stück; FFmpeg aus vcpkg)
+statisch = ["ffmpeg-next/static"]
+
 [dependencies]
-ffmpeg-next = "9"
+# nur, was gebraucht wird: weniger Bibliotheken beim statischen Einbinden (kein avdevice/avfilter)
+ffmpeg-next = { version = "9", default-features = false, features = ["codec", "format", "software-scaling", "software-resampling"] }
 dc-schnitt.workspace = true
 
 # Eigene Lint-Regeln statt der Workspace-Regeln: Wenige Zugriffe auf libav-Felder, die ffmpeg-next nicht
