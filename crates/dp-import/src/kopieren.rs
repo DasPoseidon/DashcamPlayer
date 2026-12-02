@@ -25,6 +25,8 @@ pub struct Bericht {
     pub bytes: u64,
     pub fehler: Vec<(PathBuf, String)>,
     pub abgebrochen: bool,
+    /// Begleitdateien mit der Telemetrie ungesicherter Aufnahmen.
+    pub telemetrie: usize,
 }
 
 fn teil_pfad(ziel: &Path) -> PathBuf {
@@ -60,6 +62,22 @@ pub fn ausfuehren(plan: &Plan, abbrechen: &AtomicBool, fortschritt: &mut dyn FnM
             Err(e) => b.fehler.push((k.quelle.clone(), e)),
         }
         erledigt += k.groesse;
+    }
+    // Telemetrie der ungesicherten Aufnahmen (nur lesen von der Karte, Begleitdatei in die Bibliothek)
+    for (quelle, ziel) in &plan.telemetrie {
+        if b.abgebrochen || abbrechen.load(Ordering::Relaxed) {
+            b.abgebrochen = true;
+            break;
+        }
+        let Some(daten) = dp_bibliothek::telemetrie_lesen(quelle) else { continue };
+        let ergebnis = ziel
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| std::fs::write(ziel, daten.schreiben()));
+        match ergebnis {
+            Ok(()) => b.telemetrie += 1,
+            Err(e) => b.fehler.push((quelle.clone(), format!("Telemetrie: {e}"))),
+        }
     }
     fortschritt(Fortschritt {
         datei: plan.kopien.len(),

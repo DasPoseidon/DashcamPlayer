@@ -26,11 +26,24 @@ pub fn zeichnen(
         [pos2(rect.left(), rect.center().y), pos2(rect.right(), rect.center().y)],
         Stroke::new(3.0, Color32::from_rgb(58, 69, 82)),
     );
-    // Videobereiche der ersten Perspektive
-    if let Some(s) = fahrt.spuren.first() {
+    // Videobereiche (blau) und Abschnitte nur mit GPS (grau gestreift), über alle Perspektiven
+    for s in &fahrt.spuren {
         for teil in &s.teile {
             let r = Rect::from_x_y_ranges(x(teil.start_s)..=x(teil.start_s + teil.dauer_s), rect.y_range());
-            p.rect_filled(r, 0.0, Color32::from_rgb(30, 58, 92));
+            if teil.nur_telemetrie {
+                p.rect_filled(r, 0.0, Color32::from_rgb(36, 42, 50));
+                let streifen = p.with_clip_rect(r);
+                let mut sx = r.left() - r.height();
+                while sx < r.right() {
+                    streifen.line_segment(
+                        [pos2(sx, r.bottom()), pos2(sx + r.height(), r.top())],
+                        Stroke::new(1.0, Color32::from_rgb(58, 66, 78)),
+                    );
+                    sx += 7.0;
+                }
+            } else {
+                p.rect_filled(r, 0.0, Color32::from_rgb(30, 58, 92));
+            }
         }
     }
     // Tempoverlauf als dünne Kurve (oben = schnellstes Tempo der Fahrt)

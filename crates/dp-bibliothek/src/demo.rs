@@ -30,7 +30,7 @@ pub fn demo() -> Bibliothek {
     let spuren = (0..clips.len())
         .map(|i| PerspektivenSpur {
             rolle: clips[i].rolle,
-            teile: vec![Teil { clip: i, start_s: 0.0, dauer_s: dauer }],
+            teile: vec![Teil { clip: i, start_s: 0.0, dauer_s: dauer, nur_telemetrie: false }],
         })
         .collect();
     let n = (dauer * 5.0) as usize;

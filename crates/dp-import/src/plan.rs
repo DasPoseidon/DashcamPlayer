@@ -24,11 +24,13 @@ pub struct Optionen {
     /// Nur gesicherte Aufnahmen (inkl. Parkmodus); sonst alles.
     pub nur_gesicherte: bool,
     pub struktur: Struktur,
+    /// Von ungesicherten Aufnahmen nur die Telemetrie als Begleitdatei übernehmen (L-2.3).
+    pub telemetrie_ungesichert: bool,
 }
 
 impl Default for Optionen {
     fn default() -> Self {
-        Self { nur_gesicherte: true, struktur: Struktur::Datum }
+        Self { nur_gesicherte: true, struktur: Struktur::Datum, telemetrie_ungesichert: true }
     }
 }
 
@@ -52,12 +54,20 @@ pub struct Plan {
     pub schon_da: Vec<PathBuf>,
     /// Ungesicherte Videos, die nicht kopiert werden.
     pub ungesichert: usize,
+    /// Telemetrie ungesicherter Videos: (Video auf der Karte, Begleitdatei in der Bibliothek).
+    pub telemetrie: Vec<(PathBuf, PathBuf)>,
 }
 
 impl Plan {
     pub fn bytes(&self) -> u64 {
         self.kopien.iter().map(|k| k.groesse).sum()
     }
+}
+
+fn dc_begleit_pfad(video: &Path) -> PathBuf {
+    let mut s = video.as_os_str().to_owned();
+    s.push(".gps.json");
+    PathBuf::from(s)
 }
 
 /// Alle Dateien unter `karte` (ohne versteckte Ordner).
@@ -118,6 +128,22 @@ pub fn planen(karte: &Path, bibliothek: &Path, optionen: &Optionen) -> Plan {
         let s = einordnen(p.strip_prefix(karte).unwrap_or(p), ro).sicherung;
         if optionen.nur_gesicherte && s == Sicherung::Ungesichert {
             plan.ungesichert += 1;
+            // Telemetrie steckt nur in der Front (bzw. in Dateien ohne erkennbare Perspektive)
+            let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            if optionen.telemetrie_ungesichert
+                && matches!(dc_heuristik::erkenne_rolle(&name), None | Some(dc_heuristik::Rolle::Front))
+            {
+                let geaendert = std::fs::metadata(p).ok().and_then(|m| m.modified().ok());
+                let rel = p.strip_prefix(karte).unwrap_or(p);
+                let video_ziel = match optionen.struktur {
+                    Struktur::Datum => bibliothek.join(tag_ordner(p, geaendert)).join(rel),
+                    Struktur::WieKarte => bibliothek.join(rel),
+                };
+                let ziel = dc_begleit_pfad(&video_ziel);
+                if !ziel.exists() {
+                    plan.telemetrie.push((p.clone(), ziel));
+                }
+            }
         } else {
             gewaehlt.push((p.clone(), s));
         }

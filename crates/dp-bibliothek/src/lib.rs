@@ -14,7 +14,7 @@ mod speicher;
 pub mod zeit;
 pub mod zuschnitt;
 
-pub use analyse::{AUSWERTER_VERSION, DateiAnalyse, HudPunkt, analysieren};
+pub use analyse::{AUSWERTER_VERSION, DateiAnalyse, HudPunkt, analysieren, analysieren_begleitdatei, telemetrie_lesen};
 pub use demo::demo;
 pub use fahrt::{FahrtEreignis, FahrtEreignisArt, GpsPunkt, PerspektivenSpur, Teil};
 pub use speicher::Speicher;
@@ -35,6 +35,8 @@ pub enum Quelle {
         hoehe: u32,
         bilder_je_s: f64,
     },
+    /// Nur Telemetrie, kein Video: Begleitdatei, deren Video nicht in der Bibliothek liegt (L-2.3).
+    NurTelemetrie(PathBuf),
 }
 
 /// Eine Datei (eine Perspektive einer Aufnahme).
@@ -95,16 +97,18 @@ fn ist_video(p: &Path) -> bool {
     })
 }
 
-fn dateien_finden(ordner: &Path, aus: &mut Vec<PathBuf>) {
+fn dateien_finden(ordner: &Path, aus: &mut Vec<PathBuf>, begleit: &mut Vec<PathBuf>) {
     let Ok(lesen) = std::fs::read_dir(ordner) else { return };
     let mut eintraege: Vec<PathBuf> = lesen.filter_map(Result::ok).map(|e| e.path()).collect();
     eintraege.sort();
     for p in eintraege {
         let versteckt = p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.'));
         if p.is_dir() && !versteckt {
-            dateien_finden(&p, aus);
+            dateien_finden(&p, aus, begleit);
         } else if ist_video(&p) && !versteckt {
             aus.push(p);
+        } else if !versteckt && p.to_string_lossy().ends_with(dc_begleit::ENDUNG) {
+            begleit.push(p);
         }
     }
 }
@@ -137,13 +141,22 @@ pub fn einlesen(
 
 /// Videodateien aller Ordner, ohne doppelte Pfade (ein Ordner kann in einem anderen liegen).
 fn alle_dateien(ordner: &[PathBuf]) -> Vec<PathBuf> {
-    let mut pfade = Vec::new();
+    alle_dateien_und_telemetrie(ordner).0
+}
+
+/// Videos und Begleitdateien ohne Video („nur Telemetrie“) aller Ordner, ohne doppelte Pfade.
+fn alle_dateien_und_telemetrie(ordner: &[PathBuf]) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let (mut pfade, mut begleit) = (Vec::new(), Vec::new());
     for o in ordner {
-        dateien_finden(o, &mut pfade);
+        dateien_finden(o, &mut pfade, &mut begleit);
     }
     let mut gesehen = HashSet::new();
     pfade.retain(|p| gesehen.insert(std::fs::canonicalize(p).unwrap_or_else(|_| p.clone())));
-    pfade
+    begleit.retain(|b| {
+        let video = PathBuf::from(b.to_string_lossy().trim_end_matches(dc_begleit::ENDUNG));
+        !video.exists() && gesehen.insert(std::fs::canonicalize(b).unwrap_or_else(|_| b.clone()))
+    });
+    (pfade, begleit)
 }
 
 /// Fingerabdruck des Ordnerinhalts (Pfade, Größen, Änderungszeiten) – ändert er sich, lohnt neues Einlesen.
@@ -174,7 +187,7 @@ pub fn einlesen_ordner(
     optionen: &Optionen,
     fortschritt: &mut dyn FnMut(usize, usize),
 ) -> Bibliothek {
-    let pfade = alle_dateien(ordner);
+    let (pfade, nur_telemetrie) = alle_dateien_und_telemetrie(ordner);
     let namen: Vec<String> =
         pfade.iter().map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()).collect();
     // Telemetrie nur aus einer Perspektive je Aufnahme lesen (Front, sonst die erste) – spart Zeit bei Tesla (4–6 Kameras)
@@ -272,6 +285,26 @@ pub fn einlesen_ordner(
             analyse,
         });
     }
+    // Begleitdateien ohne Video: Telemetrie ungesicherter Aufnahmen (L-2.3)
+    for b in &nur_telemetrie {
+        let name = b
+            .file_name()
+            .map(|n| n.to_string_lossy().trim_end_matches(dc_begleit::ENDUNG).to_owned())
+            .unwrap_or_default();
+        let analyse = if optionen.telemetrie { analysieren_begleitdatei(b) } else { DateiAnalyse::default() };
+        let start_s = aufnahme_zeit(&name)
+            .map(|s| s as f64)
+            .or_else(|| aenderungszeit(b).map(|m| m - analyse.dauer_s.unwrap_or(0.0)));
+        bib.clips.push(Clip {
+            quelle: Quelle::NurTelemetrie(b.clone()),
+            rolle: erkenne_rolle(&name).unwrap_or(Rolle::Front),
+            aufnahme: aufnahme_schluessel(&name),
+            start_s,
+            einordnung: Einordnung { sicherung: Sicherung::Ungesichert, grund: None, merkmal: "nur-telemetrie".into() },
+            analyse,
+            name,
+        });
+    }
     bib.statistik.dateien = bib.clips.len();
     bib.fahrten = fahrt::bilden(&bib.clips, optionen.max_luecke_s, |c| {
         c.einordnung.merkmal.starts_with("tesla:").then(|| tesla_events.get(&c.ordner()?).cloned().flatten()).flatten()
@@ -282,7 +315,7 @@ pub fn einlesen_ordner(
 impl Clip {
     fn ordner(&self) -> Option<PathBuf> {
         match &self.quelle {
-            Quelle::Datei(p) => p.parent().map(Path::to_path_buf),
+            Quelle::Datei(p) | Quelle::NurTelemetrie(p) => p.parent().map(Path::to_path_buf),
             Quelle::Testbild { .. } => None,
         }
     }

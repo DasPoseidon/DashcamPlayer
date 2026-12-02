@@ -34,6 +34,7 @@ fn oeffnen(q: &Quelle, hardware: bool) -> Result<Box<dyn Dekoder>, Fehler> {
         Quelle::Testbild { farbe, breite, hoehe, bilder_je_s } => {
             Ok(Box::new(Testbild::neu(*breite, *hoehe, *bilder_je_s, 1e9, *farbe)))
         }
+        Quelle::NurTelemetrie(p) => Err(Fehler(format!("{}: nur Telemetrie", p.display()))),
         #[cfg(feature = "ffmpeg")]
         Quelle::Datei(p) => {
             Ok(Box::new(dp_wiedergabe::ffmpeg::FfmpegDekoder::oeffnen_mit(p, Some(MAX_BREITE), hardware)?))
@@ -53,17 +54,20 @@ impl Wiedergabe {
         let perspektiven = f
             .spuren
             .iter()
-            .map(|s| {
-                let teile: Vec<(f64, f64)> = s.teile.iter().map(|t| (t.start_s, t.dauer_s)).collect();
-                let quellen: Vec<Quelle> = s.teile.iter().map(|t| bib.clips[t.clip].quelle.clone()).collect();
-                let a = &bib.clips[s.teile[0].clip].analyse;
+            .filter_map(|s| {
+                // Teile ohne Video (nur Telemetrie) sind für die Wiedergabe Lücken
+                let mit_video: Vec<&dp_bibliothek::Teil> = s.teile.iter().filter(|t| !t.nur_telemetrie).collect();
+                let erster = mit_video.first()?;
+                let teile: Vec<(f64, f64)> = mit_video.iter().map(|t| (t.start_s, t.dauer_s)).collect();
+                let quellen: Vec<Quelle> = mit_video.iter().map(|t| bib.clips[t.clip].quelle.clone()).collect();
+                let a = &bib.clips[erster.clip].analyse;
                 let (b, h) = (u32::from(a.breite).max(2), u32::from(a.hoehe).max(2));
                 let fps = a.bilder_je_s.unwrap_or(30.0);
                 let strom = Strom::starten(move || {
                     let k = Kette::neu(&teile, (b, h, fps), Box::new(move |i| oeffnen(&quellen[i], hardware)));
                     Ok(Box::new(k) as Box<dyn Dekoder>)
                 });
-                Perspektive {
+                Some(Perspektive {
                     rolle: s.rolle,
                     strom,
                     textur: None,
@@ -73,7 +77,7 @@ impl Wiedergabe {
                     letztes: None,
                     zoom: 1.0,
                     versatz: egui::Vec2::ZERO,
-                }
+                })
             })
             .collect();
         Self { fahrt, uhr: Uhr::neu(f.dauer_s), beginn: Instant::now(), perspektiven }

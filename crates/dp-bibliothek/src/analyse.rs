@@ -70,10 +70,19 @@ pub fn analysieren(pfad: &Path, telemetrie: bool) -> DateiAnalyse {
     if !telemetrie {
         return a;
     }
+    if let Some(b) = telemetrie_aus(&r, &film, &mut a) {
+        aus_begleitung(&mut a, &b);
+    }
+    a.ereignisse.sort_by(|x, y| x.t_s.total_cmp(&y.t_s));
+    a
+}
+
+/// Telemetrie aus dem Video als Begleitdatei (Tesla-SEI oder Novatek); füllt bei Tesla das HUD und G-Spitzen.
+fn telemetrie_aus(r: &Datei, film: &dc_mp4::Film, a: &mut DateiAnalyse) -> Option<dc_begleit::Begleitdatei> {
     // Tesla: nur so viele Bilder lesen, wie für 5 Punkte je Sekunde nötig
     let schritt = a.bilder_je_s.map_or(1, |f| (f / 5.0).round().max(1.0) as usize);
-    let bilder = tesla::telemetrie(&r, &film, tesla::Optionen { schritt, ..Default::default() }).unwrap_or_default();
-    let begleit = if !bilder.is_empty() {
+    let bilder = tesla::telemetrie(r, film, tesla::Optionen { schritt, ..Default::default() }).unwrap_or_default();
+    if !bilder.is_empty() {
         a.telemetrie_quelle = Some("tesla-sei".into());
         a.hud = bilder
             .iter()
@@ -90,39 +99,77 @@ pub fn analysieren(pfad: &Path, telemetrie: bool) -> DateiAnalyse {
             .collect();
         let g: Vec<(f64, [f64; 3])> = bilder.iter().map(|b| (b.zeit_s, b.daten.beschleunigung)).collect();
         a.ereignisse.extend(ereignisse::g_spitzen(&g, 0.4));
-        Some(tesla::begleitdatei(&bilder, None))
-    } else {
-        let p = novatek::lesen(&r, &film, novatek::Optionen::default()).unwrap_or_default();
-        (!p.is_empty()).then(|| {
-            a.telemetrie_quelle = Some("novatek".into());
-            novatek::begleitdatei(&p, None)
-        })
-    };
-    if let Some(b) = begleit
-        && let Some(mut s) = dc_spur::aus_begleitdatei(&b, 0, false)
-    {
-        dc_spur::position::im_meer_verwerfen(&mut s);
-        dc_spur::position::spruenge_verwerfen(&mut s, 2);
-        if a.hud.is_empty() {
-            a.hud = s
-                .punkte
-                .iter()
-                .map(|p| HudPunkt {
-                    t_s: p.t_ms as f64 / 1000.0,
-                    kmh: p.kmh,
-                    gang: None,
-                    lenkwinkel: None,
-                    blinker_links: false,
-                    blinker_rechts: false,
-                    bremse: false,
-                    autopilot: None,
-                })
-                .collect();
-        }
-        let tempo: Vec<(f64, f64)> = a.hud.iter().filter_map(|h| Some((h.t_s, h.kmh?))).collect();
-        a.ereignisse.extend(ereignisse::starkes_bremsen(&tempo, 0.45, 1.0));
-        a.spur = Some(s);
+        return Some(tesla::begleitdatei(&bilder, None));
     }
+    let p = novatek::lesen(r, film, novatek::Optionen::default()).unwrap_or_default();
+    (!p.is_empty()).then(|| {
+        a.telemetrie_quelle = Some("novatek".into());
+        novatek::begleitdatei(&p, None)
+    })
+}
+
+/// Begleitdatei → bereinigte Spur, HUD (falls noch leer) und Ereignisse aus dem Tempo.
+fn aus_begleitung(a: &mut DateiAnalyse, b: &dc_begleit::Begleitdatei) {
+    let Some(mut s) = dc_spur::aus_begleitdatei(b, 0, false) else { return };
+    dc_spur::position::im_meer_verwerfen(&mut s);
+    dc_spur::position::spruenge_verwerfen(&mut s, 2);
+    if a.hud.is_empty() {
+        a.hud = s
+            .punkte
+            .iter()
+            .map(|p| HudPunkt {
+                t_s: p.t_ms as f64 / 1000.0,
+                kmh: p.kmh,
+                gang: None,
+                lenkwinkel: None,
+                blinker_links: false,
+                blinker_rechts: false,
+                bremse: false,
+                autopilot: None,
+            })
+            .collect();
+    }
+    let tempo: Vec<(f64, f64)> = a.hud.iter().filter_map(|h| Some((h.t_s, h.kmh?))).collect();
+    a.ereignisse.extend(ereignisse::starkes_bremsen(&tempo, 0.45, 1.0));
+    a.spur = Some(s);
+}
+
+/// Feld in der Begleitdatei: Dauer des Videos, zu dem sie gehört (s) – nötig, wenn das Video fehlt.
+pub const FELD_DAUER: &str = "video_dauer_s";
+
+/// Nur die Telemetrie eines Videos lesen und als Begleitdatei liefern (mit Videodauer) – für Aufnahmen, deren
+/// Video nicht in die Bibliothek kommt (Lastenheft L-2.3). `None` ohne Telemetrie.
+pub fn telemetrie_lesen(pfad: &Path) -> Option<dc_begleit::Begleitdatei> {
+    let r = Datei::oeffnen(pfad).ok()?;
+    let film = dc_mp4::lesen(&r).ok()?;
+    let mut a = DateiAnalyse::default();
+    if let Some(v) = film.spuren.iter().find(|s| s.art == SpurArt::Video) {
+        let d = v.dauer_s();
+        a.bilder_je_s = (d > 0.0).then(|| v.proben.len() as f64 / d);
+    }
+    let mut b = telemetrie_aus(&r, &film, &mut a)?;
+    b.source = pfad.file_name().map(|n| n.to_string_lossy().into_owned());
+    b.weitere.insert(FELD_DAUER.into(), serde_json::json!(film.dauer_s()));
+    Some(b)
+}
+
+/// Auswertung aus einer Begleitdatei ohne Video („nur GPS“).
+pub fn analysieren_begleitdatei(pfad: &Path) -> DateiAnalyse {
+    let mut a = DateiAnalyse::default();
+    let b = match std::fs::read_to_string(pfad)
+        .map_err(|e| e.to_string())
+        .and_then(|t| dc_begleit::Begleitdatei::lesen(&t).map_err(|e| e.to_string()))
+    {
+        Ok(b) => b,
+        Err(e) => {
+            a.fehler = Some(e);
+            return a;
+        }
+    };
+    a.telemetrie_quelle = b.quelle.clone();
+    aus_begleitung(&mut a, &b);
+    let letzter = a.hud.last().map(|h| h.t_s);
+    a.dauer_s = b.weitere.get(FELD_DAUER).and_then(|v| v.as_f64()).or(letzter);
     a.ereignisse.sort_by(|x, y| x.t_s.total_cmp(&y.t_s));
     a
 }

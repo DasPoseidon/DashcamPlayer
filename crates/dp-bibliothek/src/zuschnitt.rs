@@ -161,9 +161,9 @@ mod tests {
             spuren: vec![PerspektivenSpur {
                 rolle: Rolle::Front,
                 teile: vec![
-                    Teil { clip: 0, start_s: 0.0, dauer_s: 60.0 },
-                    Teil { clip: 1, start_s: 60.0, dauer_s: 60.0 },
-                    Teil { clip: 2, start_s: 130.0, dauer_s: 60.0 },
+                    Teil { clip: 0, start_s: 0.0, dauer_s: 60.0, nur_telemetrie: false },
+                    Teil { clip: 1, start_s: 60.0, dauer_s: 60.0, nur_telemetrie: false },
+                    Teil { clip: 2, start_s: 130.0, dauer_s: 60.0, nur_telemetrie: false },
                 ],
             }],
             luecken: vec![],

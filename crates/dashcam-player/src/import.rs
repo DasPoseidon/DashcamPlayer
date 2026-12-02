@@ -85,6 +85,7 @@ pub struct Dialog {
     karte: Karte,
     pub ziel: Option<PathBuf>,
     pub nur_gesicherte: bool,
+    pub telemetrie: bool,
     plan: Option<Plan>,
     stand: Option<Fortschritt>,
     bericht: Option<Bericht>,
@@ -93,12 +94,13 @@ pub struct Dialog {
 }
 
 impl Dialog {
-    pub fn neu(karte: Karte, ziel: Option<PathBuf>, nur_gesicherte: bool) -> Self {
+    pub fn neu(karte: Karte, ziel: Option<PathBuf>, nur_gesicherte: bool, telemetrie: bool) -> Self {
         Self {
             offen: true,
             karte,
             ziel,
             nur_gesicherte,
+            telemetrie,
             plan: None,
             stand: None,
             bericht: None,
@@ -134,8 +136,14 @@ impl Dialog {
 
     fn planen(&mut self, ctx: &egui::Context) {
         let Some(ziel) = self.ziel.clone() else { return };
-        let (karte, optionen) =
-            (self.karte.pfad.clone(), Optionen { nur_gesicherte: self.nur_gesicherte, ..Optionen::default() });
+        let (karte, optionen) = (
+            self.karte.pfad.clone(),
+            Optionen {
+                nur_gesicherte: self.nur_gesicherte,
+                telemetrie_ungesichert: self.telemetrie,
+                ..Optionen::default()
+            },
+        );
         let (tx, rx) = channel();
         let ctx = ctx.clone();
         self.plan = None;
@@ -232,6 +240,19 @@ impl Dialog {
                 {
                     self.plan = None;
                 }
+                if self.nur_gesicherte
+                    && ui
+                        .add_enabled(
+                            !laeuft,
+                            egui::Checkbox::new(&mut self.telemetrie, tr.t("von ungesicherten nur die Telemetrie übernehmen")),
+                        )
+                        .on_hover_text(tr.t(
+                            "GPS und Tempo als kleine Begleitdatei – Karte und Fahrten bleiben vollständig, ohne das Video zu kopieren.",
+                        ))
+                        .changed()
+                {
+                    self.plan = None;
+                }
                 let ziel_ok = self.ziel.as_ref().is_some_and(|z| !z.starts_with(&self.karte.pfad));
                 if self.plan.is_none()
                     && ui
@@ -254,6 +275,16 @@ impl Dialog {
                                 "{n} Datei schon in der Bibliothek",
                                 "{n} Dateien schon in der Bibliothek",
                                 p.schon_da.len(),
+                            ))
+                            .color(Color32::GRAY),
+                        );
+                    }
+                    if !p.telemetrie.is_empty() {
+                        ui.label(
+                            RichText::new(tr.tn(
+                                "Telemetrie von {n} ungesicherten Aufnahme wird übernommen",
+                                "Telemetrie von {n} ungesicherten Aufnahmen wird übernommen",
+                                p.telemetrie.len(),
                             ))
                             .color(Color32::GRAY),
                         );
@@ -297,6 +328,16 @@ impl Dialog {
                         RichText::new(tr.tf("{n} Dateien kopiert und geprüft", &[("n", b.kopiert.len().to_string())]))
                             .color(farbe),
                     );
+                    if b.telemetrie > 0 {
+                        ui.label(
+                            RichText::new(tr.tn(
+                                "{n} Begleitdatei mit Telemetrie geschrieben",
+                                "{n} Begleitdateien mit Telemetrie geschrieben",
+                                b.telemetrie,
+                            ))
+                            .color(GRUEN),
+                        );
+                    }
                     if b.abgebrochen {
                         ui.label(
                             RichText::new(tr.t("Abgebrochen – erneut prüfen und importieren setzt fort."))

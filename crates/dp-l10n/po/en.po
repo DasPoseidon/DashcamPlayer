@@ -577,3 +577,21 @@ msgstr "Maximise"
 
 msgid "Lesezeichen setzen"
 msgstr "Add bookmark"
+
+msgid "von ungesicherten nur die Telemetrie übernehmen"
+msgstr "from unsaved recordings, keep telemetry only"
+
+msgid "GPS und Tempo als kleine Begleitdatei – Karte und Fahrten bleiben vollständig, ohne das Video zu kopieren."
+msgstr "GPS and speed as a small sidecar file – map and trips stay complete without copying the video."
+
+msgid "Telemetrie von {n} ungesicherten Aufnahme wird übernommen"
+msgstr "Telemetry of {n} unsaved recording will be kept"
+
+msgid "Telemetrie von {n} ungesicherten Aufnahmen wird übernommen"
+msgstr "Telemetry of {n} unsaved recordings will be kept"
+
+msgid "{n} Begleitdatei mit Telemetrie geschrieben"
+msgstr "{n} telemetry sidecar file written"
+
+msgid "{n} Begleitdateien mit Telemetrie geschrieben"
+msgstr "{n} telemetry sidecar files written"

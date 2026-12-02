@@ -441,6 +441,7 @@ impl App {
                 .clone()
                 .or_else(|| self.einstellungen.bibliotheksordner.first().cloned()),
             self.einstellungen.import_nur_gesicherte,
+            self.einstellungen.import_telemetrie,
         ));
     }
 
@@ -451,7 +452,7 @@ impl App {
         let Some(d) = &mut self.import else { return };
         let wunsch = d.zeigen(ctx, &tr);
         let offen = d.offen;
-        let (ziel, nur) = (d.ziel.clone(), d.nur_gesicherte);
+        let (ziel, nur, tele) = (d.ziel.clone(), d.nur_gesicherte, d.telemetrie);
         if let Some(import::Wunsch::Oeffnen(o)) = wunsch {
             self.ordner_einlesen(o, ctx.clone());
         }
@@ -464,6 +465,7 @@ impl App {
             }
             self.einstellungen.bibliothek_ordner = ziel;
             self.einstellungen.import_nur_gesicherte = nur;
+            self.einstellungen.import_telemetrie = tele;
             self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
             self.import = None;
         }

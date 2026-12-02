@@ -13,6 +13,8 @@ pub struct Teil {
     /// Beginn ab Fahrtbeginn (s).
     pub start_s: f64,
     pub dauer_s: f64,
+    /// Nur Telemetrie, kein Video (L-2.3) – die Wiedergabe überspringt den Teil, Karte und Zeitleiste nicht.
+    pub nur_telemetrie: bool,
 }
 
 /// Alle Dateien einer Perspektive in einer Fahrt.
@@ -74,6 +76,7 @@ pub(crate) fn bilden(
                     clip: i,
                     start_s: c.start_s.unwrap_or(f.start_s) - f.start_s,
                     dauer_s: c.analyse.dauer_s.unwrap_or(0.0),
+                    nur_telemetrie: matches!(c.quelle, crate::Quelle::NurTelemetrie(_)),
                 };
                 match spuren.iter_mut().find(|s| s.rolle == c.rolle) {
                     Some(s) => s.teile.push(teil),

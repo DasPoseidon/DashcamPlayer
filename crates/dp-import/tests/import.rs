@@ -166,3 +166,42 @@ fn abbruch_hinterlaesst_nichts_halbes() {
     assert!(b2.fehler.is_empty() && !b2.abgebrochen);
     assert!(planen(&karte, &bib, &Optionen::default()).kopien.is_empty());
 }
+
+#[test]
+fn telemetrie_ungesicherter_aufnahmen_ohne_video() {
+    let o = ordner("telemetrie");
+    let (karte, bib) = (o.0.join("karte"), o.0.join("bibliothek"));
+    let clip = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdaten/tesla_h264.mp4");
+    let kopie = |rel: &str| {
+        let p = karte.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::copy(&clip, p).unwrap();
+    };
+    // ungesichert direkt vor der Sicherung, gesichert danach – eine Fahrt
+    kopie("TeslaCam/RecentClips/2026-11-28_17-42-03-front.mp4");
+    kopie("TeslaCam/RecentClips/2026-11-28_17-42-03-back.mp4");
+    kopie("TeslaCam/SavedClips/2026-11-28_17-42-06/2026-11-28_17-42-06-front.mp4");
+    let vorher = abbild(&karte);
+
+    let plan = planen(&karte, &bib, &Optionen::default());
+    assert_eq!(plan.kopien.len(), 1, "nur das gesicherte Video");
+    assert_eq!(plan.telemetrie.len(), 1, "Telemetrie nur aus der Front der ungesicherten Aufnahme");
+    let b = ausfuehren(&plan, &AtomicBool::new(false), &mut |_| {});
+    assert!(b.fehler.is_empty(), "{:?}", b.fehler);
+    assert_eq!((b.kopiert.len(), b.telemetrie), (1, 1));
+    assert_eq!(abbild(&karte), vorher, "Karte unverändert");
+    // kein ungesichertes Video in der Bibliothek, aber seine Begleitdatei
+    let dateien: Vec<String> = abbild(&bib).keys().map(|p| p.to_string_lossy().replace('\\', "/")).collect();
+    assert!(dateien.iter().any(|d| d.ends_with("RecentClips/2026-11-28_17-42-03-front.mp4.gps.json")), "{dateien:?}");
+    assert!(!dateien.iter().any(|d| d.ends_with("RecentClips/2026-11-28_17-42-03-front.mp4")));
+
+    // Bibliothek: eine Fahrt, davon ein Teil nur Telemetrie; GPS reicht über beide
+    let lib = dp_bibliothek::einlesen(&bib, None, &dp_bibliothek::Optionen::default(), &mut |_, _| {});
+    assert_eq!(lib.fahrten.len(), 1);
+    let f = &lib.fahrten[0];
+    let teile = &f.spuren.iter().find(|s| s.rolle == dc_heuristik::Rolle::Front).unwrap().teile;
+    assert_eq!(teile.iter().map(|t| t.nur_telemetrie).collect::<Vec<_>>(), [true, false]);
+    assert!(f.gps.first().unwrap().t_s < 1.0 && f.gps.last().unwrap().t_s > 3.0, "GPS über beide Teile");
+    // zweiter Import: Telemetrie schon da
+    assert!(planen(&karte, &bib, &Optionen::default()).telemetrie.is_empty());
+}

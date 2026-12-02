@@ -178,6 +178,8 @@ diff /tmp/karte-vorher.txt /tmp/karte-nachher.txt && echo unverändert
 - [ ] „Prüfen, was zu kopieren ist“: Anzahl gesicherter Videos plausibel (RO/Event/Parken bzw. `SavedClips`/`SentryClips`)
 - [ ] Import mit Fortschritt; Abbrechen mittendrin → keine `*.teil`-Dateien übrig; erneut prüfen → setzt fort
 - [ ] zweiter Import → alles „schon in der Bibliothek“
+- [ ] von ungesicherten Aufnahmen liegen nur `.gps.json` in der Bibliothek (wenige KB); in der Zeitleiste
+      erscheinen sie gestreift („nur GPS“), die Karte zeigt die ganze Fahrt
 - [ ] „Karte durchsehen“ spielt ungesicherte Aufnahmen direkt von der Karte
 - [ ] Nachsichern: Karte durchsehen → In/Out → Zuschnitt mit Ziel in der Bibliothek
 - [ ] Dauer und Datenrate des Imports (MB/s) für den Bericht
