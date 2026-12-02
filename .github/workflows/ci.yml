@@ -121,7 +121,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: dashcamplayer-apk
-          path: target/release/apk/*.apk
+          path: target/release/apk/DashcamPlayer.apk
 
   emulator:
     name: Android-Emulator (APK starten, Bildschirmfoto)
@@ -145,7 +145,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           script: |
-            adb install -r apk/*.apk
+            adb install -r apk/DashcamPlayer.apk
             adb logcat -c
             adb shell am start -n io.github.dasposeidon.dashcamplayer/android.app.NativeActivity
             sleep 25
