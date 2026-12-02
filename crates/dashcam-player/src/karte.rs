@@ -40,6 +40,37 @@ pub fn position(gps: &[GpsPunkt], t: f64) -> Option<(f64, f64)> {
     }
 }
 
+/// Fahrtrichtung zur Zeit `t` als Einheitsvektor in Weltkoordinaten (x nach Osten, y nach **unten** wie auf dem
+/// Bildschirm): aus der Bewegung zwischen `t − 1 s` und `t + 1 s`; bei Stillstand aus dem Kurs der Kamera.
+/// `None`, wenn beides fehlt.
+pub fn richtung(gps: &[GpsPunkt], t: f64) -> Option<(f64, f64)> {
+    let (a, b) = (position(gps, t - 1.0)?, position(gps, t + 1.0)?);
+    if dp_bibliothek::filter::abstand_m(a, b) > 2.0 {
+        let (wa, wb) = (welt(a.0, a.1, 0.0), welt(b.0, b.1, 0.0));
+        let (dx, dy) = (wb.0 - wa.0, wb.1 - wa.1);
+        let l = dx.hypot(dy);
+        return (l > 0.0).then(|| (dx / l, dy / l));
+    }
+    let i = gps.partition_point(|p| p.t_s <= t).min(gps.len() - 1);
+    let k = gps[i].kurs.or_else(|| gps[..i].iter().rev().find_map(|p| p.kurs))?.to_radians();
+    Some((k.sin(), -k.cos()))
+}
+
+/// Positionspfeil: Spitze in Fahrtrichtung `r` (Bildschirm-Einheitsvektor), blau mit weißem Rand.
+fn pfeil(p: &egui::Painter, mitte: Pos2, r: egui::Vec2) {
+    let n = vec2(-r.y, r.x);
+    let l = 15.0;
+    let spitze = mitte + r * l;
+    let links = mitte - r * (l * 0.7) + n * (l * 0.75);
+    let rechts = mitte - r * (l * 0.7) - n * (l * 0.75);
+    let kerbe = mitte - r * (l * 0.3);
+    let blau = Color32::from_rgb(0, 118, 222);
+    // zwei konvexe Hälften (die Kerbe macht den Pfeil konkav)
+    p.add(egui::Shape::convex_polygon(vec![spitze, links, kerbe], blau, Stroke::NONE));
+    p.add(egui::Shape::convex_polygon(vec![spitze, kerbe, rechts], blau, Stroke::NONE));
+    p.add(egui::Shape::closed_line(vec![spitze, links, kerbe, rechts], Stroke::new(2.0, Color32::WHITE)));
+}
+
 /// Mit Online-Karte gebaut?
 pub const ONLINE: bool = cfg!(feature = "online-karte");
 
@@ -113,6 +144,8 @@ pub struct Karte {
     zoom: f64,
     mitte: (f64, f64),
     pub folgen: bool,
+    /// Zuletzt gezeigte Fahrtrichtung (Bildschirm) – für den Pfeil im Stillstand.
+    richtung: Option<egui::Vec2>,
     /// Zuletzt gezeigter Ausschnitt (Süd, West, Nord, Ost) – für den Filter „im Kartenausschnitt“.
     pub ausschnitt: Option<dp_bibliothek::filter::Rechteck>,
     /// Für welche Spur die Ansicht zuletzt eingepasst wurde.
@@ -137,6 +170,7 @@ impl Karte {
             zoom: 12.0,
             mitte: (0.0, 0.0),
             folgen: true,
+            richtung: None,
             ausschnitt: None,
             eingepasst: None,
             kacheln: None,
@@ -312,7 +346,16 @@ impl Karte {
             p.circle_filled(ort, 3.0, crate::farben::passend(dunkel, Color32::from_rgb(255, 213, 79)));
         }
         if let Some((la, lo)) = position(gps, t) {
-            p.circle(bildschirm(la, lo), 7.0, Color32::from_rgb(0, 118, 222), Stroke::new(2.5, Color32::WHITE));
+            // Pfeil in Fahrtrichtung; ohne bekannte Richtung (Stillstand, kein Kurs) die zuletzt gezeigte
+            if let Some((dx, dy)) = richtung(gps, t) {
+                self.richtung = Some(vec2(dx as f32, dy as f32));
+            }
+            match self.richtung {
+                Some(r) => pfeil(&p, bildschirm(la, lo), r),
+                None => {
+                    p.circle(bildschirm(la, lo), 7.0, Color32::from_rgb(0, 118, 222), Stroke::new(2.5, Color32::WHITE));
+                }
+            }
         }
 
         // Knöpfe und Hinweise über der Karte
@@ -627,5 +670,24 @@ mod tests {
         assert_eq!(position(&g, 5.0), Some((51.0, 8.0)));
         assert_eq!(position(&g, -1.0), Some((50.0, 7.0)));
         assert_eq!(position(&[], 1.0), None);
+    }
+
+    #[test]
+    fn richtung_aus_bewegung_und_kurs() {
+        let p = |t: f64, lat: f64, lon: f64, kurs: Option<f64>| GpsPunkt { t_s: t, lat, lon, kmh: None, kurs };
+        // nach Norden: auf dem Bildschirm nach oben (y negativ)
+        let nord: Vec<GpsPunkt> = (0..10).map(|i| p(f64::from(i), 51.0 + f64::from(i) * 0.0001, 7.0, None)).collect();
+        let (dx, dy) = richtung(&nord, 5.0).unwrap();
+        assert!(dx.abs() < 1e-6 && (dy + 1.0).abs() < 1e-6, "{dx} {dy}");
+        // nach Osten
+        let ost: Vec<GpsPunkt> = (0..10).map(|i| p(f64::from(i), 51.0, 7.0 + f64::from(i) * 0.0002, None)).collect();
+        let (dx, dy) = richtung(&ost, 5.0).unwrap();
+        assert!((dx - 1.0).abs() < 1e-6 && dy.abs() < 1e-6);
+        // Stillstand mit Kurs 180° (Süden) → nach unten; ohne Kurs → keine Richtung
+        let steht: Vec<GpsPunkt> = (0..10).map(|i| p(f64::from(i), 51.0, 7.0, Some(180.0))).collect();
+        let (dx, dy) = richtung(&steht, 5.0).unwrap();
+        assert!(dx.abs() < 1e-6 && (dy - 1.0).abs() < 1e-6);
+        let ohne: Vec<GpsPunkt> = (0..10).map(|i| p(f64::from(i), 51.0, 7.0, None)).collect();
+        assert!(richtung(&ohne, 5.0).is_none());
     }
 }
