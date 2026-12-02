@@ -98,9 +98,18 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: FFmpeg (gemeinsame Bibliotheken, LGPL)
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          $url = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n7.1-latest-win64-lgpl-shared-7.1.zip"
-          Invoke-WebRequest $url -OutFile ffmpeg.zip
+          # Dateinamen ändern sich mit den FFmpeg-Versionen: aus der Liste wählen – LGPL, gemeinsame Bibliotheken,
+          # höchste Version bis 8.x (so weit reicht ffmpeg-next 9)
+          $kopf = @{ Authorization = "Bearer $env:GH_TOKEN"; "User-Agent" = "DashcamPlayer-CI" }
+          $rel = Invoke-RestMethod https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/tags/latest -Headers $kopf
+          $wahl = $rel.assets | Where-Object { $_.name -match '^ffmpeg-n(\d+)\.(\d+)-latest-win64-lgpl-shared-.*\.zip$' -and [int]$Matches[1] -le 8 } |
+            Sort-Object { [version]($_.name -replace '^ffmpeg-n(\d+\.\d+).*$', '$1') } -Descending | Select-Object -First 1
+          if (-not $wahl) { $rel.assets.name; throw "kein passender FFmpeg-Build gefunden" }
+          "FFmpeg: $($wahl.name)"
+          Invoke-WebRequest $wahl.browser_download_url -OutFile ffmpeg.zip
           Expand-Archive ffmpeg.zip -DestinationPath C:\ffmpeg
           $dir = (Get-ChildItem C:\ffmpeg -Directory | Select-Object -First 1).FullName
           "FFMPEG_DIR=$dir" >> $env:GITHUB_ENV

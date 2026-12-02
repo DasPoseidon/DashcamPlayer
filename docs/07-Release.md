@@ -5,7 +5,7 @@ Lastenheft L-0.1a. Gebaut von `.github/workflows/release.yml`.
 | Datei | Inhalt | Läuft auf |
 |---|---|---|
 | `DashcamPlayer-<v>-x86_64.AppImage` | eine Datei; FFmpeg und weitere Bibliotheken eingebunden (linuxdeploy) | Linux x86_64 mit glibc ≥ 2.39 (gebaut auf Ubuntu 24.04) |
-| `DashcamPlayer-<v>-windows-x64-portable.zip` | `DashcamPlayer.exe`, FFmpeg-DLLs (BtbN, LGPL, n7.1), `portable.txt`, Lizenzen | Windows 10/11 x64 |
+| `DashcamPlayer-<v>-windows-x64-portable.zip` | `DashcamPlayer.exe`, FFmpeg-DLLs (BtbN, LGPL, höchste Version bis 8.x), `portable.txt`, Lizenzen | Windows 10/11 x64 |
 | `DashcamPlayer-<v>-windows-x64.exe` | eine Datei; FFmpeg statisch (vcpkg, `x64-windows-static-md`, Feature `ffmpeg-statisch`) | Windows 10/11 x64 |
 
 ## Ablauf
