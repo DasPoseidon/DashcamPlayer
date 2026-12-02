@@ -147,6 +147,8 @@ Wayland mit dem Nutzer zusammen – prüfen:
       Kacheln aus `~/.cache/dashcam-player/kacheln`
 - [ ] „Was war hier?“: Rechtsklick auf die Karte, Radius wählen; Liste nennt alle Durchfahrten (auch anderer
       Fahrten desselben Ordners) mit Richtung; Klick springt in die richtige Fahrt an die Stelle
+- [ ] Vergleich: zwei Durchfahrten derselben Strecke anhaken → „Vergleichen“; beide Videos zeigen dieselbe Stelle,
+      Zeitdifferenz plausibel; Spulen in der Hauptfahrt nimmt die zweite mit
 - [ ] Hardware-Dekodierung an/aus (Einstellungen) → Bild gleich, CPU-Last (`top`) deutlich niedriger mit Hardware
 - [ ] Einstellungen: jeder Schalter wirkt (z. B. „zuletzt geöffneten Ordner einlesen“ aus → Neustart startet leer)
 

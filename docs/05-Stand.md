@@ -15,7 +15,7 @@ Rechnern mit echten Clips steht der Test noch aus (`03-Testanleitung-Desktop.md`
 | L-7 Sicherungen, Ereignisse | ◐ | Ordner/Namen/Tesla-Grund, nachgesichert, G-Spitzen, starkes Bremsen, Liste über alle Fahrten mit Filter ✔; Schwellen einstellbar |
 | L-8 Filtern, Suchen | ◐ | Tag, nur gesicherte ✔; Kalender, Orte, Freitext |
 | L-9 „Was war hier?“ | ✔ | Zeitraum-Schieber |
-| L-10 Durchfahrten vergleichen | – | |
+| L-10 Durchfahrten vergleichen | ◐ | zwei Durchfahrten aus „Was war hier?“, ortsgleich synchron, Zeitdifferenz ✔; mehr als zwei, Einstieg aus zwei markierten Fahrten, nur Telemetrie |
 | L-11 Gefahren vs. erlaubt | – | |
 | L-12 Interessante Stellen | ◐ | In/Out um Ereignis ✔; eigene Signale, Annehmen/Verwerfen |
 | L-13 Zuschnitt | ✔ | paketgenau wie ffmpeg; Namensvorlage, Ausschnitte als eigene Einträge |

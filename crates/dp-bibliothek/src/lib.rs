@@ -11,6 +11,7 @@ pub mod export;
 mod fahrt;
 pub mod orte;
 mod speicher;
+pub mod vergleich;
 pub mod zeit;
 pub mod zuschnitt;
 

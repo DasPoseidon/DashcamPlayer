@@ -604,3 +604,27 @@ msgstr "{n} event"
 
 msgid "{n} Ereignisse"
 msgstr "{n} events"
+
+msgid "Für den Vergleich wählen (zwei)"
+msgstr "Select for comparison (two)"
+
+msgid "Vergleichen"
+msgstr "Compare"
+
+msgid "Beide Durchfahrten nebeneinander, ortsgleich synchron"
+msgstr "Both passes side by side, synchronised by position"
+
+msgid "Durchfahrten vergleichen"
+msgstr "Compare passes"
+
+msgid "Zweite Fahrt {d} s langsamer"
+msgstr "Second trip {d} s slower"
+
+msgid "Zweite Fahrt {d} s schneller"
+msgstr "Second trip {d} s faster"
+
+msgid "{m} m ab dem gewählten Ort"
+msgstr "{m} m from the chosen place"
+
+msgid "Die zweite Fahrt hat diese Stelle nicht."
+msgstr "The second trip does not cover this point."

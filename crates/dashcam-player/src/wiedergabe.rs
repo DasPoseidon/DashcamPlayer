@@ -128,6 +128,11 @@ impl Wiedergabe {
     /// Texturen auf den Stand der Uhr bringen.
     pub fn aktualisieren(&mut self, ctx: &egui::Context) {
         let t = self.zeit();
+        self.aktualisieren_bei(ctx, t);
+    }
+
+    /// Texturen für die Zeit `t` statt der eigenen Uhr (z. B. die zweite Fahrt eines Vergleichs).
+    pub fn aktualisieren_bei(&mut self, ctx: &egui::Context, t: f64) {
         for p in &mut self.perspektiven {
             let Ok(s) = &mut p.strom else { continue };
             let Some(b) = s.bild_fuer(t) else { continue };
