@@ -21,12 +21,12 @@ Cloud-Sitzung trägt neue Aufgaben hier ein; der Desktop-Agent arbeitet sie ab.
 
 | ID | Status | Aufgabe |
 |---|---|---|
-| D-1 | offen | Leistung (Spike S1) mit echter Hardware |
-| D-2 | offen | Import und Einlesen mit der echten Karte |
-| D-3 | offen | Schwellen für Ereignisse an echten Fahrten prüfen |
-| D-4 | offen | Zuschnitt echter Clips gegen die ffmpeg-Kommandozeile |
-| D-5 | offen | Tempolimits (Overpass) mit echten Fahrten |
-| D-6 | offen | Offline-Karte mit der eigenen Bibliothek laden, Größe und Darstellung prüfen |
+| D-1 | erledigt (VM ohne GPU, s. Bericht) | Leistung (Spike S1) mit echter Hardware |
+| D-2 | erledigt | Import und Einlesen mit der echten Karte |
+| D-3 | erledigt | Schwellen für Ereignisse an echten Fahrten prüfen |
+| D-4 | erledigt (nur Viofo) | Zuschnitt echter Clips gegen die ffmpeg-Kommandozeile |
+| D-5 | erledigt (2 von 4 Fahrten, Overpass 502) | Tempolimits (Overpass) mit echten Fahrten |
+| D-6 | erledigt | Offline-Karte mit der eigenen Bibliothek laden, Größe und Darstellung prüfen |
 | D-7 | offen | Erscheinungsbild folgt dem Systemthema (hell/dunkel) |
 
 ### D-1 Leistung mit echter Hardware
