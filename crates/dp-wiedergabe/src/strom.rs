@@ -120,17 +120,16 @@ impl Strom {
         let _ = self.befehle.send(Befehl::Suchen { t_s, generation: self.generation });
     }
 
+    /// Fertige Bilder aus dem Kanal holen – höchstens bis der Vorrat voll ist. (Die Grenze muss **vor** dem
+    /// Empfang geprüft werden: sonst nimmt jeder Aufruf ein Bild mehr, und die Warteschlange wächst ohne Ende.)
     fn einsammeln(&mut self) {
-        loop {
+        while self.warteschlange.len() < VORRAT {
             match self.bilder.try_recv() {
                 Ok((g, _)) if g != self.generation => {}
                 Ok((_, Ok(Some(b)))) => self.warteschlange.push_back(b),
                 Ok((_, Ok(None))) => self.ende_erreicht = true,
                 Ok((_, Err(e))) => self.fehler = Some(e),
                 Err(TryRecvError::Empty | TryRecvError::Disconnected) => return,
-            }
-            if self.warteschlange.len() >= VORRAT {
-                return;
             }
         }
     }
@@ -227,6 +226,19 @@ mod tests {
         }
         assert!((t - 3.0).abs() < 1e-9, "{t}");
         assert!(s.statistik.letzter_sprung_s.is_some());
+    }
+
+    #[test]
+    fn vorrat_bleibt_begrenzt() {
+        // Schneller Dekoder, Uhr läuft normal: die Warteschlange darf nie über den Vorrat wachsen
+        let mut s =
+            Strom::starten(|| Ok(Box::new(Testbild::neu(8, 4, 30.0, 100.0, [1, 2, 3])) as Box<dyn Dekoder>)).unwrap();
+        for i in 0..300 {
+            s.bild_fuer(f64::from(i) / 60.0);
+            assert!(s.warteschlange.len() <= VORRAT, "Warteschlange {} nach {i} Aufrufen", s.warteschlange.len());
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(s.statistik.gezeigt > 100);
     }
 
     #[test]
