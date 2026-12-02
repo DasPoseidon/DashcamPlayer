@@ -1,0 +1,23 @@
+[package]
+name = "dp-bibliothek"
+description = "Bibliothek: Ordner einlesen (einmal, mit Zwischenspeicher), Fahrten mit Perspektiven-Spuren, GPS, Telemetrie, Ereignissen"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+dc-io.workspace = true
+dc-mp4.workspace = true
+dc-format.workspace = true
+dc-begleit.workspace = true
+dc-spur.workspace = true
+dc-heuristik.workspace = true
+dc-analyse.workspace = true
+
+[lints]
+workspace = true

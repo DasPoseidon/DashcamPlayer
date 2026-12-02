@@ -1,0 +1,177 @@
+# Englische Übersetzung der DashcamPlayer-Oberfläche.
+# Quellsprache ist Deutsch; msgid = deutscher Text, msgstr = Übersetzung.
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+
+msgid "Bibliothek"
+msgstr "Library"
+
+msgid "Ordner öffnen …"
+msgstr "Open folder …"
+
+msgid "Demo"
+msgstr "Demo"
+
+msgid "Sprache"
+msgstr "Language"
+
+msgid "{n} Fahrten"
+msgstr "{n} trips"
+
+msgid "Fahrt"
+msgstr "Trip"
+
+msgid "Keine Fahrten. Ordner mit Dashcam-Videos öffnen oder die Demo starten."
+msgstr "No trips. Open a folder with dashcam videos or start the demo."
+
+msgid "Lese ein …"
+msgstr "Reading …"
+
+msgid "{n} von {m} Dateien"
+msgstr "{n} of {m} files"
+
+msgid "gesichert"
+msgstr "saved"
+
+msgid "Parkmodus"
+msgstr "parking mode"
+
+msgid "Perspektiven"
+msgstr "Views"
+
+msgid "Front"
+msgstr "Front"
+
+msgid "Heck"
+msgstr "Rear"
+
+msgid "Innen"
+msgstr "Interior"
+
+msgid "Tele"
+msgstr "Tele"
+
+msgid "Links"
+msgstr "Left"
+
+msgid "Rechts"
+msgstr "Right"
+
+msgid "Säule links"
+msgstr "Left pillar"
+
+msgid "Säule rechts"
+msgstr "Right pillar"
+
+msgid "Layout"
+msgstr "Layout"
+
+msgid "Front groß"
+msgstr "Front large"
+
+msgid "2 × 2"
+msgstr "2 × 2"
+
+msgid "Bild im Bild"
+msgstr "Picture in picture"
+
+msgid "Abspielen"
+msgstr "Play"
+
+msgid "Pause"
+msgstr "Pause"
+
+msgid "Ein Bild zurück"
+msgstr "One frame back"
+
+msgid "Ein Bild vor"
+msgstr "One frame forward"
+
+msgid "Tempo"
+msgstr "Speed"
+
+msgid "Strecke"
+msgstr "Route"
+
+msgid "Keine GPS-Daten"
+msgstr "No GPS data"
+
+msgid "Telemetrie"
+msgstr "Telemetry"
+
+msgid "Ereignisse"
+msgstr "Events"
+
+msgid "Keine Ereignisse"
+msgstr "No events"
+
+msgid "Lücke"
+msgstr "Gap"
+
+msgid "nur GPS"
+msgstr "GPS only"
+
+msgid "G-Kraft-Spitze"
+msgstr "G-force peak"
+
+msgid "starkes Bremsen"
+msgstr "hard braking"
+
+msgid "Gesichert: {grund}"
+msgstr "Saved: {grund}"
+
+msgid "manuell"
+msgstr "manual"
+
+msgid "G-Sensor"
+msgstr "G-sensor"
+
+msgid "Hupe"
+msgstr "horn"
+
+msgid "Objekt erkannt"
+msgstr "object detected"
+
+msgid "Erschütterung"
+msgstr "impact"
+
+msgid "Notfall"
+msgstr "emergency"
+
+msgid "Grund unbekannt"
+msgstr "reason unknown"
+
+msgid "Gang"
+msgstr "Gear"
+
+msgid "Lenkung"
+msgstr "Steering"
+
+msgid "Blinker"
+msgstr "Turn signal"
+
+msgid "Bremse"
+msgstr "Brake"
+
+msgid "Autopilot"
+msgstr "Autopilot"
+
+msgid "an"
+msgstr "on"
+
+msgid "aus"
+msgstr "off"
+
+msgid "Fehler"
+msgstr "Error"
+
+msgid "Kamerazeit"
+msgstr "camera time"
+
+msgid "Dekoder: {name}"
+msgstr "Decoder: {name}"
+
+msgid "Testbild"
+msgstr "Test pattern"

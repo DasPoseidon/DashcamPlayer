@@ -1,0 +1,128 @@
+//! Auswertung einer einzelnen Datei – das, was einmal gerechnet und dann zwischengespeichert wird.
+
+use dc_analyse::ereignisse::{self, Ereignis};
+use dc_format::{novatek, tesla};
+use dc_io::Datei;
+use dc_mp4::SpurArt;
+use dc_spur::Spur;
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+
+/// Steigt, wenn sich die Auswertung verbessert – ältere Einträge im Zwischenspeicher werden dann neu gerechnet.
+pub const AUSWERTER_VERSION: u32 = 1;
+
+/// Werte für die Einblendung über dem Video (HUD), höchstens 5 je Sekunde.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HudPunkt {
+    /// s ab Clipanfang (in der Fahrt: ab Fahrtbeginn).
+    pub t_s: f64,
+    pub kmh: Option<f64>,
+    pub gang: Option<String>,
+    pub lenkwinkel: Option<f64>,
+    pub blinker_links: bool,
+    pub blinker_rechts: bool,
+    pub bremse: bool,
+    pub autopilot: Option<String>,
+}
+
+/// Ergebnis der Auswertung einer Datei.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct DateiAnalyse {
+    pub dauer_s: Option<f64>,
+    pub breite: u16,
+    pub hoehe: u16,
+    pub codec: String,
+    pub bilder_je_s: Option<f64>,
+    /// `tesla-sei`, `novatek` oder leer.
+    pub telemetrie_quelle: Option<String>,
+    pub spur: Option<Spur>,
+    pub hud: Vec<HudPunkt>,
+    /// G-Spitzen, starkes Bremsen (Zeiten ab Clipanfang).
+    pub ereignisse: Vec<Ereignis>,
+    pub fehler: Option<String>,
+}
+
+/// Datei auswerten. `telemetrie = false` liest nur die Medieninfo (Nebenperspektiven einer Aufnahme).
+pub fn analysieren(pfad: &Path, telemetrie: bool) -> DateiAnalyse {
+    let mut a = DateiAnalyse::default();
+    let r = match Datei::oeffnen(pfad) {
+        Ok(r) => r,
+        Err(e) => {
+            a.fehler = Some(e.to_string());
+            return a;
+        }
+    };
+    let film = match dc_mp4::lesen(&r) {
+        Ok(f) => f,
+        Err(e) => {
+            a.fehler = Some(e.to_string());
+            return a;
+        }
+    };
+    if let Some(v) = film.spuren.iter().find(|s| s.art == SpurArt::Video) {
+        a.dauer_s = Some(if v.dauer > 0 { v.dauer_s() } else { film.dauer_s() });
+        (a.breite, a.hoehe, a.codec) = (v.breite, v.hoehe, v.codec_text());
+        let d = v.dauer_s();
+        a.bilder_je_s = (d > 0.0).then(|| v.proben.len() as f64 / d);
+    } else {
+        a.dauer_s = Some(film.dauer_s());
+    }
+    if !telemetrie {
+        return a;
+    }
+    // Tesla: nur so viele Bilder lesen, wie für 5 Punkte je Sekunde nötig
+    let schritt = a.bilder_je_s.map_or(1, |f| (f / 5.0).round().max(1.0) as usize);
+    let bilder = tesla::telemetrie(&r, &film, tesla::Optionen { schritt, ..Default::default() }).unwrap_or_default();
+    let begleit = if !bilder.is_empty() {
+        a.telemetrie_quelle = Some("tesla-sei".into());
+        a.hud = bilder
+            .iter()
+            .map(|b| HudPunkt {
+                t_s: b.zeit_s,
+                kmh: Some(b.daten.tempo_kmh()),
+                gang: Some(b.daten.gang.zeichen().into()),
+                lenkwinkel: Some(f64::from(b.daten.lenkwinkel)),
+                blinker_links: b.daten.blinker_links,
+                blinker_rechts: b.daten.blinker_rechts,
+                bremse: b.daten.bremse,
+                autopilot: Some(format!("{:?}", b.daten.autopilot)),
+            })
+            .collect();
+        let g: Vec<(f64, [f64; 3])> = bilder.iter().map(|b| (b.zeit_s, b.daten.beschleunigung)).collect();
+        a.ereignisse.extend(ereignisse::g_spitzen(&g, 0.4));
+        Some(tesla::begleitdatei(&bilder, None))
+    } else {
+        let p = novatek::lesen(&r, &film, novatek::Optionen::default()).unwrap_or_default();
+        (!p.is_empty()).then(|| {
+            a.telemetrie_quelle = Some("novatek".into());
+            novatek::begleitdatei(&p, None)
+        })
+    };
+    if let Some(b) = begleit
+        && let Some(mut s) = dc_spur::aus_begleitdatei(&b, 0, false)
+    {
+        dc_spur::position::im_meer_verwerfen(&mut s);
+        dc_spur::position::spruenge_verwerfen(&mut s, 2);
+        if a.hud.is_empty() {
+            a.hud = s
+                .punkte
+                .iter()
+                .map(|p| HudPunkt {
+                    t_s: p.t_ms as f64 / 1000.0,
+                    kmh: p.kmh,
+                    gang: None,
+                    lenkwinkel: None,
+                    blinker_links: false,
+                    blinker_rechts: false,
+                    bremse: false,
+                    autopilot: None,
+                })
+                .collect();
+        }
+        let tempo: Vec<(f64, f64)> = a.hud.iter().filter_map(|h| Some((h.t_s, h.kmh?))).collect();
+        a.ereignisse.extend(ereignisse::starkes_bremsen(&tempo, 0.45, 1.0));
+        a.spur = Some(s);
+    }
+    a.ereignisse.sort_by(|x, y| x.t_s.total_cmp(&y.t_s));
+    a
+}

@@ -1,0 +1,98 @@
+use dc_format::ereignis::{Grund, Sicherung};
+use dc_heuristik::Rolle;
+use dp_bibliothek::*;
+use std::path::PathBuf;
+
+fn testdatei(name: &str) -> PathBuf {
+    PathBuf::from(format!("{}/../../testdaten/{name}", env!("CARGO_MANIFEST_DIR")))
+}
+
+fn ordner(name: &str) -> PathBuf {
+    let p = std::env::temp_dir().join(format!("dp-bibliothek-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&p);
+    std::fs::create_dir_all(&p).unwrap();
+    p
+}
+
+#[test]
+fn viofo_karte_mit_speicher() {
+    let k = ordner("viofo");
+    let movie = k.join("DCIM/Movie");
+    std::fs::create_dir_all(movie.join("RO")).unwrap();
+    for (ziel, quelle) in [
+        (movie.join("2026_0314_092650_0001F.MP4"), "novatek_a119s.mp4"),
+        (movie.join("2026_0314_092650_0001R.MP4"), "novatek_a119s.mp4"),
+        (movie.join("RO/2026_0314_092655_0002F.MP4"), "novatek_a119s.mp4"),
+        (movie.join("2026_0314_110000_0003F.MP4"), "novatek_a119s.mp4"),
+    ] {
+        std::fs::copy(testdatei(quelle), ziel).unwrap();
+    }
+    let speicher = Speicher::neu(ordner("speicher")).unwrap();
+    let mut schritte = 0;
+    let b = einlesen(&k, Some(&speicher), 300.0, &mut |_, _| schritte += 1);
+    assert_eq!(schritte, 4);
+    // vier Kopien derselben Testdatei: gleicher Inhalt → einmal ausgewertet, dreimal aus dem Speicher
+    assert_eq!((b.statistik.neu_ausgewertet, b.statistik.aus_speicher), (1, 3));
+    assert_eq!(b.fahrten.len(), 2);
+    let f = &b.fahrten[0];
+    assert_eq!(f.spuren.iter().map(|s| s.rolle).collect::<Vec<_>>(), [Rolle::Front, Rolle::Heck]);
+    assert_eq!(f.spuren[0].teile.len(), 2);
+    assert!(f.gesichert());
+    assert!(!f.gps.is_empty());
+    assert!(!f.hud.is_empty());
+    // in den eingelesenen Ordner wurde nichts geschrieben
+    let mut alle = Vec::new();
+    for e in walk(&k) {
+        alle.push(e);
+    }
+    assert_eq!(alle.len(), 4, "{alle:?}");
+    // zweites Einlesen kommt aus dem Speicher – auch nach dem Umbenennen
+    std::fs::rename(movie.join("2026_0314_110000_0003F.MP4"), movie.join("2026_0314_110000_0009F.MP4")).unwrap();
+    let b2 = einlesen(&k, Some(&speicher), 300.0, &mut |_, _| {});
+    assert_eq!(b2.statistik.aus_speicher, 4, "{:?}", b2.statistik);
+    assert_eq!(b2.fahrten.len(), 2);
+}
+
+fn walk(p: &std::path::Path) -> Vec<PathBuf> {
+    let mut aus = Vec::new();
+    for e in std::fs::read_dir(p).unwrap().flatten() {
+        let p = e.path();
+        if p.is_dir() { aus.extend(walk(&p)) } else { aus.push(p) }
+    }
+    aus
+}
+
+#[test]
+fn tesla_gesichert_mit_grund() {
+    let k = ordner("tesla");
+    let ev = k.join("TeslaCam/SavedClips/2026-11-28_17-42-09");
+    std::fs::create_dir_all(&ev).unwrap();
+    std::fs::copy(testdatei("tesla_h264.mp4"), ev.join("2026-11-28_17-42-06-front.mp4")).unwrap();
+    std::fs::copy(testdatei("tesla_h264.mp4"), ev.join("2026-11-28_17-42-06-back.mp4")).unwrap();
+    std::fs::write(
+        ev.join("event.json"),
+        r#"{"timestamp":"2026-11-28T17:42:08","reason":"user_interaction_honk","est_lat":"51.5","est_lon":"7.5"}"#,
+    )
+    .unwrap();
+    let b = einlesen(&k, None, 300.0, &mut |_, _| {});
+    assert_eq!(b.clips.len(), 2);
+    assert!(b.clips.iter().all(|c| c.einordnung.sicherung == Sicherung::Gesichert));
+    let front = b.clips.iter().find(|c| c.rolle == Rolle::Front).unwrap();
+    assert_eq!(front.analyse.telemetrie_quelle.as_deref(), Some("tesla-sei"));
+    // Nebenperspektive: nur Medieninfo
+    assert!(b.clips.iter().find(|c| c.rolle == Rolle::Heck).unwrap().analyse.telemetrie_quelle.is_none());
+    let f = &b.fahrten[0];
+    let g: Vec<_> = f.ereignisse.iter().filter(|e| matches!(e.art, FahrtEreignisArt::Gesichert(_))).collect();
+    assert_eq!(g.len(), 1);
+    assert_eq!(g[0].art, FahrtEreignisArt::Gesichert(Some(Grund::Hupe)));
+    assert!((g[0].t_s - 2.0).abs() < 1e-9, "{}", g[0].t_s);
+    assert!(f.hud.iter().any(|h| h.blinker_links));
+    assert!(f.ereignisse.iter().any(|e| matches!(e.art, FahrtEreignisArt::StarkesBremsen { .. })));
+}
+
+#[test]
+fn demo_hat_eine_fahrt() {
+    let d = demo();
+    assert_eq!(d.fahrten.len(), 1);
+    assert_eq!(d.fahrten[0].spuren.len(), 3);
+}

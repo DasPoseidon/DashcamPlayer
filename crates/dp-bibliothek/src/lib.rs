@@ -1,0 +1,190 @@
+//! Bibliothek: Dashcam-Ordner einlesen und zu Fahrten zusammensetzen.
+//!
+//! Jede Datei wird **einmal** ausgewertet (Medieninfo, Telemetrie, GPS-Spur, Ereignisse); das Ergebnis landet in
+//! einem Zwischenspeicher, dessen Schlüssel der Dateiinhalt ist (Größe, Änderungszeit, Anfang und Ende der Datei) –
+//! Umbenennen oder Verschieben kostet kein erneutes Einlesen. In den eingelesenen Ordner wird **nie** geschrieben
+//! (er kann eine Speicherkarte sein).
+
+mod analyse;
+mod demo;
+mod fahrt;
+mod speicher;
+
+pub use analyse::{AUSWERTER_VERSION, DateiAnalyse, HudPunkt, analysieren};
+pub use demo::demo;
+pub use fahrt::{FahrtEreignis, FahrtEreignisArt, GpsPunkt, PerspektivenSpur, Teil};
+pub use speicher::Speicher;
+
+use dc_format::ereignis::{self, Einordnung, Sicherung};
+use dc_heuristik::{Rolle, aufnahme_schluessel, aufnahme_zeit, erkenne_rolle};
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+
+/// Woher die Bilder eines Clips kommen.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Quelle {
+    Datei(PathBuf),
+    /// Erzeugtes Testbild (Demo, Tests).
+    Testbild {
+        farbe: [u8; 3],
+        breite: u32,
+        hoehe: u32,
+        bilder_je_s: f64,
+    },
+}
+
+/// Eine Datei (eine Perspektive einer Aufnahme).
+#[derive(Debug, Clone)]
+pub struct Clip {
+    pub quelle: Quelle,
+    pub name: String,
+    pub rolle: Rolle,
+    pub aufnahme: Option<String>,
+    /// Beginn in Sekunden (Kamerazeit, als wäre sie UTC); `None`, wenn unbekannt.
+    pub start_s: Option<f64>,
+    pub einordnung: Einordnung,
+    pub analyse: DateiAnalyse,
+}
+
+/// Eine Fahrt.
+#[derive(Debug, Clone)]
+pub struct Fahrt {
+    /// Beginn (Kamerazeit, s seit 1970).
+    pub start_s: f64,
+    pub dauer_s: f64,
+    pub spuren: Vec<PerspektivenSpur>,
+    /// Aufnahmelücken (s ab Fahrtbeginn).
+    pub luecken: Vec<(f64, f64)>,
+    pub gps: Vec<GpsPunkt>,
+    pub hud: Vec<HudPunkt>,
+    pub ereignisse: Vec<FahrtEreignis>,
+}
+
+impl Fahrt {
+    pub fn gesichert(&self) -> bool {
+        self.ereignisse.iter().any(|e| matches!(e.art, FahrtEreignisArt::Gesichert(_)))
+    }
+}
+
+/// Zähler des Einlesens.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Einlesestatistik {
+    pub dateien: usize,
+    pub neu_ausgewertet: usize,
+    pub aus_speicher: usize,
+}
+
+/// Inhalt einer Bibliothek.
+#[derive(Debug, Clone, Default)]
+pub struct Bibliothek {
+    pub clips: Vec<Clip>,
+    pub fahrten: Vec<Fahrt>,
+    pub statistik: Einlesestatistik,
+}
+
+fn ist_video(p: &Path) -> bool {
+    p.extension().is_some_and(|e| {
+        matches!(
+            e.to_string_lossy().to_lowercase().as_str(),
+            "mp4" | "mov" | "m4v" | "mkv" | "ts" | "mts" | "m2ts" | "avi"
+        )
+    })
+}
+
+fn dateien_finden(ordner: &Path, aus: &mut Vec<PathBuf>) {
+    let Ok(lesen) = std::fs::read_dir(ordner) else { return };
+    let mut eintraege: Vec<PathBuf> = lesen.filter_map(Result::ok).map(|e| e.path()).collect();
+    eintraege.sort();
+    for p in eintraege {
+        let versteckt = p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.'));
+        if p.is_dir() && !versteckt {
+            dateien_finden(&p, aus);
+        } else if ist_video(&p) && !versteckt {
+            aus.push(p);
+        }
+    }
+}
+
+/// Ordner (rekursiv) einlesen. `speicher` = Zwischenspeicher (sonst wird alles neu ausgewertet).
+/// `fortschritt(fertig, gesamt)` wird nach jeder Datei aufgerufen.
+pub fn einlesen(
+    ordner: &Path,
+    speicher: Option<&Speicher>,
+    max_luecke_s: f64,
+    fortschritt: &mut dyn FnMut(usize, usize),
+) -> Bibliothek {
+    let mut pfade = Vec::new();
+    dateien_finden(ordner, &mut pfade);
+    let namen: Vec<String> =
+        pfade.iter().map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()).collect();
+    // Telemetrie nur aus einer Perspektive je Aufnahme lesen (Front, sonst die erste) – spart Zeit bei Tesla (4–6 Kameras)
+    let mut mit_front: HashSet<String> = HashSet::new();
+    for n in &namen {
+        if let (Some(k), Some(Rolle::Front)) = (aufnahme_schluessel(n), erkenne_rolle(n)) {
+            mit_front.insert(k);
+        }
+    }
+    let mut schon: HashSet<String> = HashSet::new();
+    let mut tesla_events: HashMap<PathBuf, Option<ereignis::TeslaEreignis>> = HashMap::new();
+    let mut bib = Bibliothek::default();
+    for (i, (pfad, name)) in pfade.iter().zip(&namen).enumerate() {
+        let schluessel = aufnahme_schluessel(name);
+        let rolle = erkenne_rolle(name).unwrap_or(Rolle::Front);
+        let telemetrie = match &schluessel {
+            Some(k) if mit_front.contains(k) => rolle == Rolle::Front,
+            Some(k) => schon.insert(k.clone()),
+            None => true,
+        };
+        let (analyse, aus_speicher) = speicher::auswerten(speicher, pfad, telemetrie);
+        if aus_speicher {
+            bib.statistik.aus_speicher += 1;
+        } else {
+            bib.statistik.neu_ausgewertet += 1;
+        }
+        let schreibschutz = std::fs::metadata(pfad).map(|m| m.permissions().readonly()).unwrap_or(false);
+        let mut einordnung = ereignis::einordnen(pfad, schreibschutz);
+        if einordnung.sicherung == Sicherung::Gesichert
+            && let Some(ordner) = pfad.parent()
+        {
+            let ev = tesla_events.entry(ordner.to_path_buf()).or_insert_with(|| {
+                std::fs::read_to_string(ordner.join("event.json")).ok().and_then(|t| ereignis::tesla_event_lesen(&t))
+            });
+            if let Some(ev) = ev {
+                einordnung.grund = Some(ev.grund.clone());
+            }
+        }
+        let start_s = aufnahme_zeit(name)
+            .map(|s| s as f64)
+            .or_else(|| aenderungszeit(pfad).map(|m| m - analyse.dauer_s.unwrap_or(0.0)));
+        bib.clips.push(Clip {
+            quelle: Quelle::Datei(pfad.clone()),
+            name: name.clone(),
+            rolle,
+            aufnahme: schluessel,
+            start_s,
+            einordnung,
+            analyse,
+        });
+        fortschritt(i + 1, pfade.len());
+    }
+    bib.statistik.dateien = bib.clips.len();
+    bib.fahrten = fahrt::bilden(&bib.clips, max_luecke_s, |c| {
+        c.einordnung.merkmal.starts_with("tesla:").then(|| tesla_events.get(&c.ordner()?).cloned().flatten()).flatten()
+    });
+    bib
+}
+
+impl Clip {
+    fn ordner(&self) -> Option<PathBuf> {
+        match &self.quelle {
+            Quelle::Datei(p) => p.parent().map(Path::to_path_buf),
+            Quelle::Testbild { .. } => None,
+        }
+    }
+}
+
+/// Änderungszeit als s seit 1970 (Ortszeit-Annahme wie bei Dateinamen ist hier nicht möglich – Systemzeit).
+fn aenderungszeit(p: &Path) -> Option<f64> {
+    let m = std::fs::metadata(p).ok()?.modified().ok()?;
+    Some(m.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs_f64())
+}

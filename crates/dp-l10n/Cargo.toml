@@ -1,0 +1,12 @@
+[package]
+name = "dp-l10n"
+description = "Übersetzung der Oberfläche (gettext-PO, Quellsprache Deutsch) und Zahlenformate je Sprache"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
