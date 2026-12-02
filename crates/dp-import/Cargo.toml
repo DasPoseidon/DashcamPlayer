@@ -1,0 +1,25 @@
+[package]
+name = "dp-import"
+description = "Import von der Dashcam-Speicherkarte: Karten erkennen, nur gesicherte Aufnahmen kopieren und prüfen"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+blake3 = "1"
+dc-format.workspace = true
+dc-heuristik.workspace = true
+dp-bibliothek.workspace = true
+
+# Android ohne C-Compiler aus dem NDK bauen: reine Rust-Fassung der Prüfsumme
+[target.'cfg(target_os = "android")'.dependencies]
+blake3 = { version = "1", features = ["pure"] }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+dc-format.workspace = true

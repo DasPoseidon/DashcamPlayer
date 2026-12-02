@@ -4,7 +4,7 @@
 use crate::einstellungen::Einstellungen;
 use crate::wiedergabe::Wiedergabe;
 use crate::zeitleiste::{BLAU, ORANGE, ROT};
-use crate::{Start, karte, texte, zeitleiste, zuschnitt};
+use crate::{Start, import, karte, texte, zeitleiste, zuschnitt};
 use dc_heuristik::Rolle;
 use dp_bibliothek::{Bibliothek, HudPunkt, Optionen, Speicher, zeit};
 use dp_l10n::{Sprache, Uebersetzer};
@@ -51,6 +51,8 @@ pub struct App {
     /// Bibliothek filtern: nur dieser Tag (Tage seit 1970), nur gesicherte Fahrten.
     filter_tag: Option<i64>,
     nur_gesicherte: bool,
+    kartensuche: import::Kartensuche,
+    import: Option<import::Dialog>,
 }
 
 /// Einstellungen schreiben; Fehlermeldung zurück.
@@ -94,8 +96,15 @@ impl App {
             zuschnitt: None,
             filter_tag: None,
             nur_gesicherte: false,
+            kartensuche: import::Kartensuche::neu(),
+            import: None,
         };
         app.einstellungen_offen = start.fenster.as_deref() == Some("einstellungen");
+        if start.fenster.as_deref() == Some("import")
+            && let Some(k) = start.ordner.as_deref().and_then(dp_import::untersuchen)
+        {
+            app.import_oeffnen(k);
+        }
         let letzter = app.einstellungen.letzter_ordner.clone().filter(|o| o.is_dir());
         if start.demo {
             app.bibliothek_setzen(dp_bibliothek::demo());
@@ -245,6 +254,33 @@ impl App {
 }
 
 impl App {
+    fn import_oeffnen(&mut self, k: dp_import::Karte) {
+        self.import = Some(import::Dialog::neu(
+            k,
+            self.einstellungen.bibliothek_ordner.clone(),
+            self.einstellungen.import_nur_gesicherte,
+        ));
+    }
+
+    /// Kartensuche und Import-Fenster.
+    fn fenster_import(&mut self, ctx: &egui::Context) {
+        self.kartensuche.aktualisieren(ctx, self.einstellungen.automatik.karten_erkennen);
+        let tr = self.tr.clone();
+        let Some(d) = &mut self.import else { return };
+        let wunsch = d.zeigen(ctx, &tr);
+        let offen = d.offen;
+        let (ziel, nur) = (d.ziel.clone(), d.nur_gesicherte);
+        if let Some(import::Wunsch::Oeffnen(o)) = wunsch {
+            self.ordner_einlesen(o, ctx.clone());
+        }
+        if !offen {
+            self.einstellungen.bibliothek_ordner = ziel;
+            self.einstellungen.import_nur_gesicherte = nur;
+            self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
+            self.import = None;
+        }
+    }
+
     fn fenster_einstellungen(&mut self, ctx: &egui::Context) {
         if !self.einstellungen_offen {
             return;
@@ -277,6 +313,10 @@ impl App {
                     tr.t("Telemetrie beim Einlesen auswerten (GPS, Tesla-Daten)"),
                 );
                 ui.checkbox(&mut e.automatik.sofort_abspielen, tr.t("Fahrt nach Auswahl sofort abspielen"));
+                ui.checkbox(
+                    &mut e.automatik.karten_erkennen,
+                    tr.t("Eingesteckte Speicherkarten erkennen und Import anbieten"),
+                );
                 ui.add_space(8.0);
                 ui.heading(tr.t("Fahrten"));
                 ui.horizontal(|ui| {
@@ -452,6 +492,7 @@ impl eframe::App for App {
         }
         self.bildschirmfoto(&ctx);
         self.fenster_einstellungen(&ctx);
+        self.fenster_import(&ctx);
         let tr = self.tr.clone();
 
         // ---- oben
@@ -470,6 +511,34 @@ impl eframe::App for App {
                 }
                 if ui.button(tr.t("Einstellungen")).clicked() {
                     self.einstellungen_offen = !self.einstellungen_offen;
+                }
+                if ui.button(tr.t("Importieren …")).on_hover_text(tr.t("Ordner einer Speicherkarte wählen")).clicked()
+                    && let Some(o) = rfd::FileDialog::new().pick_folder()
+                {
+                    match dp_import::untersuchen(&o) {
+                        Some(k) => self.import_oeffnen(k),
+                        None => self.meldung = Some(tr.t("Dort liegen keine Dashcam-Aufnahmen.").to_owned()),
+                    }
+                }
+                let mut neu = None;
+                for k in &self.kartensuche.karten {
+                    let name = k
+                        .pfad
+                        .file_name()
+                        .map_or_else(|| k.pfad.display().to_string(), |n| n.to_string_lossy().into_owned());
+                    let text = RichText::new(format!(
+                        "{}: {name} ({})",
+                        tr.t("Karte"),
+                        tr.tn("{n} gesichert", "{n} gesichert", k.gesicherte)
+                    ))
+                    .color(ORANGE);
+                    let aktiv = self.import.as_ref().is_some_and(|d| d.karte() == k.pfad);
+                    if ui.add_enabled(!aktiv, egui::Button::new(text)).clicked() {
+                        neu = Some(k.clone());
+                    }
+                }
+                if let Some(k) = neu {
+                    self.import_oeffnen(k);
                 }
                 if let Some((_, (n, m))) = &self.einlesen {
                     ui.spinner();
@@ -851,6 +920,7 @@ mod uebersetzung {
             include_str!("karte.rs"),
             include_str!("zeitleiste.rs"),
             include_str!("zuschnitt.rs"),
+            include_str!("import.rs"),
         ];
         let mut fehlend = Vec::new();
         for q in quellen {

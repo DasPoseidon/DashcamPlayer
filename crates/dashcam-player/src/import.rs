@@ -1,0 +1,330 @@
+//! Import-Fenster: Speicherkarte durchsehen oder gesicherte Aufnahmen in die Bibliothek kopieren (L-2).
+//! Kartensuche im Hintergrund (abschaltbar). Auf die Karte wird nie geschrieben.
+
+use dp_import::{Bericht, Fortschritt, Karte, Kartenart, Optionen, Plan};
+use dp_l10n::Uebersetzer;
+use egui::{Color32, RichText};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, channel};
+use std::time::{Duration, Instant};
+
+const GRUEN: Color32 = Color32::from_rgb(61, 220, 132);
+const ROT: Color32 = Color32::from_rgb(255, 107, 92);
+const ORANGE: Color32 = Color32::from_rgb(255, 138, 0);
+
+/// Sucht alle paar Sekunden nach eingesteckten Karten (nur neue Einhängepunkte werden untersucht).
+pub struct Kartensuche {
+    pub karten: Vec<Karte>,
+    lauf: Option<Receiver<Vec<Karte>>>,
+    zuletzt: Option<Instant>,
+}
+
+impl Kartensuche {
+    pub fn neu() -> Self {
+        Self { karten: Vec::new(), lauf: None, zuletzt: None }
+    }
+
+    /// Zusätzliche Orte aus `DP_KARTEN` (durch `:` bzw. `;` getrennt) – für Tests ohne echte Karte.
+    fn zusaetzlich() -> Vec<PathBuf> {
+        std::env::var_os("DP_KARTEN").map(|v| std::env::split_paths(&v).collect()).unwrap_or_default()
+    }
+
+    pub fn aktualisieren(&mut self, ctx: &egui::Context, an: bool) {
+        if !an {
+            self.karten.clear();
+            return;
+        }
+        if let Some(rx) = &self.lauf
+            && let Ok(k) = rx.try_recv()
+        {
+            self.karten = k;
+            self.lauf = None;
+        }
+        if self.lauf.is_none() && self.zuletzt.is_none_or(|t| t.elapsed() > Duration::from_secs(4)) {
+            self.zuletzt = Some(Instant::now());
+            let bekannt = self.karten.clone();
+            let (tx, rx) = channel();
+            let ctx = ctx.clone();
+            std::thread::spawn(move || {
+                let punkte: Vec<PathBuf> =
+                    dp_import::einhaengepunkte().into_iter().chain(Self::zusaetzlich()).collect();
+                let k: Vec<Karte> = punkte
+                    .iter()
+                    .filter_map(|p| {
+                        bekannt.iter().find(|k| &k.pfad == p).cloned().or_else(|| dp_import::untersuchen(p))
+                    })
+                    .collect();
+                let geaendert = k != bekannt;
+                let _ = tx.send(k);
+                if geaendert {
+                    ctx.request_repaint();
+                }
+            });
+            self.lauf = Some(rx);
+        }
+        ctx.request_repaint_after(Duration::from_secs(5));
+    }
+}
+
+enum Schritt {
+    Plan(Plan),
+    Stand(Fortschritt),
+    Fertig(Bericht),
+}
+
+/// Was das Fenster von der App möchte.
+pub enum Wunsch {
+    /// Ordner (Karte oder Bibliothek) im Player öffnen.
+    Oeffnen(PathBuf),
+}
+
+pub struct Dialog {
+    pub offen: bool,
+    karte: Karte,
+    pub ziel: Option<PathBuf>,
+    pub nur_gesicherte: bool,
+    plan: Option<Plan>,
+    stand: Option<Fortschritt>,
+    bericht: Option<Bericht>,
+    lauf: Option<Receiver<Schritt>>,
+    abbrechen: Arc<AtomicBool>,
+}
+
+impl Dialog {
+    pub fn neu(karte: Karte, ziel: Option<PathBuf>, nur_gesicherte: bool) -> Self {
+        Self {
+            offen: true,
+            karte,
+            ziel,
+            nur_gesicherte,
+            plan: None,
+            stand: None,
+            bericht: None,
+            lauf: None,
+            abbrechen: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    pub fn karte(&self) -> &Path {
+        &self.karte.pfad
+    }
+
+    fn pruefen(&mut self) {
+        let Some(rx) = &self.lauf else { return };
+        let mut ende = false;
+        while let Ok(s) = rx.try_recv() {
+            match s {
+                Schritt::Plan(p) => {
+                    self.plan = Some(p);
+                    ende = true;
+                }
+                Schritt::Stand(f) => self.stand = Some(f),
+                Schritt::Fertig(b) => {
+                    self.bericht = Some(b);
+                    ende = true;
+                }
+            }
+        }
+        if ende {
+            self.lauf = None;
+        }
+    }
+
+    fn planen(&mut self, ctx: &egui::Context) {
+        let Some(ziel) = self.ziel.clone() else { return };
+        let (karte, optionen) =
+            (self.karte.pfad.clone(), Optionen { nur_gesicherte: self.nur_gesicherte, ..Optionen::default() });
+        let (tx, rx) = channel();
+        let ctx = ctx.clone();
+        self.plan = None;
+        self.bericht = None;
+        std::thread::spawn(move || {
+            let _ = tx.send(Schritt::Plan(dp_import::planen(&karte, &ziel, &optionen)));
+            ctx.request_repaint();
+        });
+        self.lauf = Some(rx);
+    }
+
+    fn importieren(&mut self, ctx: &egui::Context) {
+        let Some(plan) = self.plan.clone() else { return };
+        let (tx, rx) = channel();
+        let ctx = ctx.clone();
+        self.abbrechen.store(false, Ordering::Relaxed);
+        let stopp = self.abbrechen.clone();
+        std::thread::spawn(move || {
+            let mut zuletzt = Instant::now();
+            let b = dp_import::ausfuehren(&plan, &stopp, &mut |f| {
+                if zuletzt.elapsed() > Duration::from_millis(100) {
+                    zuletzt = Instant::now();
+                    let _ = tx.send(Schritt::Stand(f));
+                    ctx.request_repaint();
+                }
+            });
+            let _ = tx.send(Schritt::Fertig(b));
+            ctx.request_repaint();
+        });
+        self.lauf = Some(rx);
+    }
+
+    pub fn zeigen(&mut self, ctx: &egui::Context, tr: &Uebersetzer) -> Option<Wunsch> {
+        self.pruefen();
+        if self.lauf.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(100));
+        }
+        let mut wunsch = None;
+        let mut offen = self.offen;
+        let laeuft = self.lauf.is_some();
+        let mut starten = false;
+        egui::Window::new(tr.t("Speicherkarte"))
+            .open(&mut offen)
+            .order(egui::Order::Foreground)
+            .pivot(egui::Align2::CENTER_CENTER)
+            .default_pos(ctx.content_rect().center())
+            .collapsible(false)
+            .resizable(false)
+            .default_width(480.0)
+            .show(ctx, |ui| {
+                let art = match self.karte.art {
+                    Kartenart::Tesla => "Tesla",
+                    Kartenart::Dashcam => "Dashcam",
+                };
+                ui.label(RichText::new(format!("{art} · {}", self.karte.pfad.display())).strong());
+                ui.label(tr.tf(
+                    "{n} Videos, davon {g} gesichert",
+                    &[("n", self.karte.videos.to_string()), ("g", self.karte.gesicherte.to_string())],
+                ));
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(!laeuft, egui::Button::new(tr.t("Karte durchsehen")))
+                        .on_hover_text(tr.t("Direkt von der Karte abspielen, ohne zu kopieren – nur lesend."))
+                        .clicked()
+                    {
+                        wunsch = Some(Wunsch::Oeffnen(self.karte.pfad.clone()));
+                    }
+                });
+                ui.separator();
+                ui.label(RichText::new(tr.t("In die Bibliothek importieren")).strong());
+                ui.horizontal(|ui| {
+                    ui.label(tr.t("Bibliothek"));
+                    ui.label(
+                        self.ziel
+                            .as_ref()
+                            .map_or_else(|| tr.t("nicht gewählt").to_owned(), |p| p.display().to_string()),
+                    );
+                    if ui.add_enabled(!laeuft, egui::Button::new(tr.t("Wählen …"))).clicked()
+                        && let Some(p) = rfd::FileDialog::new().pick_folder()
+                    {
+                        self.ziel = Some(p);
+                        self.plan = None;
+                    }
+                });
+                if self.ziel.as_ref().is_some_and(|z| z.starts_with(&self.karte.pfad)) {
+                    ui.label(RichText::new(tr.t("Die Bibliothek darf nicht auf der Karte liegen.")).color(ROT));
+                }
+                if ui
+                    .add_enabled(
+                        !laeuft,
+                        egui::Checkbox::new(&mut self.nur_gesicherte, tr.t("nur gesicherte Aufnahmen")),
+                    )
+                    .changed()
+                {
+                    self.plan = None;
+                }
+                let ziel_ok = self.ziel.as_ref().is_some_and(|z| !z.starts_with(&self.karte.pfad));
+                if self.plan.is_none()
+                    && ui
+                        .add_enabled(ziel_ok && !laeuft, egui::Button::new(tr.t("Prüfen, was zu kopieren ist")))
+                        .clicked()
+                {
+                    self.planen(ctx);
+                }
+                if laeuft && self.plan.is_none() {
+                    ui.spinner();
+                }
+                if let Some(p) = &self.plan {
+                    ui.label(tr.tf(
+                        "{n} Dateien ({g}) zu kopieren",
+                        &[("n", p.kopien.len().to_string()), ("g", tr.groesse(p.bytes()))],
+                    ));
+                    if !p.schon_da.is_empty() {
+                        ui.label(
+                            RichText::new(tr.tn(
+                                "{n} Datei schon in der Bibliothek",
+                                "{n} Dateien schon in der Bibliothek",
+                                p.schon_da.len(),
+                            ))
+                            .color(Color32::GRAY),
+                        );
+                    }
+                    if p.ungesichert > 0 {
+                        ui.label(
+                            RichText::new(tr.tn(
+                                "{n} ungesichertes Video bleibt auf der Karte",
+                                "{n} ungesicherte Videos bleiben auf der Karte",
+                                p.ungesichert,
+                            ))
+                            .color(Color32::GRAY),
+                        );
+                    }
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add_enabled(
+                                !laeuft && !p.kopien.is_empty() && self.bericht.is_none(),
+                                egui::Button::new(RichText::new(tr.t("Importieren")).strong()),
+                            )
+                            .clicked()
+                        {
+                            starten = true;
+                        }
+                        if laeuft && ui.button(tr.t("Abbrechen")).clicked() {
+                            self.abbrechen.store(true, Ordering::Relaxed);
+                        }
+                    });
+                }
+                if let Some(f) = self.stand.filter(|_| laeuft || self.bericht.is_some()) {
+                    let anteil = if f.bytes_gesamt > 0 { f.bytes as f32 / f.bytes_gesamt as f32 } else { 1.0 };
+                    ui.add(egui::ProgressBar::new(anteil).text(format!(
+                        "{} / {}",
+                        tr.groesse(f.bytes),
+                        tr.groesse(f.bytes_gesamt)
+                    )));
+                }
+                if let Some(b) = &self.bericht {
+                    let farbe = if b.fehler.is_empty() && !b.abgebrochen { GRUEN } else { ORANGE };
+                    ui.label(
+                        RichText::new(tr.tf("{n} Dateien kopiert und geprüft", &[("n", b.kopiert.len().to_string())]))
+                            .color(farbe),
+                    );
+                    if b.abgebrochen {
+                        ui.label(
+                            RichText::new(tr.t("Abgebrochen – erneut prüfen und importieren setzt fort."))
+                                .color(ORANGE),
+                        );
+                    }
+                    for (p, e) in b.fehler.iter().take(8) {
+                        ui.label(RichText::new(format!("{}: {e}", p.display())).color(ROT));
+                    }
+                    ui.horizontal(|ui| {
+                        if let Some(z) = &self.ziel
+                            && ui.button(tr.t("Bibliothek öffnen")).clicked()
+                        {
+                            wunsch = Some(Wunsch::Oeffnen(z.clone()));
+                        }
+                        if ui.button(tr.t("Erneut prüfen")).clicked() {
+                            self.planen(ctx);
+                        }
+                    });
+                }
+            });
+        if starten {
+            self.importieren(ctx);
+        }
+        if laeuft || starten {
+            offen = true;
+        }
+        self.offen = offen;
+        wunsch
+    }
+}

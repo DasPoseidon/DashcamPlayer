@@ -162,6 +162,16 @@ impl Uebersetzer {
     }
 
     /// Dauer als `m:ss` bzw. `h:mm:ss`.
+    /// Datenmenge: `850 KB`, `12,3 MB`, `1,52 GB` (Zehnerpotenzen wie Dateimanager und Kartenaufdrucke).
+    pub fn groesse(&self, bytes: u64) -> String {
+        let b = bytes as f64;
+        match bytes {
+            0..1_000_000 => format!("{} KB", self.zahl(b / 1e3, 0)),
+            1_000_000..1_000_000_000 => format!("{} MB", self.zahl(b / 1e6, 1)),
+            _ => format!("{} GB", self.zahl(b / 1e9, 2)),
+        }
+    }
+
     pub fn dauer(&self, s: f64) -> String {
         let s = s.max(0.0) as u64;
         if s >= 3600 {
@@ -175,6 +185,14 @@ impl Uebersetzer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn groessen() {
+        let de = Uebersetzer::neu(Sprache::De);
+        assert_eq!(de.groesse(850_000), "850 KB");
+        assert_eq!(de.groesse(12_345_678), "12,3 MB");
+        assert_eq!(Uebersetzer::neu(Sprache::En).groesse(1_520_000_000), "1.52 GB");
+    }
 
     #[test]
     fn uebersetzen_und_rueckfall() {

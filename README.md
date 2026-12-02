@@ -7,7 +7,8 @@ Stellen mit Grund, Filter nach Fahrt, Tag und Ort, verlustfreier Zuschnitt und I
 > **Stand:** frühe Entwicklung (Meilenstein M0/M1). Lauffähig: Einlesen eines Ordners mit Fahrtenbildung und
 > Zwischenspeicher, synchrone Wiedergabe mehrerer Perspektiven (FFmpeg), drei Anordnungen, Karte, Telemetrie,
 > Ereignisse, Filter nach Tag und Sicherung, verlustfreier Zuschnitt (In/Out, über Dateigrenzen, mit
-> GPS-Begleitdatei), Einstellungen mit abschaltbaren Automatiken, Deutsch/Englisch.
+> GPS-Begleitdatei), Import von der Speicherkarte (nur gesicherte, geprüft, fortsetzbar; Karte durchsehen und
+> nachsichern), Einstellungen mit abschaltbaren Automatiken, Deutsch/Englisch.
 
 Unterstützt (über [dashcam-core](https://github.com/DasPoseidon/dashcam-core)): Tesla (Telemetrie aus den
 Videos), Viofo/Novatek (GPS aus `freeGPS`-Blöcken), Vantrue/Kenwood/Transcend-Dateinamen, OCR-Rückfall in

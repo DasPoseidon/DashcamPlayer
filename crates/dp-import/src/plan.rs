@@ -1,0 +1,158 @@
+//! Was kopiert wird und wohin.
+
+use crate::ist_video;
+use dc_format::ereignis::{Sicherung, einordnen};
+use dc_heuristik::aufnahme_zeit;
+use dp_bibliothek::zeit;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+/// Ordnerstruktur in der Bibliothek.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Struktur {
+    /// `JJJJ/MM/TT/<Pfad wie auf der Karte>` – der Pfad bleibt, damit die Einordnung (RO, Event, Tesla-Ordner)
+    /// auch in der Bibliothek erkannt wird.
+    #[default]
+    Datum,
+    /// `<Pfad wie auf der Karte>`.
+    WieKarte,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Optionen {
+    /// Nur gesicherte Aufnahmen (inkl. Parkmodus); sonst alles.
+    pub nur_gesicherte: bool,
+    pub struktur: Struktur,
+}
+
+impl Default for Optionen {
+    fn default() -> Self {
+        Self { nur_gesicherte: true, struktur: Struktur::Datum }
+    }
+}
+
+/// Eine Datei, die kopiert wird.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Kopie {
+    pub quelle: PathBuf,
+    /// Ziel (absolut, in der Bibliothek).
+    pub ziel: PathBuf,
+    pub groesse: u64,
+    pub geaendert: Option<SystemTime>,
+    /// Video oder Beifang (Tesla `event.json`/`thumb.png`, gleichnamige Telemetrie wie `.NMEA`).
+    pub video: bool,
+    pub sicherung: Sicherung,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Plan {
+    pub kopien: Vec<Kopie>,
+    /// Schon in der Bibliothek (gleiche Größe und Änderungszeit am Ziel).
+    pub schon_da: Vec<PathBuf>,
+    /// Ungesicherte Videos, die nicht kopiert werden.
+    pub ungesichert: usize,
+}
+
+impl Plan {
+    pub fn bytes(&self) -> u64 {
+        self.kopien.iter().map(|k| k.groesse).sum()
+    }
+}
+
+/// Alle Dateien unter `karte` (ohne versteckte Ordner).
+fn dateien(karte: &Path) -> Vec<PathBuf> {
+    let mut aus = Vec::new();
+    let mut stapel = vec![karte.to_path_buf()];
+    while let Some(o) = stapel.pop() {
+        let Ok(rd) = std::fs::read_dir(&o) else { continue };
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let Ok(t) = e.file_type() else { continue };
+            if t.is_dir() && !name.starts_with('.') && !name.eq_ignore_ascii_case("System Volume Information") {
+                stapel.push(e.path());
+            } else if t.is_file() && !name.starts_with('.') {
+                aus.push(e.path());
+            }
+        }
+    }
+    aus.sort();
+    aus
+}
+
+/// Tag einer Datei: aus dem Ordnernamen (Tesla-Ereignisordner halten so über Mitternacht zusammen), sonst aus
+/// dem Dateinamen, sonst aus der Änderungszeit.
+fn tag_ordner(datei: &Path, geaendert: Option<SystemTime>) -> String {
+    let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let s = datei
+        .parent()
+        .and_then(|o| aufnahme_zeit(&format!("{}.mp4", name(o))))
+        .or_else(|| aufnahme_zeit(&name(datei)))
+        .map(|s| s as f64)
+        .or_else(|| geaendert?.duration_since(SystemTime::UNIX_EPOCH).ok().map(|d| d.as_secs_f64()))
+        .unwrap_or(0.0);
+    let (j, m, t, ..) = zeit::zerlegen(s);
+    format!("{j:04}/{m:02}/{t:02}")
+}
+
+/// Stamm ohne Endung, klein geschrieben – für „gleichnamige“ Beifang-Dateien.
+fn stamm(p: &Path) -> String {
+    p.file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default()
+}
+
+/// Stimmt eine vorhandene Zieldatei mit der Quelle überein (Größe und Änderungszeit auf die Sekunde)?
+fn schon_kopiert(ziel: &Path, groesse: u64, geaendert: Option<SystemTime>) -> bool {
+    let Ok(m) = std::fs::metadata(ziel) else { return false };
+    let sek = |t: SystemTime| t.duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_secs()).ok();
+    m.len() == groesse && geaendert.and_then(sek).is_some_and(|q| m.modified().ok().and_then(sek) == Some(q))
+}
+
+/// Importplan für die Karte `karte` in die Bibliothek `bibliothek`. Liest nur.
+pub fn planen(karte: &Path, bibliothek: &Path, optionen: &Optionen) -> Plan {
+    let alle = dateien(karte);
+    let mut plan = Plan::default();
+    // 1. Videos auswählen
+    let mut gewaehlt: Vec<(PathBuf, Sicherung)> = Vec::new();
+    for p in alle.iter().filter(|p| ist_video(p)) {
+        let ro = std::fs::metadata(p).map(|m| m.permissions().readonly()).unwrap_or(false);
+        let s = einordnen(p.strip_prefix(karte).unwrap_or(p), ro).sicherung;
+        if optionen.nur_gesicherte && s == Sicherung::Ungesichert {
+            plan.ungesichert += 1;
+        } else {
+            gewaehlt.push((p.clone(), s));
+        }
+    }
+    // 2. Beifang: Tesla-Ereignisdateien im selben Ordner, gleichnamige Nicht-Videos
+    let ordner: HashSet<PathBuf> = gewaehlt.iter().filter_map(|(p, _)| p.parent().map(Path::to_path_buf)).collect();
+    let staemme: HashSet<(PathBuf, String)> =
+        gewaehlt.iter().filter_map(|(p, _)| Some((p.parent()?.to_path_buf(), stamm(p)))).collect();
+    let mut beifang = Vec::new();
+    for p in alle.iter().filter(|p| !ist_video(p)) {
+        let Some(o) = p.parent() else { continue };
+        let name = p.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+        let tesla = ordner.contains(o) && matches!(name.as_str(), "event.json" | "thumb.png");
+        if tesla || staemme.contains(&(o.to_path_buf(), stamm(p))) {
+            beifang.push(p.clone());
+        }
+    }
+    // 3. Ziele
+    for (p, video, sicherung) in gewaehlt
+        .into_iter()
+        .map(|(p, s)| (p, true, s))
+        .chain(beifang.into_iter().map(|p| (p, false, Sicherung::Ungesichert)))
+    {
+        let Ok(m) = std::fs::metadata(&p) else { continue };
+        let geaendert = m.modified().ok();
+        let rel = p.strip_prefix(karte).unwrap_or(&p);
+        let ziel = match optionen.struktur {
+            Struktur::Datum => bibliothek.join(tag_ordner(&p, geaendert)).join(rel),
+            Struktur::WieKarte => bibliothek.join(rel),
+        };
+        if schon_kopiert(&ziel, m.len(), geaendert) {
+            plan.schon_da.push(ziel);
+        } else {
+            plan.kopien.push(Kopie { quelle: p, ziel, groesse: m.len(), geaendert, video, sicherung });
+        }
+    }
+    plan
+}

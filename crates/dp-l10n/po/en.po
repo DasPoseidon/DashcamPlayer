@@ -319,3 +319,78 @@ msgstr "gap in footage"
 
 msgid "kürzer als gewünscht – Quelle nicht vollständig lesbar?"
 msgstr "shorter than requested – source not fully readable?"
+
+msgid "Speicherkarte"
+msgstr "Memory card"
+
+msgid "{n} Videos, davon {g} gesichert"
+msgstr "{n} videos, {g} of them saved"
+
+msgid "Karte durchsehen"
+msgstr "Browse card"
+
+msgid "Direkt von der Karte abspielen, ohne zu kopieren – nur lesend."
+msgstr "Play directly from the card without copying – read-only."
+
+msgid "In die Bibliothek importieren"
+msgstr "Import into library"
+
+msgid "Die Bibliothek darf nicht auf der Karte liegen."
+msgstr "The library must not be on the card."
+
+msgid "nur gesicherte Aufnahmen"
+msgstr "saved recordings only"
+
+msgid "Prüfen, was zu kopieren ist"
+msgstr "Check what needs copying"
+
+msgid "{n} Dateien ({g}) zu kopieren"
+msgstr "{n} files ({g}) to copy"
+
+msgid "{n} Datei schon in der Bibliothek"
+msgstr "{n} file already in the library"
+
+msgid "{n} Dateien schon in der Bibliothek"
+msgstr "{n} files already in the library"
+
+msgid "{n} ungesichertes Video bleibt auf der Karte"
+msgstr "{n} unsaved video stays on the card"
+
+msgid "{n} ungesicherte Videos bleiben auf der Karte"
+msgstr "{n} unsaved videos stay on the card"
+
+msgid "Importieren"
+msgstr "Import"
+
+msgid "Abbrechen"
+msgstr "Cancel"
+
+msgid "{n} Dateien kopiert und geprüft"
+msgstr "{n} files copied and verified"
+
+msgid "Abgebrochen – erneut prüfen und importieren setzt fort."
+msgstr "Cancelled – check and import again to resume."
+
+msgid "Bibliothek öffnen"
+msgstr "Open library"
+
+msgid "Erneut prüfen"
+msgstr "Check again"
+
+msgid "Eingesteckte Speicherkarten erkennen und Import anbieten"
+msgstr "Detect inserted memory cards and offer import"
+
+msgid "Importieren …"
+msgstr "Import …"
+
+msgid "Ordner einer Speicherkarte wählen"
+msgstr "Choose a memory card folder"
+
+msgid "Dort liegen keine Dashcam-Aufnahmen."
+msgstr "No dashcam recordings found there."
+
+msgid "Karte"
+msgstr "Card"
+
+msgid "{n} gesichert"
+msgstr "{n} saved"

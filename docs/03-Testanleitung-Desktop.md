@@ -144,6 +144,26 @@ Im Player In-/Out-Punkt setzen (Tasten `I`/`O`), „Zuschnitt …“, Zielordner
       `ffmpeg -ss SS -i CLIP -t T -c copy -avoid_negative_ts make_zero /tmp/ref.mp4`, dann
       `ffmpeg -i X -map 0 -c copy -f framecrc - | grep -v '^#software'` für beide Dateien vergleichen
 
+### 3.5 Import von der Speicherkarte
+
+Echte Karte im Kartenleser (oder Kamera per USB als Massenspeicher). **Bibliothek-Ziel unter `/tmp`** wählen.
+Vorher und nachher den Kartenzustand festhalten und vergleichen – es darf sich **nichts** ändern:
+
+```bash
+find /media/$USER/KARTE -type f -printf '%P %s %T@\n' | sort > /tmp/karte-vorher.txt
+# … Import im Player …
+find /media/$USER/KARTE -type f -printf '%P %s %T@\n' | sort > /tmp/karte-nachher.txt
+diff /tmp/karte-vorher.txt /tmp/karte-nachher.txt && echo unverändert
+```
+
+- [ ] Karte wird nach dem Einstecken in der Kopfzeile angezeigt (Einstellung „Speicherkarten erkennen“ aus → nicht)
+- [ ] „Prüfen, was zu kopieren ist“: Anzahl gesicherter Videos plausibel (RO/Event/Parken bzw. `SavedClips`/`SentryClips`)
+- [ ] Import mit Fortschritt; Abbrechen mittendrin → keine `*.teil`-Dateien übrig; erneut prüfen → setzt fort
+- [ ] zweiter Import → alles „schon in der Bibliothek“
+- [ ] „Karte durchsehen“ spielt ungesicherte Aufnahmen direkt von der Karte
+- [ ] Nachsichern: Karte durchsehen → In/Out → Zuschnitt mit Ziel in der Bibliothek
+- [ ] Dauer und Datenrate des Imports (MB/s) für den Bericht
+
 ## 4. Bericht
 
 Datei `berichte/JJJJ-MM-TT-debian.md` im DashcamPlayer-Repo, Zweig `test/debian-JJJJ-MM-TT`:

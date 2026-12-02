@@ -1,0 +1,168 @@
+use dp_import::*;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use std::time::{Duration, SystemTime};
+
+struct Ordner(PathBuf);
+impl Drop for Ordner {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn ordner(name: &str) -> Ordner {
+    let p = std::env::temp_dir().join(format!("dp-import-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&p);
+    std::fs::create_dir_all(&p).unwrap();
+    Ordner(p)
+}
+
+fn datei(wurzel: &Path, rel: &str, groesse: usize) {
+    let p = wurzel.join(rel);
+    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    let inhalt: Vec<u8> = (0..groesse).map(|i| (i * 31 + rel.len()) as u8).collect();
+    std::fs::write(&p, inhalt).unwrap();
+    // feste, alte Änderungszeit wie von der Kamera
+    let f = std::fs::File::options().write(true).open(&p).unwrap();
+    f.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1_795_887_663)).unwrap();
+}
+
+/// Alle Dateien mit Größe, Änderungszeit und Inhalt – um zu prüfen, dass die Karte unverändert bleibt.
+fn abbild(wurzel: &Path) -> BTreeMap<PathBuf, (u64, SystemTime, Vec<u8>)> {
+    let mut m = BTreeMap::new();
+    let mut stapel = vec![wurzel.to_path_buf()];
+    while let Some(o) = stapel.pop() {
+        for e in std::fs::read_dir(&o).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                stapel.push(p);
+            } else {
+                let md = e.metadata().unwrap();
+                m.insert(
+                    p.strip_prefix(wurzel).unwrap().to_path_buf(),
+                    (md.len(), md.modified().unwrap(), std::fs::read(&p).unwrap()),
+                );
+            }
+        }
+    }
+    m
+}
+
+fn viofo(k: &Path) {
+    datei(k, "DCIM/Movie/2026_1128_174206_0001F.MP4", 3000);
+    datei(k, "DCIM/Movie/2026_1128_174206_0001R.MP4", 2000);
+    datei(k, "DCIM/Movie/RO/2026_1128_174306_0002F.MP4", 3_500_000);
+    datei(k, "DCIM/Movie/RO/2026_1128_174306_0002R.MP4", 2500);
+    datei(k, "DCIM/Movie/RO/2026_1128_174306_0002F.NMEA", 100);
+    datei(k, "DCIM/Movie/Parking/2026_1128_230000_0003P.MP4", 1500);
+    datei(k, "DCIM/Photo/2026_1128_174400_0004F.JPG", 50);
+}
+
+fn tesla(k: &Path) {
+    datei(k, "TeslaCam/RecentClips/2026-11-28_17-40-00-front.mp4", 1000);
+    datei(k, "TeslaCam/SavedClips/2026-11-28_23-59-30/2026-11-28_23-59-30-front.mp4", 1200);
+    datei(k, "TeslaCam/SavedClips/2026-11-28_23-59-30/2026-11-29_00-00-30-front.mp4", 1300);
+    datei(k, "TeslaCam/SavedClips/2026-11-28_23-59-30/event.json", 80);
+    datei(k, "TeslaCam/SavedClips/2026-11-28_23-59-30/thumb.png", 40);
+}
+
+#[test]
+fn karten_erkennen() {
+    let o = ordner("erkennen");
+    let (v, t, leer) = (o.0.join("viofo"), o.0.join("tesla"), o.0.join("leer"));
+    viofo(&v);
+    tesla(&t);
+    datei(&leer, "Urlaub/bild.jpg", 10);
+    let kv = untersuchen(&v).unwrap();
+    assert_eq!((kv.art, kv.videos, kv.gesicherte), (Kartenart::Dashcam, 5, 3));
+    let kt = untersuchen(&t).unwrap();
+    assert_eq!((kt.art, kt.videos, kt.gesicherte), (Kartenart::Tesla, 3, 2));
+    assert!(untersuchen(&leer).is_none());
+    assert_eq!(finden(&[v, leer, t]).len(), 2);
+}
+
+#[test]
+fn nur_gesicherte_kopieren_pruefen_und_karte_unveraendert() {
+    let o = ordner("kopieren");
+    let (karte, bib) = (o.0.join("karte"), o.0.join("bibliothek"));
+    viofo(&karte);
+    tesla(&karte);
+    let vorher = abbild(&karte);
+
+    let plan = planen(&karte, &bib, &Optionen::default());
+    let ziele: Vec<String> =
+        plan.kopien.iter().map(|k| k.ziel.strip_prefix(&bib).unwrap().to_string_lossy().replace('\\', "/")).collect();
+    assert_eq!(plan.ungesichert, 3, "zwei Viofo-Clips in Movie/ und Tesla RecentClips");
+    for erwartet in [
+        "2026/11/28/DCIM/Movie/RO/2026_1128_174306_0002F.MP4",
+        "2026/11/28/DCIM/Movie/RO/2026_1128_174306_0002R.MP4",
+        "2026/11/28/DCIM/Movie/RO/2026_1128_174306_0002F.NMEA",
+        "2026/11/28/DCIM/Movie/Parking/2026_1128_230000_0003P.MP4",
+        // Ereignisordner bleibt über Mitternacht zusammen (Tag aus dem Ordnernamen)
+        "2026/11/28/TeslaCam/SavedClips/2026-11-28_23-59-30/2026-11-29_00-00-30-front.mp4",
+        "2026/11/28/TeslaCam/SavedClips/2026-11-28_23-59-30/event.json",
+        "2026/11/28/TeslaCam/SavedClips/2026-11-28_23-59-30/thumb.png",
+    ] {
+        assert!(ziele.iter().any(|z| z == erwartet), "{erwartet} fehlt in {ziele:#?}");
+    }
+    assert_eq!(plan.kopien.len(), 8);
+    assert!(!ziele.iter().any(|z| z.contains("RecentClips") || z.ends_with(".JPG") || z.contains("Movie/2026_")));
+
+    let mut meldungen = 0;
+    let b = ausfuehren(&plan, &AtomicBool::new(false), &mut |_| meldungen += 1);
+    assert!(b.fehler.is_empty(), "{:?}", b.fehler);
+    assert_eq!(b.kopiert.len(), 8);
+    assert_eq!(b.bytes, plan.bytes());
+    assert!(meldungen >= 8);
+    for k in &plan.kopien {
+        assert_eq!(std::fs::read(&k.quelle).unwrap(), std::fs::read(&k.ziel).unwrap());
+        assert_eq!(std::fs::metadata(&k.ziel).unwrap().modified().unwrap(), k.geaendert.unwrap());
+    }
+    // Karte unverändert, keine Teil-Dateien in der Bibliothek
+    assert_eq!(abbild(&karte), vorher);
+    assert!(abbild(&bib).keys().all(|p| !p.to_string_lossy().ends_with(".teil")));
+
+    // Zweiter Lauf: alles schon da
+    let zweit = planen(&karte, &bib, &Optionen::default());
+    assert!(zweit.kopien.is_empty());
+    assert_eq!(zweit.schon_da.len(), 8);
+
+    // Alles kopieren: zusätzlich die ungesicherten
+    let alles = planen(&karte, &bib, &Optionen { nur_gesicherte: false, ..Optionen::default() });
+    assert_eq!(alles.kopien.len(), 3);
+    assert_eq!(alles.ungesichert, 0);
+
+    // Die Bibliothek erkennt die Sicherung weiterhin am Pfad
+    let lib = dp_bibliothek::einlesen(
+        &bib,
+        None,
+        &dp_bibliothek::Optionen { telemetrie: false, ..Default::default() },
+        &mut |_, _| {},
+    );
+    assert!(lib.clips.iter().all(|c| c.einordnung.sicherung != dc_format::ereignis::Sicherung::Ungesichert));
+}
+
+#[test]
+fn abbruch_hinterlaesst_nichts_halbes() {
+    let o = ordner("abbruch");
+    let (karte, bib) = (o.0.join("karte"), o.0.join("bibliothek"));
+    viofo(&karte);
+    let plan = planen(&karte, &bib, &Optionen::default());
+    let stopp = AtomicBool::new(false);
+    // nach dem ersten Block der großen Datei abbrechen
+    let b = ausfuehren(&plan, &stopp, &mut |f| {
+        if f.bytes > 0 && f.bytes < f.bytes_gesamt {
+            stopp.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    });
+    assert!(b.abgebrochen);
+    let da = abbild(&bib);
+    assert!(da.keys().all(|p| !p.to_string_lossy().ends_with(".teil")), "{da:?}");
+    // Fortsetzen: Rest wird kopiert, Fertiges übersprungen
+    let rest = planen(&karte, &bib, &Optionen::default());
+    assert_eq!(rest.kopien.len() + rest.schon_da.len(), plan.kopien.len());
+    let b2 = ausfuehren(&rest, &AtomicBool::new(false), &mut |_| {});
+    assert!(b2.fehler.is_empty() && !b2.abgebrochen);
+    assert!(planen(&karte, &bib, &Optionen::default()).kopien.is_empty());
+}

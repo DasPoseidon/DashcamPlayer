@@ -13,6 +13,10 @@ pub struct Einstellungen {
     pub letzter_ordner: Option<PathBuf>,
     pub zuschnitt_ziel: Option<PathBuf>,
     pub zuschnitt_begleitdatei: bool,
+    /// Ziel des Imports von der Speicherkarte.
+    pub bibliothek_ordner: Option<PathBuf>,
+    /// Beim Import nur gesicherte Aufnahmen kopieren (L-2.2).
+    pub import_nur_gesicherte: bool,
     /// Größte Lücke zwischen Clips, die noch zur selben Fahrt zählt (s).
     pub max_luecke_s: f64,
     pub automatik: Automatik,
@@ -30,6 +34,8 @@ pub struct Automatik {
     pub telemetrie_lesen: bool,
     /// Nach Auswahl einer Fahrt sofort abspielen.
     pub sofort_abspielen: bool,
+    /// Eingesteckte Speicherkarten erkennen und den Import anbieten (L-2.1).
+    pub karten_erkennen: bool,
 }
 
 impl Default for Einstellungen {
@@ -39,6 +45,8 @@ impl Default for Einstellungen {
             letzter_ordner: None,
             zuschnitt_ziel: dirs::video_dir().map(|d| d.join("DashcamPlayer")),
             zuschnitt_begleitdatei: true,
+            bibliothek_ordner: dirs::video_dir().map(|d| d.join("Dashcam")),
+            import_nur_gesicherte: true,
             max_luecke_s: 300.0,
             automatik: Automatik::default(),
         }
@@ -47,7 +55,13 @@ impl Default for Einstellungen {
 
 impl Default for Automatik {
     fn default() -> Self {
-        Self { letzten_ordner_oeffnen: true, zwischenspeicher: true, telemetrie_lesen: true, sofort_abspielen: false }
+        Self {
+            letzten_ordner_oeffnen: true,
+            zwischenspeicher: true,
+            telemetrie_lesen: true,
+            sofort_abspielen: false,
+            karten_erkennen: true,
+        }
     }
 }
 

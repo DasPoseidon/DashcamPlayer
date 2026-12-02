@@ -50,6 +50,9 @@ jobs:
             --nach-sekunden 5 --bildschirmfoto bildschirmfotos/ordner.png
           xvfb-run -a -s "-screen 0 1600x1000x24" ./target/debug/dashcam-player ordner --ohne-einstellungen --zeit 2 \
             --marken 1.5,4.5 --fenster zuschnitt --nach-sekunden 5 --bildschirmfoto bildschirmfotos/zuschnitt.png
+          mkdir -p karte/TeslaCam/SavedClips/2026-11-28_17-42-06 && cp ordner/*.mp4 karte/TeslaCam/SavedClips/2026-11-28_17-42-06/
+          DP_KARTEN=$PWD/karte xvfb-run -a -s "-screen 0 1600x1000x24" ./target/debug/dashcam-player karte --ohne-einstellungen \
+            --fenster import --nach-sekunden 6 --bildschirmfoto bildschirmfotos/import.png
           ls -la bildschirmfotos
       - uses: actions/upload-artifact@v4
         with:
@@ -83,4 +86,4 @@ jobs:
         with:
           targets: aarch64-linux-android
       - uses: Swatinem/rust-cache@v2
-      - run: cargo check --target aarch64-linux-android -p dp-wiedergabe -p dp-bibliothek -p dp-l10n
+      - run: cargo check --target aarch64-linux-android -p dp-wiedergabe -p dp-bibliothek -p dp-l10n -p dp-import

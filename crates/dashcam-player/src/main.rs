@@ -4,13 +4,14 @@
 //! ```text
 //! dashcam-player [ORDNER] [--demo] [--sprache de|en] [--bildschirmfoto DATEI.png] [--nach-sekunden S] [--abspielen]
 //!                [--layout front|raster|bib] [--zeit S] [--marken IN,OUT] [--ohne-einstellungen]
-//!                [--fenster einstellungen|zuschnitt]
+//!                [--fenster einstellungen|zuschnitt|import]
 //! ```
 //! `--bildschirmfoto` speichert nach `--nach-sekunden` (Standard 3) ein Bild des Fensters und beendet das Programm –
 //! für automatische Tests auf einem Desktop.
 
 mod app;
 mod einstellungen;
+mod import;
 mod karte;
 mod texte;
 mod wiedergabe;
@@ -36,7 +37,7 @@ pub struct Start {
     pub ohne_einstellungen: bool,
     /// In- und Out-Punkt vorbelegen (s ab Fahrtbeginn), z. B. für Bildschirmfotos.
     pub marken: Option<(f64, f64)>,
-    /// Fenster beim Start öffnen: `einstellungen` oder `zuschnitt` (braucht `--marken`).
+    /// Fenster beim Start öffnen: `einstellungen`, `zuschnitt` (braucht `--marken`) oder `import` (ORDNER als Karte).
     pub fenster: Option<String>,
 }
 
@@ -64,8 +65,8 @@ fn start() -> Result<Start, String> {
             "--fenster" => {
                 s.fenster = Some(
                     a.next()
-                        .filter(|f| f == "einstellungen" || f == "zuschnitt")
-                        .ok_or("--fenster braucht einstellungen oder zuschnitt")?,
+                        .filter(|f| ["einstellungen", "zuschnitt", "import"].contains(&f.as_str()))
+                        .ok_or("--fenster braucht einstellungen, zuschnitt oder import")?,
                 )
             }
             "--ohne-einstellungen" => s.ohne_einstellungen = true,
@@ -80,7 +81,7 @@ fn start() -> Result<Start, String> {
             "--zeit" => s.zeit = Some(a.next().and_then(|v| v.parse().ok()).ok_or("--zeit braucht eine Zahl")?),
             "-h" | "--hilfe" | "--help" => {
                 println!(
-                    "dashcam-player [ORDNER] [--demo] [--sprache de|en] [--abspielen] [--layout front|raster|bib] [--zeit S] [--marken IN,OUT]\n               [--ohne-einstellungen] [--fenster einstellungen|zuschnitt]\n               [--bildschirmfoto DATEI.png] [--nach-sekunden S]"
+                    "dashcam-player [ORDNER] [--demo] [--sprache de|en] [--abspielen] [--layout front|raster|bib] [--zeit S] [--marken IN,OUT]\n               [--ohne-einstellungen] [--fenster einstellungen|zuschnitt|import]\n               [--bildschirmfoto DATEI.png] [--nach-sekunden S]"
                 );
                 std::process::exit(0);
             }
