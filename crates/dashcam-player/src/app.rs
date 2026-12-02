@@ -22,6 +22,9 @@ enum Layout {
     BildImBild,
 }
 
+/// Wie oft die Bibliotheksordner auf Änderungen geprüft werden.
+const BEOBACHTEN_ALLE: std::time::Duration = std::time::Duration::from_secs(20);
+
 enum Nachricht {
     Fortschritt(usize, usize),
     Fertig(Bibliothek),
@@ -32,7 +35,8 @@ pub struct App {
     start: Start,
     beginn: Instant,
     bibliothek: Option<Bibliothek>,
-    einlesen: Option<(Receiver<Nachricht>, (usize, usize))>,
+    /// Laufendes Einlesen: Rückmeldungen, Stand, Auffrischen (Fahrt und Stelle behalten)?
+    einlesen: Option<(Receiver<Nachricht>, (usize, usize), bool)>,
     wiedergabe: Option<Wiedergabe>,
     layout: Layout,
     layout_stand: u32,
@@ -45,6 +49,12 @@ pub struct App {
     einstellungen_offen: bool,
     /// Zuletzt eingelesener Ordner.
     ordner: Option<PathBuf>,
+    /// Angezeigt wird die Bibliothek (nicht ein einzelner Ordner oder die Demo).
+    ist_bibliothek: bool,
+    /// Beobachtung der Bibliotheksordner: letzte Prüfung, letzter Stand, laufende Prüfung.
+    beobachtet: Option<Instant>,
+    stand: Option<u64>,
+    stand_lauf: Option<Receiver<u64>>,
     /// In- und Out-Punkt (s ab Fahrtbeginn).
     marken: (Option<f64>, Option<f64>),
     zuschnitt: Option<zuschnitt::Dialog>,
@@ -95,6 +105,10 @@ impl App {
             einstellungen_pfad,
             einstellungen_offen: false,
             ordner: None,
+            ist_bibliothek: false,
+            beobachtet: None,
+            stand: None,
+            stand_lauf: None,
             marken: (None, None),
             zuschnitt: None,
             filter_tag: None,
@@ -124,10 +138,12 @@ impl App {
             app.bibliothek_setzen(d);
         } else if let Some(o) = start.ordner {
             app.ordner_einlesen(o, cc.egui_ctx.clone());
-        } else if app.einstellungen.automatik.letzten_ordner_oeffnen
-            && let Some(o) = letzter
-        {
-            app.ordner_einlesen(o, cc.egui_ctx.clone());
+        } else if app.einstellungen.automatik.letzten_ordner_oeffnen {
+            if !app.einstellungen.bibliotheksordner.is_empty() {
+                app.bibliothek_einlesen(cc.egui_ctx.clone(), false);
+            } else if let Some(o) = letzter {
+                app.ordner_einlesen(o, cc.egui_ctx.clone());
+            }
         }
         app
     }
@@ -176,33 +192,120 @@ impl App {
         self.layout_stand += 1;
     }
 
+    /// Einzelnen Ordner (oder eine Karte) anzeigen.
     fn ordner_einlesen(&mut self, ordner: PathBuf, ctx: egui::Context) {
-        let (tx, rx) = channel();
         self.ordner = Some(ordner.clone());
+        self.ist_bibliothek = false;
         self.einstellungen.letzter_ordner = Some(ordner.clone());
         self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
+        self.filter_tag = None;
+        self.lesen(vec![ordner], ctx, false);
+    }
+
+    /// Alle Bibliotheksordner anzeigen. `auffrischen`: Fahrt und Stelle behalten (nach Änderungen im Ordner).
+    fn bibliothek_einlesen(&mut self, ctx: egui::Context, auffrischen: bool) {
+        self.ordner = None;
+        self.ist_bibliothek = true;
+        if !auffrischen {
+            self.filter_tag = None;
+            self.stand = None;
+        }
+        self.lesen(self.einstellungen.bibliotheksordner.clone(), ctx, auffrischen);
+    }
+
+    fn lesen(&mut self, ordner: Vec<PathBuf>, ctx: egui::Context, auffrischen: bool) {
+        let (tx, rx) = channel();
         let a = &self.einstellungen.automatik;
         let mit_speicher = a.zwischenspeicher;
         let optionen = Optionen { max_luecke_s: self.einstellungen.max_luecke_s, telemetrie: a.telemetrie_lesen };
-        self.filter_tag = None;
         std::thread::spawn(move || {
             let speicher = dirs::cache_dir()
                 .filter(|_| mit_speicher)
                 .and_then(|d| Speicher::neu(d.join("dashcam-player").join("analysen")).ok());
             let tx2 = tx.clone();
             let ctx2 = ctx.clone();
-            let b = dp_bibliothek::einlesen(&ordner, speicher.as_ref(), &optionen, &mut |n, m| {
+            let b = dp_bibliothek::einlesen_ordner(&ordner, speicher.as_ref(), &optionen, &mut |n, m| {
                 let _ = tx2.send(Nachricht::Fortschritt(n, m));
                 ctx2.request_repaint();
             });
             let _ = tx.send(Nachricht::Fertig(b));
             ctx.request_repaint();
         });
-        self.einlesen = Some((rx, (0, 0)));
+        self.einlesen = Some((rx, (0, 0), auffrischen));
+    }
+
+    /// Bibliotheksordner auf Änderungen prüfen (im Hintergrund, abschaltbar) und bei Bedarf auffrischen.
+    fn beobachten(&mut self, ctx: &egui::Context) {
+        if !self.ist_bibliothek || !self.einstellungen.automatik.ordner_beobachten || self.einlesen.is_some() {
+            return;
+        }
+        if let Some(rx) = &self.stand_lauf
+            && let Ok(neu) = rx.try_recv()
+        {
+            self.stand_lauf = None;
+            let alt = self.stand.replace(neu);
+            if alt.is_some_and(|a| a != neu) {
+                self.bibliothek_einlesen(ctx.clone(), true);
+                return;
+            }
+        }
+        if self.stand_lauf.is_none() && self.beobachtet.is_none_or(|t| t.elapsed() >= BEOBACHTEN_ALLE) {
+            self.beobachtet = Some(Instant::now());
+            let ordner = self.einstellungen.bibliotheksordner.clone();
+            let (tx, rx) = channel();
+            let ctx2 = ctx.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(dp_bibliothek::stand(&ordner));
+                ctx2.request_repaint();
+            });
+            self.stand_lauf = Some(rx);
+        }
+        ctx.request_repaint_after(BEOBACHTEN_ALLE);
+    }
+
+    /// Neue Bibliothek nach dem Auffrischen: dieselbe Fahrt an derselben Stelle weiter zeigen.
+    fn bibliothek_auffrischen(&mut self, b: Bibliothek) {
+        let vorher = self.wiedergabe.as_ref().zip(self.bibliothek.as_ref()).map(|(w, alt)| {
+            let f = &alt.fahrten[w.fahrt];
+            (f.start_s, f.spuren.iter().map(|s| s.teile.len()).collect::<Vec<_>>(), w.zeit(), w.uhr.laeuft())
+        });
+        let Some((start, teile, t, lief)) = vorher else {
+            self.bibliothek_setzen(b);
+            return;
+        };
+        let neu = b.fahrten.iter().position(|f| f.start_s == start);
+        let gleich =
+            neu.is_some_and(|j| b.fahrten[j].spuren.iter().map(|s| s.teile.len()).collect::<Vec<_>>() == teile);
+        self.bibliothek = Some(b);
+        match neu {
+            Some(j) if gleich => {
+                if let Some(w) = &mut self.wiedergabe {
+                    w.fahrt = j;
+                }
+            }
+            Some(j) => {
+                let marken = self.marken;
+                self.fahrt_waehlen(j);
+                self.marken = marken;
+                if let Some(w) = &mut self.wiedergabe {
+                    w.suchen(t);
+                    if lief != w.uhr.laeuft() {
+                        w.umschalten();
+                    }
+                }
+            }
+            None => {
+                self.wiedergabe = None;
+                if self.bibliothek.as_ref().is_some_and(|b| !b.fahrten.is_empty()) {
+                    self.fahrt_waehlen(0);
+                }
+            }
+        }
     }
 
     fn einlesen_pruefen(&mut self) {
-        let Some((rx, stand)) = &mut self.einlesen else { return };
+        let Some((rx, stand, auffrischen)) = &mut self.einlesen else { return };
+        let auffrischen = *auffrischen;
         let mut fertig = None;
         while let Ok(n) = rx.try_recv() {
             match n {
@@ -212,7 +315,11 @@ impl App {
         }
         if let Some(b) = fertig {
             self.einlesen = None;
-            self.bibliothek_setzen(b);
+            if auffrischen {
+                self.bibliothek_auffrischen(b);
+            } else {
+                self.bibliothek_setzen(b);
+            }
         }
     }
 
@@ -278,7 +385,10 @@ impl App {
     fn import_oeffnen(&mut self, k: dp_import::Karte) {
         self.import = Some(import::Dialog::neu(
             k,
-            self.einstellungen.bibliothek_ordner.clone(),
+            self.einstellungen
+                .bibliothek_ordner
+                .clone()
+                .or_else(|| self.einstellungen.bibliotheksordner.first().cloned()),
             self.einstellungen.import_nur_gesicherte,
         ));
     }
@@ -295,6 +405,12 @@ impl App {
             self.ordner_einlesen(o, ctx.clone());
         }
         if !offen {
+            // Das Importziel gehört zur Bibliothek
+            if let Some(z) = &ziel
+                && !self.einstellungen.bibliotheksordner.contains(z)
+            {
+                self.einstellungen.bibliotheksordner.push(z.clone());
+            }
             self.einstellungen.bibliothek_ordner = ziel;
             self.einstellungen.import_nur_gesicherte = nur;
             self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
@@ -349,6 +465,33 @@ impl App {
                 ui.add_space(8.0);
                 ui.heading(tr.t("Netz"));
                 ui.checkbox(&mut e.online_karte, tr.t("Online-Karte: Kartenkacheln von OpenStreetMap laden"));
+                ui.add_space(8.0);
+                ui.heading(tr.t("Bibliothek"));
+                let mut weg = None;
+                for (i, o) in e.bibliotheksordner.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        if ui.small_button(tr.t("Entfernen")).clicked() {
+                            weg = Some(i);
+                        }
+                        ui.label(o.display().to_string());
+                    });
+                }
+                if let Some(i) = weg {
+                    e.bibliotheksordner.remove(i);
+                }
+                if e.bibliotheksordner.is_empty() {
+                    ui.label(RichText::new(tr.t("Noch keine Bibliotheksordner.")).color(Color32::GRAY));
+                }
+                if ui.button(tr.t("Ordner hinzufügen …")).clicked()
+                    && let Some(o) = rfd::FileDialog::new().pick_folder()
+                    && !e.bibliotheksordner.contains(&o)
+                {
+                    e.bibliotheksordner.push(o);
+                }
+                ui.checkbox(
+                    &mut e.automatik.ordner_beobachten,
+                    tr.t("Bibliotheksordner beobachten und neue Dateien einlesen"),
+                );
                 ui.add_space(8.0);
                 ui.heading(tr.t("Fahrten"));
                 ui.horizontal(|ui| {
@@ -526,6 +669,7 @@ impl eframe::App for App {
         self.bildschirmfoto(&ctx);
         self.fenster_einstellungen(&ctx);
         self.fenster_import(&ctx);
+        self.beobachten(&ctx);
         let tr = self.tr.clone();
 
         // ---- oben
@@ -533,6 +677,23 @@ impl eframe::App for App {
             ui.horizontal(|ui| {
                 ui.label(RichText::new("DashcamPlayer").strong().size(16.0).color(Color32::from_rgb(74, 163, 255)));
                 ui.separator();
+                let hat_bibliothek = !self.einstellungen.bibliotheksordner.is_empty();
+                let knopf = egui::Button::new(tr.t("Bibliothek")).selected(self.ist_bibliothek);
+                if ui
+                    .add(knopf)
+                    .on_hover_text(if hat_bibliothek {
+                        tr.t("Alle Bibliotheksordner zeigen")
+                    } else {
+                        tr.t("Bibliotheksordner in den Einstellungen festlegen")
+                    })
+                    .clicked()
+                {
+                    if hat_bibliothek {
+                        self.bibliothek_einlesen(ctx.clone(), false);
+                    } else {
+                        self.einstellungen_offen = true;
+                    }
+                }
                 if ui.button(tr.t("Ordner öffnen …")).clicked()
                     && let Some(o) = rfd::FileDialog::new().pick_folder()
                 {
@@ -540,6 +701,7 @@ impl eframe::App for App {
                 }
                 if ui.button(tr.t("Demo")).clicked() {
                     self.ordner = None;
+                    self.ist_bibliothek = false;
                     self.bibliothek_setzen(dp_bibliothek::demo());
                 }
                 if ui.button(tr.t("Einstellungen")).clicked() {
@@ -573,7 +735,7 @@ impl eframe::App for App {
                 if let Some(k) = neu {
                     self.import_oeffnen(k);
                 }
-                if let Some((_, (n, m))) = &self.einlesen {
+                if let Some((_, (n, m), _)) = &self.einlesen {
                     ui.spinner();
                     ui.label(format!(
                         "{} {}",
@@ -602,7 +764,10 @@ impl eframe::App for App {
         let mut gewaehlt = None;
         egui::Panel::left("bibliothek").default_size(260.0).resizable(true).show(ui, |ui| {
             let n = self.bibliothek.as_ref().map_or(0, |b| b.fahrten.len());
-            ui.heading(tr.t("Bibliothek"));
+            ui.heading(if self.ist_bibliothek { tr.t("Bibliothek") } else { tr.t("Ordner") });
+            if let Some(o) = &self.ordner {
+                ui.label(RichText::new(o.display().to_string()).color(Color32::GRAY).small());
+            }
             ui.label(RichText::new(tr.tn("{n} Fahrt", "{n} Fahrten", n)).color(Color32::GRAY));
             if let Some(b) = &self.bibliothek {
                 // Filter: Tag und „nur gesicherte“

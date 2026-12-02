@@ -108,8 +108,6 @@ fn dateien_finden(ordner: &Path, aus: &mut Vec<PathBuf>) {
     }
 }
 
-/// Ordner (rekursiv) einlesen. `speicher` = Zwischenspeicher (sonst wird alles neu ausgewertet).
-/// `fortschritt(fertig, gesamt)` wird nach jeder Datei aufgerufen.
 /// Wie eingelesen wird.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Optionen {
@@ -125,14 +123,57 @@ impl Default for Optionen {
     }
 }
 
+/// Ordner (rekursiv) einlesen. `speicher` = Zwischenspeicher (sonst wird alles neu ausgewertet).
+/// `fortschritt(fertig, gesamt)` wird nach jeder Datei aufgerufen.
 pub fn einlesen(
     ordner: &Path,
     speicher: Option<&Speicher>,
     optionen: &Optionen,
     fortschritt: &mut dyn FnMut(usize, usize),
 ) -> Bibliothek {
+    einlesen_ordner(&[ordner.to_path_buf()], speicher, optionen, fortschritt)
+}
+
+/// Videodateien aller Ordner, ohne doppelte Pfade (ein Ordner kann in einem anderen liegen).
+fn alle_dateien(ordner: &[PathBuf]) -> Vec<PathBuf> {
     let mut pfade = Vec::new();
-    dateien_finden(ordner, &mut pfade);
+    for o in ordner {
+        dateien_finden(o, &mut pfade);
+    }
+    let mut gesehen = HashSet::new();
+    pfade.retain(|p| gesehen.insert(std::fs::canonicalize(p).unwrap_or_else(|_| p.clone())));
+    pfade
+}
+
+/// Fingerabdruck des Ordnerinhalts (Pfade, Größen, Änderungszeiten) – ändert er sich, lohnt neues Einlesen.
+/// Liest nur Verzeichnisse und Metadaten, keine Dateiinhalte.
+pub fn stand(ordner: &[PathBuf]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut mischen = |b: &[u8]| {
+        for x in b {
+            h = (h ^ u64::from(*x)).wrapping_mul(0x0100_0000_01b3);
+        }
+    };
+    for p in alle_dateien(ordner) {
+        mischen(p.to_string_lossy().as_bytes());
+        if let Ok(m) = std::fs::metadata(&p) {
+            mischen(&m.len().to_le_bytes());
+            let t =
+                m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
+            mischen(&t.to_le_bytes());
+        }
+    }
+    h
+}
+
+/// Mehrere Ordner zu einer Bibliothek einlesen (Lastenheft L-1.1).
+pub fn einlesen_ordner(
+    ordner: &[PathBuf],
+    speicher: Option<&Speicher>,
+    optionen: &Optionen,
+    fortschritt: &mut dyn FnMut(usize, usize),
+) -> Bibliothek {
+    let pfade = alle_dateien(ordner);
     let namen: Vec<String> =
         pfade.iter().map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()).collect();
     // Telemetrie nur aus einer Perspektive je Aufnahme lesen (Front, sonst die erste) – spart Zeit bei Tesla (4–6 Kameras)

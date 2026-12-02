@@ -102,3 +102,26 @@ fn demo_hat_eine_fahrt() {
     assert_eq!(d.fahrten.len(), 1);
     assert_eq!(d.fahrten[0].spuren.len(), 3);
 }
+
+#[test]
+fn mehrere_ordner_und_stand() {
+    let k = std::env::temp_dir().join(format!("dp-mehrere-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&k);
+    let (a, b) = (k.join("a"), k.join("b"));
+    std::fs::create_dir_all(&a).unwrap();
+    std::fs::create_dir_all(&b).unwrap();
+    std::fs::copy(testdatei("tesla_h264.mp4"), a.join("2026-11-28_17-42-06-front.mp4")).unwrap();
+    std::fs::copy(testdatei("tesla_h264.mp4"), b.join("2026-11-29_08-00-00-front.mp4")).unwrap();
+    let opt = Optionen { telemetrie: false, ..Optionen::default() };
+    let beide = einlesen_ordner(&[a.clone(), b.clone()], None, &opt, &mut |_, _| {});
+    assert_eq!((beide.clips.len(), beide.fahrten.len()), (2, 2));
+    // Ordner im Ordner: keine doppelten Dateien
+    let doppelt = einlesen_ordner(&[k.clone(), a.clone()], None, &opt, &mut |_, _| {});
+    assert_eq!(doppelt.clips.len(), 2);
+    // Stand ändert sich mit neuen Dateien, sonst nicht
+    let s1 = stand(&[a.clone(), b.clone()]);
+    assert_eq!(s1, stand(&[a.clone(), b.clone()]));
+    std::fs::copy(testdatei("tesla_h264.mp4"), b.join("2026-11-29_08-00-03-front.mp4")).unwrap();
+    assert_ne!(s1, stand(&[a, b]));
+    std::fs::remove_dir_all(k).unwrap();
+}

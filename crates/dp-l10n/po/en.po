@@ -511,3 +511,24 @@ msgstr "Hardware decoding (graphics card)"
 
 msgid "Wirkt beim nächsten Öffnen einer Fahrt. Bei Bildfehlern abschalten."
 msgstr "Takes effect the next time a trip is opened. Switch off if the picture is corrupted."
+
+msgid "Entfernen"
+msgstr "Remove"
+
+msgid "Noch keine Bibliotheksordner."
+msgstr "No library folders yet."
+
+msgid "Ordner hinzufügen …"
+msgstr "Add folder …"
+
+msgid "Bibliotheksordner beobachten und neue Dateien einlesen"
+msgstr "Watch library folders and read new files"
+
+msgid "Alle Bibliotheksordner zeigen"
+msgstr "Show all library folders"
+
+msgid "Bibliotheksordner in den Einstellungen festlegen"
+msgstr "Set library folders in the settings"
+
+msgid "Ordner"
+msgstr "Folder"

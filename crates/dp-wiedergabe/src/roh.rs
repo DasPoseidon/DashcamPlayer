@@ -38,6 +38,15 @@ fn kandidaten() -> &'static [(T, &'static str)] {
     }
 }
 
+/// Gibt es die Hardware überhaupt? Spart Fehlermeldungen von libav beim Versuch (Linux: Gerätedateien).
+fn vorhanden(name: &str) -> bool {
+    match name {
+        "vaapi" => std::path::Path::new("/dev/dri").exists(),
+        "cuda" => std::path::Path::new("/dev/nvidiactl").exists(),
+        _ => true,
+    }
+}
+
 /// Unterstützt der Decoder dieses Codecs die Geräteart über `hw_device_ctx`?
 fn codec_kann(codec: ff::codec::Id, art: T) -> bool {
     // SAFETY: avcodec_find_decoder liefert einen statischen Zeiger oder NULL; avcodec_get_hw_config liest
@@ -64,7 +73,7 @@ fn codec_kann(codec: ff::codec::Id, art: T) -> bool {
 /// Erstes Gerät, das sich anlegen lässt und zum Codec passt.
 pub fn geraet_fuer(codec: ff::codec::Id) -> Option<Geraet> {
     kandidaten().iter().find_map(|&(art, name)| {
-        if !codec_kann(codec, art) {
+        if !codec_kann(codec, art) || !vorhanden(name) {
             return None;
         }
         let mut zeiger = std::ptr::null_mut();

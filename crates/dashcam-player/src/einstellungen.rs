@@ -11,6 +11,8 @@ pub struct Einstellungen {
     /// `de`, `en` oder leer (Systemsprache).
     pub sprache: Option<String>,
     pub letzter_ordner: Option<PathBuf>,
+    /// Ordner der Bibliothek (L-1.1); zusammen eingelesen und auf Wunsch beobachtet.
+    pub bibliotheksordner: Vec<PathBuf>,
     pub zuschnitt_ziel: Option<PathBuf>,
     pub zuschnitt_begleitdatei: bool,
     /// Ziel des Imports von der Speicherkarte.
@@ -40,6 +42,8 @@ pub struct Automatik {
     pub sofort_abspielen: bool,
     /// Eingesteckte Speicherkarten erkennen und den Import anbieten (L-2.1).
     pub karten_erkennen: bool,
+    /// Bibliotheksordner beobachten und neue Dateien einlesen (L-1.1).
+    pub ordner_beobachten: bool,
 }
 
 impl Default for Einstellungen {
@@ -47,6 +51,7 @@ impl Default for Einstellungen {
         Self {
             sprache: None,
             letzter_ordner: None,
+            bibliotheksordner: Vec::new(),
             zuschnitt_ziel: dirs::video_dir().map(|d| d.join("DashcamPlayer")),
             zuschnitt_begleitdatei: true,
             bibliothek_ordner: dirs::video_dir().map(|d| d.join("Dashcam")),
@@ -67,6 +72,7 @@ impl Default for Automatik {
             telemetrie_lesen: true,
             sofort_abspielen: false,
             karten_erkennen: true,
+            ordner_beobachten: true,
         }
     }
 }
