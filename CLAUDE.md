@@ -13,6 +13,8 @@ Desktop-Tests auf echten Rechnern: **`docs/03-Testanleitung-Desktop.md`** (bei e
   (Feature `ffmpeg`).
 - `crates/dp-bibliothek` – Ordner einlesen, Analyse-Zwischenspeicher, Fahrten, Demo-Bibliothek.
 - `crates/dp-l10n` – Übersetzung (gettext-PO, `po/en.po`); Quelltexte sind Deutsch.
+- `crates/dp-schnitt` – verlustfreier Zuschnitt über libav; Test `vergleich` prüft paketgenau gegen die
+  ffmpeg-Kommandozeile (Spike S6). Einzige Stelle mit `unsafe` (Modul `roh`).
 - `crates/dp-messung` – Messwerkzeug für Spike S1 (Wiedergabe-Leistung).
 - `crates/dashcam-player` – egui/eframe-Oberfläche.
 
@@ -33,7 +35,7 @@ Desktop-Tests auf echten Rechnern: **`docs/03-Testanleitung-Desktop.md`** (bei e
 ```bash
 cargo fmt --all
 RUSTFLAGS="-D warnings" cargo clippy --workspace --all-targets
-RUSTFLAGS="-D warnings" cargo clippy --workspace --all-targets --no-default-features
+RUSTFLAGS="-D warnings" cargo clippy --workspace --all-targets --no-default-features --exclude dp-schnitt
 cargo test --workspace
 ```
 
@@ -42,6 +44,9 @@ Linux braucht für das Feature `ffmpeg` die libav-Entwicklungspakete (siehe CI b
 Oberfläche ohne Bildschirm prüfen (Ergebnis-PNG ansehen):
 
 ```bash
-xvfb-run -a -s "-screen 0 1600x1000x24" ./target/debug/dashcam-player --demo --abspielen \
+xvfb-run -a -s "-screen 0 1600x1000x24" ./target/debug/dashcam-player --demo --abspielen --ohne-einstellungen \
   --sprache en --layout raster --zeit 55 --bildschirmfoto /tmp/demo.png
 ```
+
+Weitere Schalter für Bildschirmfotos: `--marken IN,OUT`, `--fenster einstellungen|zuschnitt`. Neue Fenster
+`.order(egui::Order::Foreground)` geben – sonst liegen sie hinter den Perspektiven-Fenstern.

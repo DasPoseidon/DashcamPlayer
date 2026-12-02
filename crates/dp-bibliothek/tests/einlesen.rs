@@ -29,7 +29,7 @@ fn viofo_karte_mit_speicher() {
     }
     let speicher = Speicher::neu(ordner("speicher")).unwrap();
     let mut schritte = 0;
-    let b = einlesen(&k, Some(&speicher), 300.0, &mut |_, _| schritte += 1);
+    let b = einlesen(&k, Some(&speicher), &Optionen::default(), &mut |_, _| schritte += 1);
     assert_eq!(schritte, 4);
     // vier Kopien derselben Testdatei: gleicher Inhalt → einmal ausgewertet, dreimal aus dem Speicher
     assert_eq!((b.statistik.neu_ausgewertet, b.statistik.aus_speicher), (1, 3));
@@ -48,7 +48,7 @@ fn viofo_karte_mit_speicher() {
     assert_eq!(alle.len(), 4, "{alle:?}");
     // zweites Einlesen kommt aus dem Speicher – auch nach dem Umbenennen
     std::fs::rename(movie.join("2026_0314_110000_0003F.MP4"), movie.join("2026_0314_110000_0009F.MP4")).unwrap();
-    let b2 = einlesen(&k, Some(&speicher), 300.0, &mut |_, _| {});
+    let b2 = einlesen(&k, Some(&speicher), &Optionen::default(), &mut |_, _| {});
     assert_eq!(b2.statistik.aus_speicher, 4, "{:?}", b2.statistik);
     assert_eq!(b2.fahrten.len(), 2);
 }
@@ -74,7 +74,7 @@ fn tesla_gesichert_mit_grund() {
         r#"{"timestamp":"2026-11-28T17:42:08","reason":"user_interaction_honk","est_lat":"51.5","est_lon":"7.5"}"#,
     )
     .unwrap();
-    let b = einlesen(&k, None, 300.0, &mut |_, _| {});
+    let b = einlesen(&k, None, &Optionen::default(), &mut |_, _| {});
     assert_eq!(b.clips.len(), 2);
     assert!(b.clips.iter().all(|c| c.einordnung.sicherung == Sicherung::Gesichert));
     let front = b.clips.iter().find(|c| c.rolle == Rolle::Front).unwrap();
@@ -88,6 +88,12 @@ fn tesla_gesichert_mit_grund() {
     assert!((g[0].t_s - 2.0).abs() < 1e-9, "{}", g[0].t_s);
     assert!(f.hud.iter().any(|h| h.blinker_links));
     assert!(f.ereignisse.iter().any(|e| matches!(e.art, FahrtEreignisArt::StarkesBremsen { .. })));
+
+    // Telemetrie abgeschaltet: nur Medieninfo, Sicherung und Grund bleiben
+    let ohne = einlesen(&k, None, &Optionen { telemetrie: false, ..Optionen::default() }, &mut |_, _| {});
+    assert!(ohne.clips.iter().all(|c| c.analyse.telemetrie_quelle.is_none() && c.analyse.dauer_s.is_some()));
+    assert!(ohne.fahrten[0].gps.is_empty() && ohne.fahrten[0].hud.is_empty());
+    assert!(ohne.fahrten[0].gesichert());
 }
 
 #[test]

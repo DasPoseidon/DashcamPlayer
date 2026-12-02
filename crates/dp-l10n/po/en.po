@@ -202,3 +202,120 @@ msgstr "Off"
 
 msgid "Raster"
 msgstr "Grid"
+
+msgid "Einstellungen"
+msgstr "Settings"
+
+msgid "Automatiken"
+msgstr "Automations"
+
+msgid "Alles, was der Player von sich aus tut, lässt sich hier einzeln abschalten."
+msgstr "Everything the player does on its own can be switched off here individually."
+
+msgid "Beim Start den zuletzt geöffneten Ordner einlesen"
+msgstr "Read the last opened folder on startup"
+
+msgid "Ergebnisse des Einlesens zwischenspeichern"
+msgstr "Cache analysis results"
+
+msgid "Telemetrie beim Einlesen auswerten (GPS, Tesla-Daten)"
+msgstr "Read telemetry when scanning (GPS, Tesla data)"
+
+msgid "Fahrt nach Auswahl sofort abspielen"
+msgstr "Start playback when a trip is selected"
+
+msgid "Fahrten"
+msgstr "Trips"
+
+msgid "Neue Fahrt nach einer Pause von mehr als"
+msgstr "New trip after a break of more than"
+
+msgid "Wirkt beim nächsten Einlesen."
+msgstr "Takes effect the next time a folder is read."
+
+msgid "Speicherorte"
+msgstr "Storage locations"
+
+msgid "Zwischenspeicher"
+msgstr "Cache"
+
+msgid "Alle Tage"
+msgstr "All days"
+
+msgid "nur gesicherte"
+msgstr "saved only"
+
+msgid "Keine Fahrt passt zum Filter."
+msgstr "No trip matches the filter."
+
+msgid "In"
+msgstr "In"
+
+msgid "In-Punkt an die aktuelle Stelle setzen (Taste I)"
+msgstr "Set in point at the current position (key I)"
+
+msgid "Out"
+msgstr "Out"
+
+msgid "Out-Punkt an die aktuelle Stelle setzen (Taste O)"
+msgstr "Set out point at the current position (key O)"
+
+msgid "Zuschnitt …"
+msgstr "Cut …"
+
+msgid "Erst In- und Out-Punkt setzen (Out nach In)."
+msgstr "Set in and out points first (out after in)."
+
+msgid "Marken löschen"
+msgstr "Clear marks"
+
+msgid "Schließen"
+msgstr "Close"
+
+msgid "Zuschnitt speichern"
+msgstr "Save cut"
+
+msgid "Ausschnitt"
+msgstr "Range"
+
+msgid "Verlustfrei: Der Schnitt beginnt am Schlüsselbild vor dem In-Punkt."
+msgstr "Lossless: the cut starts at the keyframe before the in point."
+
+msgid "Im Ausschnitt liegt kein Videomaterial."
+msgstr "There is no video in this range."
+
+msgid "{n} Datei"
+msgstr "{n} file"
+
+msgid "{n} Dateien"
+msgstr "{n} files"
+
+msgid "mit Lücke"
+msgstr "with gap"
+
+msgid "Zielordner"
+msgstr "Target folder"
+
+msgid "nicht gewählt"
+msgstr "not chosen"
+
+msgid "Wählen …"
+msgstr "Choose …"
+
+msgid "Achtung: Das Ziel liegt im eingelesenen Ordner (evtl. der Speicherkarte)."
+msgstr "Caution: the target is inside the scanned folder (possibly the memory card)."
+
+msgid "GPS-Begleitdatei mitschreiben (.gps.json)"
+msgstr "Also write GPS sidecar file (.gps.json)"
+
+msgid "Schneiden"
+msgstr "Cut"
+
+msgid "Zuschnitt braucht FFmpeg – in diesem Build nicht enthalten."
+msgstr "Cutting needs FFmpeg, which is not included in this build."
+
+msgid "Lücke im Material"
+msgstr "gap in footage"
+
+msgid "kürzer als gewünscht – Quelle nicht vollständig lesbar?"
+msgstr "shorter than requested – source not fully readable?"

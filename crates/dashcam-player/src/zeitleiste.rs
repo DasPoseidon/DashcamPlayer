@@ -7,8 +7,8 @@ pub const BLAU: Color32 = Color32::from_rgb(0, 118, 222);
 pub const ORANGE: Color32 = Color32::from_rgb(255, 138, 0);
 pub const ROT: Color32 = Color32::from_rgb(255, 107, 92);
 
-/// Zeichnet die Zeitleiste; liefert die gewünschte Zeit, wenn geklickt/gezogen wurde.
-pub fn zeichnen(ui: &mut egui::Ui, fahrt: &Fahrt, t: f64) -> Option<f64> {
+/// Zeichnet die Zeitleiste mit In/Out-Marken; liefert die gewünschte Zeit, wenn geklickt/gezogen wurde.
+pub fn zeichnen(ui: &mut egui::Ui, fahrt: &Fahrt, t: f64, marken: (Option<f64>, Option<f64>)) -> Option<f64> {
     let hoehe = 34.0;
     let (rect, antwort) = ui.allocate_exact_size(vec2(ui.available_width(), hoehe), Sense::click_and_drag());
     let p = ui.painter_at(rect);
@@ -45,6 +45,26 @@ pub fn zeichnen(ui: &mut egui::Ui, fahrt: &Fahrt, t: f64) -> Option<f64> {
                     StrokeKind::Inside,
                 );
             }
+        }
+    }
+    // In/Out: Bereich hell hinterlegt, Marken als gelbe Klammern
+    let gelb = Color32::from_rgb(255, 213, 79);
+    if let (Some(a), Some(b)) = marken
+        && b > a
+    {
+        p.rect_filled(
+            Rect::from_x_y_ranges(x(a)..=x(b), rect.y_range()),
+            0.0,
+            Color32::from_rgba_unmultiplied(255, 213, 79, 40),
+        );
+    }
+    for (m, links) in [(marken.0, true), (marken.1, false)] {
+        if let Some(m) = m {
+            let mx = x(m);
+            let fuss = if links { 6.0 } else { -6.0 };
+            p.line_segment([pos2(mx, rect.top()), pos2(mx, rect.bottom())], Stroke::new(2.0, gelb));
+            p.line_segment([pos2(mx, rect.top()), pos2(mx + fuss, rect.top())], Stroke::new(2.0, gelb));
+            p.line_segment([pos2(mx, rect.bottom()), pos2(mx + fuss, rect.bottom())], Stroke::new(2.0, gelb));
         }
     }
     let kopf = x(t);

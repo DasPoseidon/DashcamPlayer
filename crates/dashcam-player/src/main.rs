@@ -3,16 +3,19 @@
 //! Aufruf:
 //! ```text
 //! dashcam-player [ORDNER] [--demo] [--sprache de|en] [--bildschirmfoto DATEI.png] [--nach-sekunden S] [--abspielen]
-//!                [--layout front|raster|bib] [--zeit S]
+//!                [--layout front|raster|bib] [--zeit S] [--marken IN,OUT] [--ohne-einstellungen]
+//!                [--fenster einstellungen|zuschnitt]
 //! ```
 //! `--bildschirmfoto` speichert nach `--nach-sekunden` (Standard 3) ein Bild des Fensters und beendet das Programm –
 //! für automatische Tests auf einem Desktop.
 
 mod app;
+mod einstellungen;
 mod karte;
 mod texte;
 mod wiedergabe;
 mod zeitleiste;
+mod zuschnitt;
 
 use std::path::PathBuf;
 
@@ -29,6 +32,12 @@ pub struct Start {
     pub layout: Option<String>,
     /// Startposition in Sekunden ab Fahrtbeginn.
     pub zeit: Option<f64>,
+    /// Einstellungen weder lesen noch schreiben (reproduzierbare Tests).
+    pub ohne_einstellungen: bool,
+    /// In- und Out-Punkt vorbelegen (s ab Fahrtbeginn), z. B. für Bildschirmfotos.
+    pub marken: Option<(f64, f64)>,
+    /// Fenster beim Start öffnen: `einstellungen` oder `zuschnitt` (braucht `--marken`).
+    pub fenster: Option<String>,
 }
 
 fn start() -> Result<Start, String> {
@@ -52,10 +61,26 @@ fn start() -> Result<Start, String> {
                         .ok_or("--layout braucht front, raster oder bib")?,
                 )
             }
+            "--fenster" => {
+                s.fenster = Some(
+                    a.next()
+                        .filter(|f| f == "einstellungen" || f == "zuschnitt")
+                        .ok_or("--fenster braucht einstellungen oder zuschnitt")?,
+                )
+            }
+            "--ohne-einstellungen" => s.ohne_einstellungen = true,
+            "--marken" => {
+                let v = a.next().ok_or("--marken braucht IN,OUT")?;
+                let (i, o) = v.split_once(',').ok_or("--marken braucht IN,OUT")?;
+                s.marken = Some((
+                    i.parse().map_err(|_| "--marken: Zahl erwartet")?,
+                    o.parse().map_err(|_| "--marken: Zahl erwartet")?,
+                ));
+            }
             "--zeit" => s.zeit = Some(a.next().and_then(|v| v.parse().ok()).ok_or("--zeit braucht eine Zahl")?),
             "-h" | "--hilfe" | "--help" => {
                 println!(
-                    "dashcam-player [ORDNER] [--demo] [--sprache de|en] [--abspielen] [--layout front|raster|bib] [--zeit S]\n               [--bildschirmfoto DATEI.png] [--nach-sekunden S]"
+                    "dashcam-player [ORDNER] [--demo] [--sprache de|en] [--abspielen] [--layout front|raster|bib] [--zeit S] [--marken IN,OUT]\n               [--ohne-einstellungen] [--fenster einstellungen|zuschnitt]\n               [--bildschirmfoto DATEI.png] [--nach-sekunden S]"
                 );
                 std::process::exit(0);
             }

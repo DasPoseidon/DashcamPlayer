@@ -20,14 +20,17 @@ jobs:
           sudo apt-get install -y --no-install-recommends pkg-config clang \
             libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev \
             libavdevice-dev libavfilter-dev \
-            libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libgl1-mesa-dri libegl1 xvfb
+            libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libgl1-mesa-dri libegl1 xvfb ffmpeg
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets
+      # Spike S6: Zuschnitt paketgenau gegen die ffmpeg-Kommandozeile – hier Pflicht, nicht überspringen
       - run: cargo test --workspace
+        env:
+          DP_VERGLEICH_PFLICHT: "1"
       - name: Wiedergabe-Messung mit Testclips
         run: cargo run --release -p dp-messung -- --sekunden 2 testdaten/tesla_h264.mp4 testdaten/novatek_a119s.mp4
       - name: Bildschirmfotos (Demo, beide Sprachen, alle Anordnungen)
@@ -35,12 +38,18 @@ jobs:
           cargo build -p dashcam-player
           mkdir -p bildschirmfotos
           for s in de en; do for l in front raster bib; do
-            xvfb-run -a -s "-screen 0 1600x1000x24" ./target/debug/dashcam-player --demo --abspielen \
+            xvfb-run -a -s "-screen 0 1600x1000x24" ./target/debug/dashcam-player --demo --abspielen --ohne-einstellungen \
               --sprache $s --layout $l --zeit 55 --bildschirmfoto bildschirmfotos/demo_${s}_${l}.png
-          done; done
-          mkdir -p ordner && cp testdaten/*.mp4 ordner/
-          xvfb-run -a -s "-screen 0 1600x1000x24" ./target/debug/dashcam-player ordner --abspielen \
+          done
+            xvfb-run -a -s "-screen 0 1600x1000x24" ./target/debug/dashcam-player --demo --ohne-einstellungen \
+              --sprache $s --fenster einstellungen --bildschirmfoto bildschirmfotos/einstellungen_${s}.png
+          done
+          mkdir -p ordner && cp testdaten/tesla_h264.mp4 ordner/2026-11-28_17-42-06-front.mp4 \
+            && cp testdaten/tesla_h264.mp4 ordner/2026-11-28_17-42-09-front.mp4
+          xvfb-run -a -s "-screen 0 1600x1000x24" ./target/debug/dashcam-player ordner --ohne-einstellungen --abspielen \
             --nach-sekunden 5 --bildschirmfoto bildschirmfotos/ordner.png
+          xvfb-run -a -s "-screen 0 1600x1000x24" ./target/debug/dashcam-player ordner --ohne-einstellungen --zeit 2 \
+            --marken 1.5,4.5 --fenster zuschnitt --nach-sekunden 5 --bildschirmfoto bildschirmfotos/zuschnitt.png
           ls -la bildschirmfotos
       - uses: actions/upload-artifact@v4
         with:
@@ -60,9 +69,10 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
-      # FFmpeg-Anbindung folgt für diese Systeme später (vcpkg bzw. Homebrew); bis dahin nur Testbild-Dekoder.
-      - run: cargo clippy --workspace --all-targets --no-default-features
-      - run: cargo test --workspace --no-default-features
+      # FFmpeg-Anbindung folgt für diese Systeme später (vcpkg bzw. Homebrew); bis dahin nur Testbild-Dekoder
+      # und ohne den Zuschnitt (dp-schnitt braucht libav).
+      - run: cargo clippy --workspace --all-targets --no-default-features --exclude dp-schnitt
+      - run: cargo test --workspace --no-default-features --exclude dp-schnitt
 
   android:
     name: Android (plattformfreie Bibliotheken)

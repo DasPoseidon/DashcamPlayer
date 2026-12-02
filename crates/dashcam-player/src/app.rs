@@ -1,14 +1,15 @@
 //! Hauptfenster: Bibliothek (links), Perspektiven (Mitte, frei verschiebbar), Karte/Telemetrie/Ereignisse (rechts),
 //! Bedienung und Zeitleiste (unten).
 
+use crate::einstellungen::Einstellungen;
 use crate::wiedergabe::Wiedergabe;
 use crate::zeitleiste::{BLAU, ORANGE, ROT};
-use crate::{Start, karte, texte, zeitleiste};
+use crate::{Start, karte, texte, zeitleiste, zuschnitt};
 use dc_heuristik::Rolle;
-use dp_bibliothek::{Bibliothek, HudPunkt, Speicher};
+use dp_bibliothek::{Bibliothek, HudPunkt, Optionen, Speicher, zeit};
 use dp_l10n::{Sprache, Uebersetzer};
 use egui::{Align2, Color32, FontId, Id, Rect, RichText, pos2, vec2};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
@@ -38,12 +39,37 @@ pub struct App {
     tempo: f64,
     foto: Option<Arc<AtomicBool>>,
     meldung: Option<String>,
+    einstellungen: Einstellungen,
+    /// `None` mit `--ohne-einstellungen`: nichts lesen, nichts schreiben.
+    einstellungen_pfad: Option<PathBuf>,
+    einstellungen_offen: bool,
+    /// Zuletzt eingelesener Ordner.
+    ordner: Option<PathBuf>,
+    /// In- und Out-Punkt (s ab Fahrtbeginn).
+    marken: (Option<f64>, Option<f64>),
+    zuschnitt: Option<zuschnitt::Dialog>,
+    /// Bibliothek filtern: nur dieser Tag (Tage seit 1970), nur gesicherte Fahrten.
+    filter_tag: Option<i64>,
+    nur_gesicherte: bool,
+}
+
+/// Einstellungen schreiben; Fehlermeldung zurück.
+fn speichern(e: &Einstellungen, pfad: Option<&Path>) -> Option<String> {
+    let p = pfad?;
+    e.speichern(p).err().map(|f| format!("{}: {f}", p.display()))
 }
 
 impl App {
     pub fn neu(cc: &eframe::CreationContext<'_>, start: Start) -> Self {
         cc.egui_ctx.set_visuals(egui::Visuals::dark());
-        let sprache = start.sprache.as_deref().and_then(Sprache::aus_kuerzel).unwrap_or_else(Sprache::system);
+        let einstellungen_pfad = if start.ohne_einstellungen { None } else { Einstellungen::pfad() };
+        let einstellungen = Einstellungen::laden(einstellungen_pfad.as_deref());
+        let sprache = start
+            .sprache
+            .as_deref()
+            .or(einstellungen.sprache.as_deref())
+            .and_then(Sprache::aus_kuerzel)
+            .unwrap_or_else(Sprache::system);
         let mut app = Self {
             tr: Uebersetzer::neu(sprache),
             start: start.clone(),
@@ -60,10 +86,24 @@ impl App {
             tempo: 1.0,
             foto: None,
             meldung: None,
+            einstellungen,
+            einstellungen_pfad,
+            einstellungen_offen: false,
+            ordner: None,
+            marken: (None, None),
+            zuschnitt: None,
+            filter_tag: None,
+            nur_gesicherte: false,
         };
+        app.einstellungen_offen = start.fenster.as_deref() == Some("einstellungen");
+        let letzter = app.einstellungen.letzter_ordner.clone().filter(|o| o.is_dir());
         if start.demo {
             app.bibliothek_setzen(dp_bibliothek::demo());
         } else if let Some(o) = start.ordner {
+            app.ordner_einlesen(o, cc.egui_ctx.clone());
+        } else if app.einstellungen.automatik.letzten_ordner_oeffnen
+            && let Some(o) = letzter
+        {
             app.ordner_einlesen(o, cc.egui_ctx.clone());
         }
         app
@@ -85,21 +125,43 @@ impl App {
         if let Some(z) = self.start.zeit {
             w.suchen(z);
         }
-        if self.start.abspielen {
+        if self.start.abspielen || self.einstellungen.automatik.sofort_abspielen {
             w.umschalten();
         }
         self.wiedergabe = Some(w);
+        self.marken = self.start.marken.map_or((None, None), |(a, b)| (Some(a), Some(b)));
+        self.zuschnitt = None;
+        if self.start.fenster.as_deref() == Some("zuschnitt")
+            && let (Some(b), Some((von, bis))) = (&self.bibliothek, self.start.marken)
+        {
+            self.zuschnitt = Some(zuschnitt::Dialog::neu(
+                b,
+                &b.fahrten[i],
+                von,
+                bis,
+                self.einstellungen.zuschnitt_ziel.clone(),
+                self.einstellungen.zuschnitt_begleitdatei,
+            ));
+        }
         self.layout_stand += 1;
     }
 
     fn ordner_einlesen(&mut self, ordner: PathBuf, ctx: egui::Context) {
         let (tx, rx) = channel();
+        self.ordner = Some(ordner.clone());
+        self.einstellungen.letzter_ordner = Some(ordner.clone());
+        self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
+        let a = &self.einstellungen.automatik;
+        let mit_speicher = a.zwischenspeicher;
+        let optionen = Optionen { max_luecke_s: self.einstellungen.max_luecke_s, telemetrie: a.telemetrie_lesen };
+        self.filter_tag = None;
         std::thread::spawn(move || {
-            let speicher =
-                dirs::cache_dir().and_then(|d| Speicher::neu(d.join("dashcam-player").join("analysen")).ok());
+            let speicher = dirs::cache_dir()
+                .filter(|_| mit_speicher)
+                .and_then(|d| Speicher::neu(d.join("dashcam-player").join("analysen")).ok());
             let tx2 = tx.clone();
             let ctx2 = ctx.clone();
-            let b = dp_bibliothek::einlesen(&ordner, speicher.as_ref(), 300.0, &mut |n, m| {
+            let b = dp_bibliothek::einlesen(&ordner, speicher.as_ref(), &optionen, &mut |n, m| {
                 let _ = tx2.send(Nachricht::Fortschritt(n, m));
                 ctx2.request_repaint();
             });
@@ -149,15 +211,23 @@ impl App {
         if ctx.memory(|m| m.focused().is_some()) {
             return;
         }
-        let (leer, komma, punkt, links, rechts) = ctx.input(|i| {
+        let (leer, komma, punkt, links, rechts, marke_in, marke_out) = ctx.input(|i| {
             (
                 i.key_pressed(egui::Key::Space),
                 i.key_pressed(egui::Key::Comma),
                 i.key_pressed(egui::Key::Period),
                 i.key_pressed(egui::Key::ArrowLeft),
                 i.key_pressed(egui::Key::ArrowRight),
+                i.key_pressed(egui::Key::I),
+                i.key_pressed(egui::Key::O),
             )
         });
+        if marke_in {
+            self.marken.0 = Some(w.zeit());
+        }
+        if marke_out {
+            self.marken.1 = Some(w.zeit());
+        }
         if leer {
             w.umschalten();
         }
@@ -170,6 +240,65 @@ impl App {
         if links || rechts {
             let t = w.zeit() + if rechts { 2.0 } else { -2.0 };
             w.suchen(t.max(0.0));
+        }
+    }
+}
+
+impl App {
+    fn fenster_einstellungen(&mut self, ctx: &egui::Context) {
+        if !self.einstellungen_offen {
+            return;
+        }
+        let tr = self.tr.clone();
+        let vorher = self.einstellungen.clone();
+        let mut offen = true;
+        egui::Window::new(tr.t("Einstellungen"))
+            .open(&mut offen)
+            .order(egui::Order::Foreground)
+            .pivot(egui::Align2::CENTER_CENTER)
+            .default_pos(ctx.content_rect().center())
+            .collapsible(false)
+            .resizable(false)
+            .default_width(460.0)
+            .show(ctx, |ui| {
+                let e = &mut self.einstellungen;
+                ui.heading(tr.t("Automatiken"));
+                ui.label(
+                    RichText::new(tr.t("Alles, was der Player von sich aus tut, lässt sich hier einzeln abschalten."))
+                        .color(Color32::GRAY),
+                );
+                ui.checkbox(
+                    &mut e.automatik.letzten_ordner_oeffnen,
+                    tr.t("Beim Start den zuletzt geöffneten Ordner einlesen"),
+                );
+                ui.checkbox(&mut e.automatik.zwischenspeicher, tr.t("Ergebnisse des Einlesens zwischenspeichern"));
+                ui.checkbox(
+                    &mut e.automatik.telemetrie_lesen,
+                    tr.t("Telemetrie beim Einlesen auswerten (GPS, Tesla-Daten)"),
+                );
+                ui.checkbox(&mut e.automatik.sofort_abspielen, tr.t("Fahrt nach Auswahl sofort abspielen"));
+                ui.add_space(8.0);
+                ui.heading(tr.t("Fahrten"));
+                ui.horizontal(|ui| {
+                    ui.label(tr.t("Neue Fahrt nach einer Pause von mehr als"));
+                    let mut min = e.max_luecke_s / 60.0;
+                    if ui.add(egui::DragValue::new(&mut min).range(1.0..=240.0).speed(1.0).suffix(" min")).changed() {
+                        e.max_luecke_s = min * 60.0;
+                    }
+                });
+                ui.label(RichText::new(tr.t("Wirkt beim nächsten Einlesen.")).color(Color32::GRAY).small());
+                ui.add_space(8.0);
+                ui.heading(tr.t("Speicherorte"));
+                if let Some(p) = &self.einstellungen_pfad {
+                    ui.label(format!("{}: {}", tr.t("Einstellungen"), p.display()));
+                }
+                if let Some(d) = dirs::cache_dir() {
+                    ui.label(format!("{}: {}", tr.t("Zwischenspeicher"), d.join("dashcam-player").display()));
+                }
+            });
+        self.einstellungen_offen = offen;
+        if self.einstellungen != vorher {
+            self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
         }
     }
 }
@@ -322,6 +451,7 @@ impl eframe::App for App {
             }
         }
         self.bildschirmfoto(&ctx);
+        self.fenster_einstellungen(&ctx);
         let tr = self.tr.clone();
 
         // ---- oben
@@ -335,7 +465,11 @@ impl eframe::App for App {
                     self.ordner_einlesen(o, ctx.clone());
                 }
                 if ui.button(tr.t("Demo")).clicked() {
+                    self.ordner = None;
                     self.bibliothek_setzen(dp_bibliothek::demo());
+                }
+                if ui.button(tr.t("Einstellungen")).clicked() {
+                    self.einstellungen_offen = !self.einstellungen_offen;
                 }
                 if let Some((_, (n, m))) = &self.einlesen {
                     ui.spinner();
@@ -354,6 +488,8 @@ impl eframe::App for App {
                     });
                     if s != self.tr.sprache {
                         self.tr = Uebersetzer::neu(s);
+                        self.einstellungen.sprache = Some(s.kuerzel().to_owned());
+                        self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
                     }
                     ui.label(tr.t("Sprache"));
                 });
@@ -366,6 +502,27 @@ impl eframe::App for App {
             let n = self.bibliothek.as_ref().map_or(0, |b| b.fahrten.len());
             ui.heading(tr.t("Bibliothek"));
             ui.label(RichText::new(tr.tn("{n} Fahrt", "{n} Fahrten", n)).color(Color32::GRAY));
+            if let Some(b) = &self.bibliothek {
+                // Filter: Tag und „nur gesicherte“
+                let mut tage: Vec<(i64, usize)> = Vec::new();
+                for f in &b.fahrten {
+                    let tag = zeit::tag(f.start_s);
+                    match tage.iter_mut().find(|(t, _)| *t == tag) {
+                        Some((_, n)) => *n += 1,
+                        None => tage.push((tag, 1)),
+                    }
+                }
+                let tag_text = |t: i64| texte::uhrzeit(t as f64 * 86_400.0)[..10].to_owned();
+                egui::ComboBox::from_id_salt("tag")
+                    .selected_text(self.filter_tag.map_or_else(|| tr.t("Alle Tage").to_owned(), tag_text))
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut self.filter_tag, None, tr.t("Alle Tage"));
+                        for (t, n) in &tage {
+                            ui.selectable_value(&mut self.filter_tag, Some(*t), format!("{} ({n})", tag_text(*t)));
+                        }
+                    });
+                ui.checkbox(&mut self.nur_gesicherte, tr.t("nur gesicherte"));
+            }
             ui.separator();
             egui::ScrollArea::vertical().show(ui, |ui| {
                 let Some(b) = &self.bibliothek else {
@@ -375,7 +532,13 @@ impl eframe::App for App {
                 if b.fahrten.is_empty() {
                     ui.label(tr.t("Keine Fahrten. Ordner mit Dashcam-Videos öffnen oder die Demo starten."));
                 }
-                for (i, f) in b.fahrten.iter().enumerate() {
+                let sichtbar = |f: &dp_bibliothek::Fahrt| {
+                    self.filter_tag.is_none_or(|t| zeit::tag(f.start_s) == t) && (!self.nur_gesicherte || f.gesichert())
+                };
+                if !b.fahrten.is_empty() && !b.fahrten.iter().any(sichtbar) {
+                    ui.label(RichText::new(tr.t("Keine Fahrt passt zum Filter.")).color(Color32::GRAY));
+                }
+                for (i, f) in b.fahrten.iter().enumerate().filter(|(_, f)| sichtbar(f)) {
                     let aktiv = self.wiedergabe.as_ref().is_some_and(|w| w.fahrt == i);
                     let mut text = format!(
                         "{}\n{} · {}",
@@ -526,12 +689,64 @@ impl eframe::App for App {
                     self.layout_stand += 1;
                 }
             });
-            ui.add_space(4.0);
-            if let Some(z) = zeitleiste::zeichnen(ui, fahrt, t) {
+            ui.add_space(2.0);
+            // In/Out-Punkte und Zuschnitt
+            ui.horizontal(|ui| {
+                if ui
+                    .button(tr.t("In"))
+                    .on_hover_text(tr.t("In-Punkt an die aktuelle Stelle setzen (Taste I)"))
+                    .clicked()
+                {
+                    self.marken.0 = Some(t);
+                }
+                ui.label(self.marken.0.map_or_else(|| "–".to_owned(), |m| tr.dauer(m)));
+                if ui
+                    .button(tr.t("Out"))
+                    .on_hover_text(tr.t("Out-Punkt an die aktuelle Stelle setzen (Taste O)"))
+                    .clicked()
+                {
+                    self.marken.1 = Some(t);
+                }
+                ui.label(self.marken.1.map_or_else(|| "–".to_owned(), |m| tr.dauer(m)));
+                let bereich = match self.marken {
+                    (Some(a), Some(b)) if b > a => Some((a, b)),
+                    _ => None,
+                };
+                if ui
+                    .add_enabled(bereich.is_some() && self.zuschnitt.is_none(), egui::Button::new(tr.t("Zuschnitt …")))
+                    .on_disabled_hover_text(tr.t("Erst In- und Out-Punkt setzen (Out nach In)."))
+                    .clicked()
+                    && let Some((a, b)) = bereich
+                {
+                    self.zuschnitt = Some(zuschnitt::Dialog::neu(
+                        bib,
+                        fahrt,
+                        a,
+                        b,
+                        self.einstellungen.zuschnitt_ziel.clone(),
+                        self.einstellungen.zuschnitt_begleitdatei,
+                    ));
+                }
+                if self.marken != (None, None) && ui.button(tr.t("Marken löschen")).clicked() {
+                    self.marken = (None, None);
+                }
+            });
+            ui.add_space(2.0);
+            if let Some(z) = zeitleiste::zeichnen(ui, fahrt, t, self.marken) {
                 sprung = Some(z);
             }
             ui.add_space(6.0);
         });
+        if let Some(d) = &mut self.zuschnitt {
+            d.zeigen(&ctx, &tr, fahrt, self.ordner.as_deref());
+            if !d.offen {
+                let (ziel, begleit) = d.wahl();
+                self.einstellungen.zuschnitt_ziel = ziel.map(Path::to_path_buf);
+                self.einstellungen.zuschnitt_begleitdatei = begleit;
+                self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
+                self.zuschnitt = None;
+            }
+        }
         if let Some(z) = sprung {
             w.suchen(z);
         }
@@ -596,8 +811,13 @@ impl eframe::App for App {
                     });
             }
         });
-        if let Some(m) = &self.meldung {
-            egui::Window::new(tr.t("Fehler")).show(&ctx, |ui| ui.label(m));
+        if let Some(m) = self.meldung.clone() {
+            egui::Window::new(tr.t("Fehler")).order(egui::Order::Foreground).collapsible(false).show(&ctx, |ui| {
+                ui.label(m);
+                if ui.button(tr.t("Schließen")).clicked() {
+                    self.meldung = None;
+                }
+            });
         }
     }
 }
@@ -625,8 +845,13 @@ mod uebersetzung {
     #[test]
     fn alle_texte_im_englischen_katalog() {
         let katalog = dp_l10n::po_lesen(include_str!("../../dp-l10n/po/en.po"));
-        let quellen =
-            [include_str!("app.rs"), include_str!("texte.rs"), include_str!("karte.rs"), include_str!("zeitleiste.rs")];
+        let quellen = [
+            include_str!("app.rs"),
+            include_str!("texte.rs"),
+            include_str!("karte.rs"),
+            include_str!("zeitleiste.rs"),
+            include_str!("zuschnitt.rs"),
+        ];
         let mut fehlend = Vec::new();
         for q in quellen {
             let mut texte = Vec::new();

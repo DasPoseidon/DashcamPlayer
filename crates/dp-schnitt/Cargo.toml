@@ -1,0 +1,24 @@
+[package]
+name = "dp-schnitt"
+description = "Verlustfreier Zuschnitt über die FFmpeg-Bibliotheken (Umpacken ohne Neukodierung), Zeiten aus dc-schnitt"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+ffmpeg-next = "9"
+dc-schnitt.workspace = true
+
+# Eigene Lint-Regeln statt der Workspace-Regeln: Wenige Zugriffe auf libav-Felder, die ffmpeg-next nicht
+# kapselt, brauchen `unsafe` – gebündelt im Modul `roh`, sonst verboten.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[dev-dependencies]
+dc-schnitt.workspace = true

@@ -6,7 +6,8 @@ Stellen mit Grund, Filter nach Fahrt, Tag und Ort, verlustfreier Zuschnitt und I
 
 > **Stand:** frühe Entwicklung (Meilenstein M0/M1). Lauffähig: Einlesen eines Ordners mit Fahrtenbildung und
 > Zwischenspeicher, synchrone Wiedergabe mehrerer Perspektiven (FFmpeg), drei Anordnungen, Karte, Telemetrie,
-> Ereignisse, Deutsch/Englisch.
+> Ereignisse, Filter nach Tag und Sicherung, verlustfreier Zuschnitt (In/Out, über Dateigrenzen, mit
+> GPS-Begleitdatei), Einstellungen mit abschaltbaren Automatiken, Deutsch/Englisch.
 
 Unterstützt (über [dashcam-core](https://github.com/DasPoseidon/dashcam-core)): Tesla (Telemetrie aus den
 Videos), Viofo/Novatek (GPS aus `freeGPS`-Blöcken), Vantrue/Kenwood/Transcend-Dateinamen, OCR-Rückfall in
@@ -29,12 +30,12 @@ cargo run --release -p dashcam-player --no-default-features -- --demo
 ```
 
 Aufruf: `dashcam-player [ORDNER] [--demo] [--sprache de|en] [--abspielen] [--layout front|raster|bib] [--zeit S]`.
-Tasten: Leertaste Wiedergabe, `,`/`.` Einzelbild, Pfeiltasten ±2 s.
+Tasten: Leertaste Wiedergabe, `,`/`.` Einzelbild, Pfeiltasten ±2 s, `I`/`O` In-/Out-Punkt.
 
 ## Dokumentation
 
 - [Ideen](docs/00-Ideen.md) · [Lastenheft](docs/01-Lastenheft.md) · [Projektplan](docs/02-Projektplan.md)
-- [Testanleitung Desktop](docs/03-Testanleitung-Desktop.md)
+- [Testanleitung Desktop](docs/03-Testanleitung-Desktop.md) · [Ergebnisse der Spikes](docs/04-Spikes.md)
 
 ## Lizenz
 

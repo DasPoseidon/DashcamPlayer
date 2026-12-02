@@ -1,0 +1,373 @@
+//! Zuschnitt-Fenster: Ausschnitt [In, Out] der Fahrt je Perspektive verlustfrei in einen Zielordner schneiden,
+//! auf Wunsch mit GPS-Begleitdatei. Läuft im Hintergrund; nie in den eingelesenen Ordner ohne Hinweis.
+
+use crate::texte;
+use dc_heuristik::Rolle;
+use dp_bibliothek::zuschnitt::{self, PlanSpur};
+use dp_bibliothek::{Bibliothek, Fahrt};
+use dp_l10n::Uebersetzer;
+use egui::{Color32, RichText};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, Sender, channel};
+
+/// Rückmeldung des Arbeitsfadens.
+#[cfg_attr(not(feature = "ffmpeg"), allow(dead_code))]
+enum Meldung {
+    Fortschritt(f64),
+    Fertig { rolle: Rolle, datei: PathBuf, laenge_s: f64, luecke: bool, zu_kurz: bool, begleitdatei: bool },
+    Fehler { rolle: Rolle, text: String },
+    Ende,
+}
+
+/// Ergebniszeile für die Anzeige.
+struct Zeile {
+    rolle: Rolle,
+    /// Dateiname und Länge bzw. Fehlertext.
+    text: String,
+    begleitdatei: bool,
+    luecke: bool,
+    zu_kurz: bool,
+    fehler: bool,
+}
+
+pub struct Dialog {
+    pub offen: bool,
+    von_s: f64,
+    bis_s: f64,
+    plan: Vec<PlanSpur>,
+    auswahl: Vec<bool>,
+    ziel: Option<PathBuf>,
+    begleitdatei: bool,
+    lauf: Option<Receiver<Meldung>>,
+    fortschritt: f64,
+    zeilen: Vec<Zeile>,
+}
+
+impl Dialog {
+    pub fn neu(
+        bib: &Bibliothek,
+        fahrt: &Fahrt,
+        von_s: f64,
+        bis_s: f64,
+        ziel: Option<PathBuf>,
+        begleitdatei: bool,
+    ) -> Self {
+        let plan = zuschnitt::planen(bib, fahrt, von_s, bis_s);
+        Self {
+            offen: true,
+            von_s,
+            bis_s,
+            auswahl: vec![true; plan.len()],
+            plan,
+            ziel,
+            begleitdatei,
+            lauf: None,
+            fortschritt: 0.0,
+            zeilen: Vec::new(),
+        }
+    }
+
+    pub fn laeuft(&self) -> bool {
+        self.lauf.is_some()
+    }
+
+    /// Zielordner und Begleitdatei-Wahl – zum Merken in den Einstellungen.
+    pub fn wahl(&self) -> (Option<&Path>, bool) {
+        (self.ziel.as_deref(), self.begleitdatei)
+    }
+
+    fn pruefen(&mut self) {
+        let Some(rx) = &self.lauf else { return };
+        let mut ende = false;
+        while let Ok(m) = rx.try_recv() {
+            match m {
+                Meldung::Fortschritt(f) => self.fortschritt = f,
+                Meldung::Fertig { rolle, datei, laenge_s, luecke, zu_kurz, begleitdatei } => {
+                    let name = datei.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    self.zeilen.push(Zeile {
+                        rolle,
+                        text: format!("{name} ({laenge_s:.1} s)"),
+                        begleitdatei,
+                        luecke,
+                        zu_kurz,
+                        fehler: false,
+                    });
+                }
+                Meldung::Fehler { rolle, text } => self.zeilen.push(Zeile {
+                    rolle,
+                    text,
+                    begleitdatei: false,
+                    luecke: false,
+                    zu_kurz: false,
+                    fehler: true,
+                }),
+                Meldung::Ende => ende = true,
+            }
+        }
+        if ende {
+            self.lauf = None;
+            self.fortschritt = 1.0;
+        }
+    }
+
+    /// Zeichnet das Fenster. `fahrt` ist die Fahrt, aus der geschnitten wird; `quelle` der eingelesene Ordner.
+    pub fn zeigen(&mut self, ctx: &egui::Context, tr: &Uebersetzer, fahrt: &Fahrt, quelle: Option<&Path>) {
+        self.pruefen();
+        if self.laeuft() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        }
+        let mut offen = self.offen;
+        egui::Window::new(tr.t("Zuschnitt speichern"))
+            .open(&mut offen)
+            .order(egui::Order::Foreground)
+            .pivot(egui::Align2::CENTER_CENTER)
+            .default_pos(ctx.content_rect().center())
+            .collapsible(false)
+            .resizable(false)
+            .default_width(420.0)
+            .show(ctx, |ui| {
+                ui.label(format!(
+                    "{}: {} – {} ({})",
+                    tr.t("Ausschnitt"),
+                    texte::uhrzeit(fahrt.start_s + self.von_s),
+                    texte::uhrzeit(fahrt.start_s + self.bis_s),
+                    tr.dauer(self.bis_s - self.von_s)
+                ));
+                ui.label(
+                    RichText::new(tr.t("Verlustfrei: Der Schnitt beginnt am Schlüsselbild vor dem In-Punkt."))
+                        .color(Color32::GRAY)
+                        .small(),
+                );
+                ui.separator();
+                if self.plan.is_empty() {
+                    ui.label(
+                        RichText::new(tr.t("Im Ausschnitt liegt kein Videomaterial."))
+                            .color(Color32::from_rgb(255, 107, 92)),
+                    );
+                    return;
+                }
+                ui.label(RichText::new(tr.t("Perspektiven")).strong());
+                for (s, an) in self.plan.iter().zip(self.auswahl.iter_mut()) {
+                    let mut text =
+                        format!("{} · {}", texte::rolle(tr, s.rolle), tr.tn("{n} Datei", "{n} Dateien", s.teile.len()));
+                    if s.luecke {
+                        text.push_str(&format!(" · {}", tr.t("mit Lücke")));
+                    }
+                    ui.add_enabled(self.lauf.is_none(), egui::Checkbox::new(an, text));
+                }
+                ui.add_space(6.0);
+                ui.label(RichText::new(tr.t("Zielordner")).strong());
+                ui.horizontal(|ui| {
+                    ui.label(
+                        self.ziel
+                            .as_ref()
+                            .map_or_else(|| tr.t("nicht gewählt").to_owned(), |p| p.display().to_string()),
+                    );
+                    if ui.add_enabled(self.lauf.is_none(), egui::Button::new(tr.t("Wählen …"))).clicked()
+                        && let Some(p) = rfd::FileDialog::new().pick_folder()
+                    {
+                        self.ziel = Some(p);
+                    }
+                });
+                if let (Some(z), Some(q)) = (&self.ziel, quelle)
+                    && z.starts_with(q)
+                {
+                    ui.label(
+                        RichText::new(
+                            tr.t("Achtung: Das Ziel liegt im eingelesenen Ordner (evtl. der Speicherkarte)."),
+                        )
+                        .color(Color32::from_rgb(255, 138, 0)),
+                    );
+                }
+                ui.add_enabled(
+                    self.lauf.is_none(),
+                    egui::Checkbox::new(&mut self.begleitdatei, tr.t("GPS-Begleitdatei mitschreiben (.gps.json)")),
+                );
+                ui.add_space(6.0);
+                let bereit = self.ziel.is_some() && self.auswahl.iter().any(|a| *a) && self.lauf.is_none();
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(
+                            bereit && cfg!(feature = "ffmpeg"),
+                            egui::Button::new(RichText::new(tr.t("Schneiden")).strong()),
+                        )
+                        .clicked()
+                    {
+                        self.starten(fahrt, ctx.clone());
+                    }
+                    if !cfg!(feature = "ffmpeg") {
+                        ui.label(
+                            RichText::new(tr.t("Zuschnitt braucht FFmpeg – in diesem Build nicht enthalten."))
+                                .color(Color32::GRAY),
+                        );
+                    }
+                });
+                if self.lauf.is_some() || !self.zeilen.is_empty() {
+                    ui.add(egui::ProgressBar::new(self.fortschritt as f32).show_percentage());
+                }
+                for z in &self.zeilen {
+                    let mut text = format!("{}: {}", texte::rolle(tr, z.rolle), z.text);
+                    if z.begleitdatei {
+                        text.push_str(" + .gps.json");
+                    }
+                    if z.luecke {
+                        text.push_str(&format!(" · {}", tr.t("Lücke im Material")));
+                    }
+                    if z.zu_kurz {
+                        text.push_str(&format!(
+                            " · {}",
+                            tr.t("kürzer als gewünscht – Quelle nicht vollständig lesbar?")
+                        ));
+                    }
+                    let farbe = if z.fehler || z.zu_kurz {
+                        Color32::from_rgb(255, 107, 92)
+                    } else {
+                        Color32::from_rgb(61, 220, 132)
+                    };
+                    ui.label(RichText::new(text).color(farbe));
+                }
+            });
+        if self.laeuft() {
+            offen = true;
+        }
+        self.offen = offen;
+    }
+
+    fn starten(&mut self, fahrt: &Fahrt, ctx: egui::Context) {
+        let Some(ordner) = self.ziel.clone() else { return };
+        let auftraege: Vec<PlanSpur> =
+            self.plan.iter().zip(&self.auswahl).filter(|(_, a)| **a).map(|(s, _)| s.clone()).collect();
+        let (tx, rx) = channel();
+        let fahrt = fahrt.clone();
+        let (von, begleit) = (self.von_s, self.begleitdatei);
+        self.zeilen.clear();
+        self.fortschritt = 0.0;
+        self.lauf = Some(rx);
+        std::thread::spawn(move || {
+            ausfuehren(&auftraege, &fahrt, von, &ordner, begleit, &tx);
+            let _ = tx.send(Meldung::Ende);
+            ctx.request_repaint();
+        });
+    }
+}
+
+/// Freier Dateiname: `name.mp4`, sonst `name_2.mp4`, `name_3.mp4` …
+fn frei(ordner: &Path, name: &str) -> PathBuf {
+    let p = ordner.join(name);
+    if !p.exists() {
+        return p;
+    }
+    let (basis, endung) = name.rsplit_once('.').unwrap_or((name, "mp4"));
+    (2..).map(|i| ordner.join(format!("{basis}_{i}.{endung}"))).find(|p| !p.exists()).expect("freier Name")
+}
+
+#[cfg(feature = "ffmpeg")]
+fn ausfuehren(auftraege: &[PlanSpur], fahrt: &Fahrt, von: f64, ordner: &Path, begleit: bool, tx: &Sender<Meldung>) {
+    if let Err(e) = std::fs::create_dir_all(ordner) {
+        for s in auftraege {
+            let _ = tx.send(Meldung::Fehler { rolle: s.rolle, text: format!("{}: {e}", ordner.display()) });
+        }
+        return;
+    }
+    let n = auftraege.len() as f64;
+    for (k, s) in auftraege.iter().enumerate() {
+        let ziel = frei(ordner, &zuschnitt::dateiname(fahrt, von, s.rolle));
+        let teile: Vec<dp_schnitt::Teil> = s
+            .teile
+            .iter()
+            .map(|t| dp_schnitt::Teil {
+                pfad: t.pfad.clone(),
+                in_s: t.in_s,
+                out_s: t.out_s,
+                dauer_s: Some(t.dauer_s),
+                ganz: t.ganz,
+            })
+            .collect();
+        let tx2 = tx.clone();
+        match dp_schnitt::schneiden(&teile, &ziel, &mut |f| drop(tx2.send(Meldung::Fortschritt((k as f64 + f) / n)))) {
+            Ok(e) => {
+                let beginn = s.teile[0].datei_start_s + e.start_s;
+                let name = ziel.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                let mut geschrieben = false;
+                if begleit && let Some(b) = zuschnitt::begleitdatei(fahrt, beginn, e.laenge_s, &name) {
+                    geschrieben = std::fs::write(dc_begleit::pfad_fuer(&ziel), b.schreiben()).is_ok();
+                }
+                let _ = tx.send(Meldung::Fertig {
+                    rolle: s.rolle,
+                    datei: ziel,
+                    laenge_s: e.laenge_s,
+                    luecke: s.luecke,
+                    zu_kurz: !e.zu_kurz.is_empty(),
+                    begleitdatei: geschrieben,
+                });
+            }
+            Err(e) => {
+                let _ = tx.send(Meldung::Fehler { rolle: s.rolle, text: e.to_string() });
+            }
+        }
+    }
+}
+
+#[cfg(not(feature = "ffmpeg"))]
+fn ausfuehren(auftraege: &[PlanSpur], _: &Fahrt, _: f64, ordner: &Path, _: bool, tx: &Sender<Meldung>) {
+    for s in auftraege {
+        let _ = tx.send(Meldung::Fehler {
+            rolle: s.rolle,
+            text: format!("{}: ohne FFmpeg gebaut", frei(ordner, "x.mp4").display()),
+        });
+    }
+}
+
+#[cfg(all(test, feature = "ffmpeg"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn einlesen_planen_schneiden() {
+        let quelle = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdaten/tesla_h264.mp4");
+        let d = std::env::temp_dir().join(format!("dp-zuschnitt-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let (ordner, ziel) = (d.join("karte"), d.join("ziel"));
+        std::fs::create_dir_all(&ordner).unwrap();
+        // zwei aufeinanderfolgende 3-s-Clips derselben Fahrt
+        std::fs::copy(&quelle, ordner.join("2026-11-28_17-42-06-front.mp4")).unwrap();
+        std::fs::copy(&quelle, ordner.join("2026-11-28_17-42-09-front.mp4")).unwrap();
+        let bib = dp_bibliothek::einlesen(&ordner, None, &dp_bibliothek::Optionen::default(), &mut |_, _| {});
+        assert_eq!(bib.fahrten.len(), 1);
+        let fahrt = &bib.fahrten[0];
+        let plan = zuschnitt::planen(&bib, fahrt, 1.5, 4.5);
+        assert_eq!(plan.len(), 1);
+        assert_eq!(plan[0].teile.len(), 2, "über die Dateigrenze");
+
+        let (tx, rx) = channel();
+        ausfuehren(&plan, fahrt, 1.5, &ziel, true, &tx);
+        drop(tx);
+        let fertig: Vec<_> = rx
+            .iter()
+            .filter_map(|m| match m {
+                Meldung::Fertig { datei, laenge_s, begleitdatei, zu_kurz, .. } => {
+                    Some((datei, laenge_s, begleitdatei, zu_kurz))
+                }
+                Meldung::Fehler { text, .. } => panic!("{text}"),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(fertig.len(), 1);
+        let (datei, laenge, begleit, zu_kurz) = &fertig[0];
+        assert_eq!(datei.file_name().unwrap(), "2026-11-28_17-42-07_Front.mp4");
+        assert!(*laenge >= 3.0 - 0.05, "Schlüsselbild bei 1 s → mindestens 1..4,5 s: {laenge}");
+        assert!(*begleit && !zu_kurz);
+        let b =
+            dc_begleit::Begleitdatei::lesen(&std::fs::read_to_string(dc_begleit::pfad_fuer(datei)).unwrap()).unwrap();
+        assert!(!b.points.is_empty());
+        assert_eq!(b.zeitbezug.as_deref(), Some("clip"));
+        // Quelle unverändert, nichts in den Quellordner geschrieben
+        assert_eq!(std::fs::read_dir(&ordner).unwrap().count(), 2);
+        // zweiter Lauf: freier Name statt Überschreiben
+        let (tx, rx) = channel();
+        ausfuehren(&plan, fahrt, 1.5, &ziel, false, &tx);
+        drop(tx);
+        assert!(rx.iter().any(|m| matches!(m, Meldung::Fertig { ref datei, .. } if datei.file_name().unwrap() == "2026-11-28_17-42-07_Front_2.mp4")));
+        std::fs::remove_dir_all(d).unwrap();
+    }
+}

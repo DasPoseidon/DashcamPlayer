@@ -11,17 +11,21 @@ publish.workspace = true
 [features]
 default = ["ffmpeg"]
 # Videodateien über FFmpeg dekodieren (ohne: nur Demo mit Testbild)
-ffmpeg = ["dp-wiedergabe/ffmpeg"]
+ffmpeg = ["dp-wiedergabe/ffmpeg", "dep:dp-schnitt"]
 
 [dependencies]
 eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow", "wayland", "x11", "accesskit"] }
 egui = "0.38"
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal", "pollster"] }
 dirs = "6"
+serde.workspace = true
+serde_json.workspace = true
 png = "0.18"
 dp-wiedergabe.workspace = true
 dp-bibliothek.workspace = true
 dp-l10n.workspace = true
+dp-schnitt = { workspace = true, optional = true }
+dc-begleit.workspace = true
 dc-heuristik.workspace = true
 dc-format.workspace = true
 

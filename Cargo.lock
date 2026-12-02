@@ -391,7 +391,7 @@ dependencies = [
  "regex",
  "rustc-hash 2.1.3",
  "shlex",
- "syn 3.0.10",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -686,16 +686,20 @@ checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
 name = "dashcam-player"
 version = "0.1.0"
 dependencies = [
+ "dc-begleit",
  "dc-format",
  "dc-heuristik",
  "dirs",
  "dp-bibliothek",
  "dp-l10n",
+ "dp-schnitt",
  "dp-wiedergabe",
  "eframe",
  "egui",
  "png",
  "rfd",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -747,6 +751,15 @@ version = "0.1.0"
 source = "git+https://github.com/DasPoseidon/dashcam-core?rev=1014d9e#1014d9ef3a097d86e37da7be76ee79917fdde7c7"
 dependencies = [
  "dc-io",
+]
+
+[[package]]
+name = "dc-schnitt"
+version = "0.1.0"
+source = "git+https://github.com/DasPoseidon/dashcam-core?rev=1014d9e#1014d9ef3a097d86e37da7be76ee79917fdde7c7"
+dependencies = [
+ "regex",
+ "serde",
 ]
 
 [[package]]
@@ -847,6 +860,14 @@ version = "0.1.0"
 dependencies = [
  "dp-wiedergabe",
  "serde_json",
+]
+
+[[package]]
+name = "dp-schnitt"
+version = "0.1.0"
+dependencies = [
+ "dc-schnitt",
+ "ffmpeg-next",
 ]
 
 [[package]]

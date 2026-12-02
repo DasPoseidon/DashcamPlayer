@@ -9,6 +9,8 @@ mod analyse;
 mod demo;
 mod fahrt;
 mod speicher;
+pub mod zeit;
+pub mod zuschnitt;
 
 pub use analyse::{AUSWERTER_VERSION, DateiAnalyse, HudPunkt, analysieren};
 pub use demo::demo;
@@ -107,10 +109,25 @@ fn dateien_finden(ordner: &Path, aus: &mut Vec<PathBuf>) {
 
 /// Ordner (rekursiv) einlesen. `speicher` = Zwischenspeicher (sonst wird alles neu ausgewertet).
 /// `fortschritt(fertig, gesamt)` wird nach jeder Datei aufgerufen.
+/// Wie eingelesen wird.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Optionen {
+    /// Größte Lücke zwischen Clips, die noch zur selben Fahrt zählt (s).
+    pub max_luecke_s: f64,
+    /// Telemetrie (GPS, Tesla-Daten, Ereignisse) auswerten; sonst nur Medieninfo.
+    pub telemetrie: bool,
+}
+
+impl Default for Optionen {
+    fn default() -> Self {
+        Self { max_luecke_s: 300.0, telemetrie: true }
+    }
+}
+
 pub fn einlesen(
     ordner: &Path,
     speicher: Option<&Speicher>,
-    max_luecke_s: f64,
+    optionen: &Optionen,
     fortschritt: &mut dyn FnMut(usize, usize),
 ) -> Bibliothek {
     let mut pfade = Vec::new();
@@ -130,11 +147,12 @@ pub fn einlesen(
     for (i, (pfad, name)) in pfade.iter().zip(&namen).enumerate() {
         let schluessel = aufnahme_schluessel(name);
         let rolle = erkenne_rolle(name).unwrap_or(Rolle::Front);
-        let telemetrie = match &schluessel {
-            Some(k) if mit_front.contains(k) => rolle == Rolle::Front,
-            Some(k) => schon.insert(k.clone()),
-            None => true,
-        };
+        let telemetrie = optionen.telemetrie
+            && match &schluessel {
+                Some(k) if mit_front.contains(k) => rolle == Rolle::Front,
+                Some(k) => schon.insert(k.clone()),
+                None => true,
+            };
         let (analyse, aus_speicher) = speicher::auswerten(speicher, pfad, telemetrie);
         if aus_speicher {
             bib.statistik.aus_speicher += 1;
@@ -168,7 +186,7 @@ pub fn einlesen(
         fortschritt(i + 1, pfade.len());
     }
     bib.statistik.dateien = bib.clips.len();
-    bib.fahrten = fahrt::bilden(&bib.clips, max_luecke_s, |c| {
+    bib.fahrten = fahrt::bilden(&bib.clips, optionen.max_luecke_s, |c| {
         c.einordnung.merkmal.starts_with("tesla:").then(|| tesla_events.get(&c.ordner()?).cloned().flatten()).flatten()
     });
     bib

@@ -104,9 +104,10 @@ Vergleichswerte aus dem Cloud-Container (nur CPU, 4 Kerne): 1 × 4K HEVC ≈ 0,8
 ```bash
 mkdir -p /tmp/fotos
 for s in de en; do for l in front raster bib; do
-  ./target/release/dashcam-player --demo --abspielen --sprache $s --layout $l --zeit 55 \
+  ./target/release/dashcam-player --demo --abspielen --ohne-einstellungen --sprache $s --layout $l --zeit 55 \
     --bildschirmfoto /tmp/fotos/demo_${s}_${l}.png
 done; done
+./target/release/dashcam-player --demo --ohne-einstellungen --fenster einstellungen --bildschirmfoto /tmp/fotos/einstellungen.png
 ./target/release/dashcam-player /pfad/zum/ordner --abspielen --nach-sekunden 15 --bildschirmfoto /tmp/fotos/echt.png
 ```
 
@@ -128,6 +129,20 @@ Wayland mit dem Nutzer zusammen – prüfen:
 - [ ] Tempo 0,25× bis 16× läuft ohne Absturz; Ende der Fahrt hält an
 - [ ] Fenster auf 900 × 600 verkleinern: nichts überlappt unbedienbar
 - [ ] CPU-Last während der Wiedergabe (`top`), Speicher nach 5 min Wiedergabe
+- [ ] Filter „Tag“ und „nur gesicherte“ in der Bibliothek
+- [ ] Einstellungen: jeder Schalter wirkt (z. B. „zuletzt geöffneten Ordner einlesen“ aus → Neustart startet leer)
+
+### 3.4 Zuschnitt (mit echten Clips, Ziel nach `/tmp`!)
+
+Im Player In-/Out-Punkt setzen (Tasten `I`/`O`), „Zuschnitt …“, Zielordner **unter `/tmp`** wählen, schneiden:
+
+- [ ] über eine Dateigrenze und über alle Perspektiven einer Aufnahme
+- [ ] Ergebnis spielt in einem anderen Player (`ffplay`, `mpv`) ab, Ton passt, Beginn am Schlüsselbild vor In
+- [ ] `.gps.json` daneben, Punkte passen zur Länge
+- [ ] zweiter Zuschnitt gleichen Namens → `_2` statt Überschreiben
+- [ ] Vergleich mit der Kommandozeile für einen echten Clip (Zeiten aus dem Fenster):
+      `ffmpeg -ss SS -i CLIP -t T -c copy -avoid_negative_ts make_zero /tmp/ref.mp4`, dann
+      `ffmpeg -i X -map 0 -c copy -f framecrc - | grep -v '^#software'` für beide Dateien vergleichen
 
 ## 4. Bericht
 

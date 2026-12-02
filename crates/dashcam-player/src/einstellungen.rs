@@ -1,0 +1,101 @@
+//! Einstellungen – eine JSON-Datei im Konfigurationsordner (`~/.config/dashcam-player/einstellungen.json`).
+//! Jede Automatik hat einen eigenen Schalter (Lastenheft L-17). Unbekannte oder fehlende Felder bekommen den
+//! Standardwert, damit ältere Dateien lesbar bleiben.
+
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Einstellungen {
+    /// `de`, `en` oder leer (Systemsprache).
+    pub sprache: Option<String>,
+    pub letzter_ordner: Option<PathBuf>,
+    pub zuschnitt_ziel: Option<PathBuf>,
+    pub zuschnitt_begleitdatei: bool,
+    /// Größte Lücke zwischen Clips, die noch zur selben Fahrt zählt (s).
+    pub max_luecke_s: f64,
+    pub automatik: Automatik,
+}
+
+/// Was der Player von sich aus tut – jedes einzeln abschaltbar.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Automatik {
+    /// Beim Start den zuletzt geöffneten Ordner wieder einlesen.
+    pub letzten_ordner_oeffnen: bool,
+    /// Ergebnisse des Einlesens zwischenspeichern (sonst jedes Mal neu auswerten).
+    pub zwischenspeicher: bool,
+    /// Telemetrie (GPS, Tesla-Daten) beim Einlesen auswerten.
+    pub telemetrie_lesen: bool,
+    /// Nach Auswahl einer Fahrt sofort abspielen.
+    pub sofort_abspielen: bool,
+}
+
+impl Default for Einstellungen {
+    fn default() -> Self {
+        Self {
+            sprache: None,
+            letzter_ordner: None,
+            zuschnitt_ziel: dirs::video_dir().map(|d| d.join("DashcamPlayer")),
+            zuschnitt_begleitdatei: true,
+            max_luecke_s: 300.0,
+            automatik: Automatik::default(),
+        }
+    }
+}
+
+impl Default for Automatik {
+    fn default() -> Self {
+        Self { letzten_ordner_oeffnen: true, zwischenspeicher: true, telemetrie_lesen: true, sofort_abspielen: false }
+    }
+}
+
+impl Einstellungen {
+    pub fn pfad() -> Option<PathBuf> {
+        dirs::config_dir().map(|d| d.join("dashcam-player").join("einstellungen.json"))
+    }
+
+    /// Lesen; bei fehlender oder kaputter Datei die Standardwerte.
+    pub fn laden(pfad: Option<&Path>) -> Self {
+        pfad.and_then(|p| std::fs::read_to_string(p).ok())
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default()
+    }
+
+    /// Atomar schreiben (erst Hilfsdatei, dann umbenennen).
+    pub fn speichern(&self, pfad: &Path) -> std::io::Result<()> {
+        if let Some(o) = pfad.parent() {
+            std::fs::create_dir_all(o)?;
+        }
+        let tmp = pfad.with_extension("json.tmp");
+        std::fs::write(&tmp, serde_json::to_string_pretty(self).expect("serialisierbar"))?;
+        std::fs::rename(tmp, pfad)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hin_und_zurueck_und_alte_dateien() {
+        let d = std::env::temp_dir().join(format!("dp-einst-{}", std::process::id()));
+        let p = d.join("e.json");
+        let mut e = Einstellungen::default();
+        e.automatik.sofort_abspielen = true;
+        e.sprache = Some("en".into());
+        e.speichern(&p).unwrap();
+        assert_eq!(Einstellungen::laden(Some(&p)), e);
+        // ältere Datei mit weniger Feldern
+        std::fs::write(&p, r#"{"sprache":"de","automatik":{"zwischenspeicher":false}}"#).unwrap();
+        let a = Einstellungen::laden(Some(&p));
+        assert_eq!(a.sprache.as_deref(), Some("de"));
+        assert!(!a.automatik.zwischenspeicher);
+        assert!(a.automatik.telemetrie_lesen);
+        // kaputte Datei → Standard
+        std::fs::write(&p, "{kaputt").unwrap();
+        assert_eq!(Einstellungen::laden(Some(&p)), Einstellungen::default());
+        std::fs::remove_dir_all(d).unwrap();
+    }
+}

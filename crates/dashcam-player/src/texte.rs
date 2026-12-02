@@ -33,18 +33,8 @@ pub fn ereignis(tr: &Uebersetzer, art: &FahrtEreignisArt) -> String {
 
 /// Uhrzeit aus Sekunden seit 1970 (Kamerazeit) als `TT.MM.JJJJ hh:mm:ss`.
 pub fn uhrzeit(s: f64) -> String {
-    let s = s.max(0.0) as i64;
-    let (tage, rest) = (s.div_euclid(86_400), s.rem_euclid(86_400));
-    let z = tage + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let tag = doy - (153 * mp + 2) / 5 + 1;
-    let monat = if mp < 10 { mp + 3 } else { mp - 9 };
-    let jahr = yoe + era * 400 + i64::from(monat <= 2);
-    format!("{tag:02}.{monat:02}.{jahr} {:02}:{:02}:{:02}", rest / 3600, rest / 60 % 60, rest % 60)
+    let (j, mo, t, h, mi, se) = dp_bibliothek::zeit::zerlegen(s);
+    format!("{t:02}.{mo:02}.{j} {h:02}:{mi:02}:{se:02}")
 }
 
 #[cfg(test)]
