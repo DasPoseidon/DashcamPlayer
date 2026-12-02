@@ -732,9 +732,18 @@ impl eframe::App for App {
                         _ => Color32::WHITE,
                     };
                     let text = format!("{}  {}", tr.dauer(e.t_s), texte::ereignis(&tr, &e.art));
-                    if ui.add(egui::Button::new(RichText::new(text).color(farbe)).frame(false)).clicked() {
-                        sprung = Some((e.t_s - 3.0).max(0.0));
-                    }
+                    ui.horizontal(|ui| {
+                        if ui
+                            .small_button(tr.t("In/Out"))
+                            .on_hover_text(tr.t("In- und Out-Punkt um das Ereignis setzen (10 s davor bis 5 s danach)"))
+                            .clicked()
+                        {
+                            self.marken = (Some((e.t_s - 10.0).max(0.0)), Some((e.t_s + 5.0).min(fahrt.dauer_s)));
+                        }
+                        if ui.add(egui::Button::new(RichText::new(text).color(farbe)).frame(false)).clicked() {
+                            sprung = Some((e.t_s - 3.0).max(0.0));
+                        }
+                    });
                 }
             });
         });
