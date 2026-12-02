@@ -73,6 +73,9 @@ pub struct App {
     karte: karte::Karte,
     /// Ergebnis von „Was war hier?“ (Fenster offen, solange `Some`).
     durchfahrten: Option<Vec<dp_bibliothek::orte::Durchfahrt>>,
+    /// Fenster „Alle Ereignisse“ (L-7.4) und Filter: gesichert, Parkmodus, G-Spitze, starkes Bremsen.
+    ereignisse_offen: bool,
+    ereignis_filter: [bool; 4],
     import: Option<import::Dialog>,
 }
 
@@ -132,9 +135,12 @@ impl App {
             lesezeichen_notiz: String::new(),
             karte: karte::Karte::neu(),
             durchfahrten: None,
+            ereignisse_offen: false,
+            ereignis_filter: [true; 4],
             import: None,
         };
         app.einstellungen_offen = start.fenster.as_deref() == Some("einstellungen");
+        app.ereignisse_offen = start.fenster.as_deref() == Some("ereignisse");
         if start.fenster.as_deref() == Some("import")
             && let Some(k) = start.ordner.as_deref().and_then(dp_import::untersuchen)
         {
@@ -828,6 +834,9 @@ impl eframe::App for App {
                 if ui.button(tr.t("Einstellungen")).clicked() {
                     self.einstellungen_offen = !self.einstellungen_offen;
                 }
+                if ui.add(egui::Button::new(tr.t("Ereignisse")).selected(self.ereignisse_offen)).clicked() {
+                    self.ereignisse_offen = !self.ereignisse_offen;
+                }
                 if ui.button(tr.t("Importieren …")).on_hover_text(tr.t("Ordner einer Speicherkarte wählen")).clicked()
                     && let Some(o) = rfd::FileDialog::new().pick_folder()
                 {
@@ -1485,6 +1494,62 @@ impl eframe::App for App {
                 self.durchfahrten = None;
                 self.karte.abfrage = None;
             }
+        }
+        // Alle Ereignisse der Bibliothek (L-7.4)
+        if self.ereignisse_offen {
+            use dp_bibliothek::FahrtEreignisArt as A;
+            let art = |a: &A| match a {
+                A::Gesichert(_) => 0,
+                A::Parkmodus => 1,
+                A::GSpitze { .. } => 2,
+                A::StarkesBremsen { .. } => 3,
+            };
+            let mut alle: Vec<(usize, &dp_bibliothek::FahrtEreignis, f64)> = bib
+                .fahrten
+                .iter()
+                .enumerate()
+                .flat_map(|(i, f)| f.ereignisse.iter().map(move |e| (i, e, f.start_s + e.t_s)))
+                .filter(|(_, e, _)| self.ereignis_filter[art(&e.art)])
+                .collect();
+            alle.sort_by(|a, b| b.2.total_cmp(&a.2));
+            let mut offen = true;
+            egui::Window::new(tr.t("Alle Ereignisse"))
+                .open(&mut offen)
+                .order(egui::Order::Foreground)
+                .pivot(egui::Align2::LEFT_TOP)
+                .default_pos(pos2(290.0, 60.0))
+                .default_size(vec2(440.0, 420.0))
+                .show(&ctx, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        for (i, name) in
+                            ["gesichert", "Parkmodus", "G-Kraft-Spitze", "starkes Bremsen"].into_iter().enumerate()
+                        {
+                            ui.checkbox(&mut self.ereignis_filter[i], tr.t(name));
+                        }
+                    });
+                    ui.label(RichText::new(tr.tn("{n} Ereignis", "{n} Ereignisse", alle.len())).color(Color32::GRAY));
+                    ui.separator();
+                    let zeile = ui.text_style_height(&egui::TextStyle::Body) + 6.0;
+                    egui::ScrollArea::vertical().auto_shrink([false, false]).show_rows(
+                        ui,
+                        zeile,
+                        alle.len(),
+                        |ui, bereich| {
+                            for (f, e, zeit) in &alle[bereich] {
+                                let farbe = match art(&e.art) {
+                                    0 | 1 => ORANGE,
+                                    3 => ROT,
+                                    _ => Color32::WHITE,
+                                };
+                                let text = format!("{}  {}", texte::uhrzeit(*zeit), texte::ereignis(&tr, &e.art));
+                                if ui.add(egui::Button::new(RichText::new(text).color(farbe)).frame(false)).clicked() {
+                                    wechsel = Some((*f, (e.t_s - 3.0).max(0.0)));
+                                }
+                            }
+                        },
+                    );
+                });
+            self.ereignisse_offen = offen;
         }
         if let Some((f, z)) = wechsel {
             if f == w.fahrt {

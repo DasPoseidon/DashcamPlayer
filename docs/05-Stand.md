@@ -12,7 +12,7 @@ Rechnern mit echten Clips steht der Test noch aus (`03-Testanleitung-Desktop.md`
 | L-4 Zeitleiste | ◐ | durchgehend, Lücken, „nur GPS“-Abschnitte, Ereignisse, Lesezeichen, In/Out, Tempokurve ✔; weitere Diagramme |
 | L-5 GPS & Karte | ◐ | Strecke nach Tempo, Marker, Klick springt, Bereinigung (Kern), Online-Kacheln nach Zustimmung ✔; Offline-Karten, Ortsnamen, Korrektur von Hand, Quellenanzeige |
 | L-6 Telemetrie | ◐ | Tesla (Tempo, Gang, Lenkung, Blinker, Bremse, Autopilot), Novatek-GPS, HUD, km/h oder mph ✔; OCR-Rückfall in der Oberfläche |
-| L-7 Sicherungen, Ereignisse | ◐ | Ordner/Namen/Tesla-Grund, nachgesichert, G-Spitzen, starkes Bremsen ✔; Schwellen einstellbar, Liste über alle Fahrten |
+| L-7 Sicherungen, Ereignisse | ◐ | Ordner/Namen/Tesla-Grund, nachgesichert, G-Spitzen, starkes Bremsen, Liste über alle Fahrten mit Filter ✔; Schwellen einstellbar |
 | L-8 Filtern, Suchen | ◐ | Tag, nur gesicherte ✔; Kalender, Orte, Freitext |
 | L-9 „Was war hier?“ | ✔ | Zeitraum-Schieber |
 | L-10 Durchfahrten vergleichen | – | |

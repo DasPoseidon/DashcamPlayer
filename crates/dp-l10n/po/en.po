@@ -595,3 +595,12 @@ msgstr "{n} telemetry sidecar file written"
 
 msgid "{n} Begleitdateien mit Telemetrie geschrieben"
 msgstr "{n} telemetry sidecar files written"
+
+msgid "Alle Ereignisse"
+msgstr "All events"
+
+msgid "{n} Ereignis"
+msgstr "{n} event"
+
+msgid "{n} Ereignisse"
+msgstr "{n} events"
