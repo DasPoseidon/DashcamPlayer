@@ -52,7 +52,7 @@ impl FfmpegDekoder {
         let bilder_je_s = if rate.denominator() > 0 && rate.numerator() > 0 { f64::from(rate) } else { 30.0 };
         let kontext = ff::codec::context::Context::from_parameters(strom.parameters()).map_err(f)?;
         let mut dekoder = kontext.decoder().video().map_err(f)?;
-        let _ = dekoder.set_threading(ff::threading::Config { kind: ff::threading::Type::Frame, count: 0 });
+        dekoder.set_threading(ff::threading::Config { kind: ff::threading::Type::Frame, count: 0 });
         let (b, h) = (dekoder.width(), dekoder.height());
         let (zb, zh) = match max_breite {
             Some(m) if m < b && m > 0 => (m & !1, ((u64::from(h) * u64::from(m) / u64::from(b)) as u32).max(2) & !1),
