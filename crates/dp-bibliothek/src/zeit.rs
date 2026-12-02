@@ -21,6 +21,28 @@ pub fn tag(s: f64) -> i64 {
     (s.max(0.0) as i64).div_euclid(86_400)
 }
 
+/// Tag (Tage seit 1970) eines Datums – Umkehrung von [`zerlegen`].
+pub fn tag_aus_datum(jahr: i64, monat: i64, tag: i64) -> i64 {
+    let j = if monat <= 2 { jahr - 1 } else { jahr };
+    let era = j.div_euclid(400);
+    let yoe = j - era * 400;
+    let mp = (monat + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + tag - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// Wochentag eines Tages (0 = Montag … 6 = Sonntag).
+pub fn wochentag(tag: i64) -> i64 {
+    (tag + 3).rem_euclid(7)
+}
+
+/// Tage im Monat.
+pub fn tage_im_monat(jahr: i64, monat: i64) -> i64 {
+    let (j, m) = if monat == 12 { (jahr + 1, 1) } else { (jahr, monat + 1) };
+    tag_aus_datum(j, m, 1) - tag_aus_datum(jahr, monat, 1)
+}
+
 /// `JJJJ-MM-TT_hh-mm-ss` – für Dateinamen.
 pub fn dateiname(s: f64) -> String {
     let (j, mo, t, h, mi, se) = zerlegen(s);
@@ -35,5 +57,13 @@ mod tests {
         assert_eq!(super::dateiname(0.0), "1970-01-01_00-00-00");
         assert_eq!(super::tag(86_399.0), 0);
         assert_eq!(super::tag(86_400.0), 1);
+        for t in [0, 59, 60, 365, 11_016, 20_420, 20_785, -1] {
+            let (j, m, d, ..) = super::zerlegen(t.max(0) as f64 * 86_400.0);
+            assert_eq!(super::tag_aus_datum(j, m, d), t.max(0));
+        }
+        assert_eq!(super::wochentag(0), 3, "1.1.1970 war ein Donnerstag");
+        assert_eq!(super::wochentag(super::tag_aus_datum(2026, 12, 2)), 2, "2.12.2026 ist ein Mittwoch");
+        assert_eq!(super::tage_im_monat(2024, 2), 29);
+        assert_eq!(super::tage_im_monat(2026, 12), 31);
     }
 }

@@ -65,8 +65,14 @@ pub struct App {
     marken: (Option<f64>, Option<f64>),
     zuschnitt: Option<zuschnitt::Dialog>,
     /// Bibliothek filtern: nur dieser Tag (Tage seit 1970), nur gesicherte Fahrten.
-    filter_tag: Option<i64>,
-    nur_gesicherte: bool,
+    filter: dp_bibliothek::filter::Filter,
+    /// Filter „nur im Kartenausschnitt“ (der Ausschnitt kommt jedes Bild aus der Karte).
+    filter_ausschnitt: bool,
+    /// Kalender offen: gezeigter Monat (Jahr, Monat).
+    kalender: Option<(i64, i64)>,
+    /// Benannte Orte (L-8.3) und der gerade anzulegende (Breite, Länge, Radius, Name).
+    orte: crate::benannte_orte::Ortsliste,
+    neuer_ort: Option<(f64, f64, f64, String)>,
     kartensuche: import::Kartensuche,
     lesezeichen: Lesezeichenliste,
     verworfen: crate::vorschlaege::Verworfen,
@@ -149,8 +155,15 @@ impl App {
             stand_lauf: None,
             marken: (None, None),
             zuschnitt: None,
-            filter_tag: None,
-            nur_gesicherte: false,
+            filter: Default::default(),
+            filter_ausschnitt: false,
+            kalender: None,
+            orte: crate::benannte_orte::Ortsliste::laden(if start.ohne_einstellungen {
+                None
+            } else {
+                crate::benannte_orte::Ortsliste::pfad()
+            }),
+            neuer_ort: None,
             kartensuche: import::Kartensuche::neu(),
             lesezeichen: Lesezeichenliste::laden(if start.ohne_einstellungen {
                 None
@@ -185,6 +198,15 @@ impl App {
         };
         app.einstellungen_offen = start.fenster.as_deref() == Some("einstellungen");
         app.ereignisse_offen = start.fenster.as_deref() == Some("ereignisse");
+        if start.fenster.as_deref() == Some("kalender") {
+            app.kalender = Some((2026, 11));
+            app.orte.alle.push(dp_bibliothek::filter::Ort {
+                name: "Demo-Nord".into(),
+                lat: 51.51,
+                lon: 7.5,
+                radius_m: 150.0,
+            });
+        }
         if start.fenster.as_deref() == Some("import")
             && let Some(k) = start.ordner.as_deref().and_then(dp_import::untersuchen)
         {
@@ -269,7 +291,7 @@ impl App {
         self.ist_bibliothek = false;
         self.einstellungen.letzter_ordner = Some(ordner.clone());
         self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
-        self.filter_tag = None;
+        self.filter.tag = None;
         self.lesen(vec![ordner], ctx, false);
     }
 
@@ -278,7 +300,7 @@ impl App {
         self.ordner = None;
         self.ist_bibliothek = true;
         if !auffrischen {
-            self.filter_tag = None;
+            self.filter.tag = None;
             self.stand = None;
         }
         self.lesen(self.einstellungen.bibliotheksordner.clone(), ctx, auffrischen);
@@ -699,27 +721,29 @@ impl App {
         if let Some(o) = &self.ordner {
             ui.label(RichText::new(o.display().to_string()).color(Color32::GRAY).small());
         }
-        ui.label(RichText::new(tr.tn("{n} Fahrt", "{n} Fahrten", n)).color(Color32::GRAY));
-        if let Some(b) = &self.bibliothek {
-            // Filter: Tag und „nur gesicherte“
-            let mut tage: Vec<(i64, usize)> = Vec::new();
-            for f in &b.fahrten {
-                let tag = zeit::tag(f.start_s);
-                match tage.iter_mut().find(|(t, _)| *t == tag) {
-                    Some((_, n)) => *n += 1,
-                    None => tage.push((tag, 1)),
-                }
-            }
-            let tag_text = |t: i64| texte::uhrzeit(t as f64 * 86_400.0)[..10].to_owned();
-            egui::ComboBox::from_id_salt("tag")
-                .selected_text(self.filter_tag.map_or_else(|| tr.t("Alle Tage").to_owned(), tag_text))
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.filter_tag, None, tr.t("Alle Tage"));
-                    for (t, n) in &tage {
-                        ui.selectable_value(&mut self.filter_tag, Some(*t), format!("{} ({n})", tag_text(*t)));
-                    }
-                });
-            ui.checkbox(&mut self.nur_gesicherte, tr.t("nur gesicherte"));
+        let mut filter = self.filter.clone();
+        if self.filter_ausschnitt {
+            filter.ausschnitt = self.karte.ausschnitt;
+        }
+        let passend: Vec<usize> = self.bibliothek.as_ref().map_or_else(Vec::new, |b| {
+            (0..b.fahrten.len())
+                .filter(|&i| {
+                    let f = &b.fahrten[i];
+                    let texte = if filter.text.trim().is_empty() { Vec::new() } else { self.fahrt_texte(f) };
+                    filter.passt(f, &texte)
+                })
+                .collect()
+        });
+        ui.label(
+            RichText::new(if filter.aktiv() {
+                tr.tf("{m} von {n} Fahrten", &[("m", passend.len().to_string()), ("n", n.to_string())])
+            } else {
+                tr.tn("{n} Fahrt", "{n} Fahrten", n)
+            })
+            .color(Color32::GRAY),
+        );
+        if self.bibliothek.is_some() {
+            self.filter_ui(ui);
         }
         ui.separator();
         egui::ScrollArea::vertical().show(ui, |ui| {
@@ -730,13 +754,11 @@ impl App {
             if b.fahrten.is_empty() {
                 ui.label(tr.t("Keine Fahrten. Ordner mit Dashcam-Videos öffnen oder die Demo starten."));
             }
-            let sichtbar = |f: &dp_bibliothek::Fahrt| {
-                self.filter_tag.is_none_or(|t| zeit::tag(f.start_s) == t) && (!self.nur_gesicherte || f.gesichert())
-            };
-            if !b.fahrten.is_empty() && !b.fahrten.iter().any(sichtbar) {
+            if !b.fahrten.is_empty() && passend.is_empty() {
                 ui.label(RichText::new(tr.t("Keine Fahrt passt zum Filter.")).color(Color32::GRAY));
             }
-            for (i, f) in b.fahrten.iter().enumerate().filter(|(_, f)| sichtbar(f)) {
+            for &i in &passend {
+                let f = &b.fahrten[i];
                 let aktiv = self.wiedergabe.as_ref().is_some_and(|w| w.fahrt == i);
                 let mut text = format!(
                     "{}\n{} · {}",
@@ -752,6 +774,150 @@ impl App {
                 }
             }
         });
+    }
+
+    /// Durchsuchbare Texte einer Fahrt: Datum, Notizen der Lesezeichen, durchfahrene Orte, Ereignisse.
+    fn fahrt_texte(&self, f: &dp_bibliothek::Fahrt) -> Vec<String> {
+        let mut t = vec![texte::uhrzeit(f.start_s)];
+        t.extend(self.lesezeichen.zwischen(f.start_s, f.start_s + f.dauer_s).map(|l| l.notiz.clone()));
+        t.extend(self.orte.alle.iter().filter(|o| dp_bibliothek::filter::durch_ort(f, o)).map(|o| o.name.clone()));
+        t.extend(f.ereignisse.iter().map(|e| texte::ereignis(&self.tr, &e.art)));
+        t
+    }
+
+    /// Suche, Kalender und weitere Filter über der Fahrtenliste.
+    fn filter_ui(&mut self, ui: &mut egui::Ui) {
+        let tr = self.tr.clone();
+        let Some(b) = &self.bibliothek else { return };
+        ui.add(
+            egui::TextEdit::singleline(&mut self.filter.text)
+                .hint_text(tr.t("Suchen: Datum, Notiz, Ort, Ereignis …"))
+                .desired_width(f32::INFINITY),
+        );
+        // Tag: Kalender
+        let tage = dp_bibliothek::filter::je_tag(&b.fahrten);
+        ui.horizontal(|ui| {
+            let text = self
+                .filter
+                .tag
+                .map_or_else(|| tr.t("Alle Tage").to_owned(), |t| texte::uhrzeit(t as f64 * 86_400.0)[..10].to_owned());
+            if ui
+                .add(egui::Button::new(text).selected(self.kalender.is_some()))
+                .on_hover_text(tr.t("Kalender"))
+                .clicked()
+            {
+                self.kalender = match self.kalender {
+                    Some(_) => None,
+                    None => {
+                        let tag = self.filter.tag.or_else(|| tage.keys().next_back().copied()).unwrap_or(0);
+                        let (j, m, ..) = zeit::zerlegen(tag as f64 * 86_400.0);
+                        Some((j, m))
+                    }
+                };
+            }
+            if self.filter.tag.is_some() && ui.small_button(tr.t("Alle Tage")).clicked() {
+                self.filter.tag = None;
+            }
+        });
+        if let Some(monat) = &mut self.kalender {
+            kalender(ui, &tr, monat, &tage, &mut self.filter.tag);
+        }
+        ui.checkbox(&mut self.filter.nur_gesicherte, tr.t("nur gesicherte"));
+        let offen = self.start.fenster.as_deref() == Some("kalender");
+        egui::CollapsingHeader::new(tr.t("Weitere Filter")).id_salt("weitere_filter").default_open(offen).show(
+            ui,
+            |ui| {
+                let gewaehlt = self.filter.ort.as_ref().map(|o| o.name.clone());
+                ui.horizontal(|ui| {
+                    egui::ComboBox::from_id_salt("ort")
+                        .selected_text(gewaehlt.clone().unwrap_or_else(|| tr.t("Alle Orte").to_owned()))
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.filter.ort, None, tr.t("Alle Orte"));
+                            for o in &self.orte.alle {
+                                ui.selectable_value(&mut self.filter.ort, Some(o.clone()), &o.name);
+                            }
+                        });
+                    if let Some(name) = &gewaehlt
+                        && ui.small_button(tr.t("Ort löschen")).clicked()
+                    {
+                        self.meldung = self.orte.entfernen(name).err();
+                        self.filter.ort = None;
+                    }
+                });
+                if self.orte.alle.is_empty() {
+                    ui.label(
+                        RichText::new(tr.t("Orte anlegen: Rechtsklick in die Karte, „Als Ort speichern …“."))
+                            .color(Color32::GRAY)
+                            .small(),
+                    );
+                }
+                ui.checkbox(&mut self.filter_ausschnitt, tr.t("nur im Kartenausschnitt"));
+                ui.checkbox(&mut self.filter.mit_ereignis, tr.t("mit Ereignissen"));
+                ui.horizontal(|ui| {
+                    let mut an = self.filter.tempo_ab_kmh.is_some();
+                    if ui.checkbox(&mut an, tr.t("schneller als")).changed() {
+                        self.filter.tempo_ab_kmh = an.then_some(100.0);
+                    }
+                    if let Some(v) = &mut self.filter.tempo_ab_kmh {
+                        ui.add(egui::DragValue::new(v).range(10.0..=300.0).speed(1.0).suffix(" km/h"));
+                    }
+                });
+                ui.horizontal(|ui| {
+                    let mut an = self.filter.dauer_ab_s.is_some();
+                    if ui.checkbox(&mut an, tr.t("länger als")).changed() {
+                        self.filter.dauer_ab_s = an.then_some(600.0);
+                    }
+                    if let Some(d) = &mut self.filter.dauer_ab_s {
+                        let mut min = *d / 60.0;
+                        if ui.add(egui::DragValue::new(&mut min).range(1.0..=600.0).speed(1.0).suffix(" min")).changed()
+                        {
+                            *d = min * 60.0;
+                        }
+                    }
+                });
+            },
+        );
+        if (self.filter.aktiv() || self.filter_ausschnitt) && ui.button(tr.t("Filter zurücksetzen")).clicked() {
+            self.filter = Default::default();
+            self.filter_ausschnitt = false;
+        }
+    }
+
+    /// Fenster „Ort speichern“ nach Rechtsklick in die Karte.
+    fn fenster_ort(&mut self, ctx: &egui::Context) {
+        let tr = self.tr.clone();
+        let Some((lat, lon, radius, name)) = &mut self.neuer_ort else { return };
+        let (mut speichern_, mut abbrechen) = (false, false);
+        egui::Window::new(tr.t("Als Ort speichern"))
+            .order(egui::Order::Foreground)
+            .collapsible(false)
+            .resizable(false)
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(tr.t("Name"));
+                    let r = ui.text_edit_singleline(name);
+                    r.request_focus();
+                    speichern_ |= r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                });
+                ui.horizontal(|ui| {
+                    ui.label(tr.t("Radius"));
+                    ui.add(egui::DragValue::new(radius).range(10.0..=5000.0).speed(5.0).suffix(" m"));
+                });
+                ui.label(RichText::new(format!("{lat:.5}, {lon:.5}")).color(Color32::GRAY).small());
+                ui.horizontal(|ui| {
+                    speichern_ |=
+                        ui.add_enabled(!name.trim().is_empty(), egui::Button::new(tr.t("Speichern"))).clicked();
+                    abbrechen = ui.button(tr.t("Abbrechen")).clicked();
+                });
+            });
+        if speichern_ && !name.trim().is_empty() {
+            let ort = dp_bibliothek::filter::Ort { name: name.clone(), lat: *lat, lon: *lon, radius_m: *radius };
+            self.meldung = self.orte.anlegen(ort.clone()).err();
+            self.filter.ort = Some(dp_bibliothek::filter::Ort { name: ort.name.trim().to_owned(), ..ort });
+            self.neuer_ort = None;
+        } else if abbrechen {
+            self.neuer_ort = None;
+        }
     }
 
     /// Ort der Offline-Karte (Kommandozeile oder Zwischenspeicher).
@@ -1044,6 +1210,72 @@ impl App {
     }
 }
 
+/// Monatskalender: Tage mit Fahrten hervorgehoben, Klick wählt den Tag (noch einmal: alle Tage).
+fn kalender(
+    ui: &mut egui::Ui,
+    tr: &Uebersetzer,
+    monat: &mut (i64, i64),
+    tage: &std::collections::BTreeMap<i64, usize>,
+    gewaehlt: &mut Option<i64>,
+) {
+    const MONATE: [&str; 12] = [
+        "Januar",
+        "Februar",
+        "März",
+        "April",
+        "Mai",
+        "Juni",
+        "Juli",
+        "August",
+        "September",
+        "Oktober",
+        "November",
+        "Dezember",
+    ];
+    const WOCHENTAGE: [&str; 7] = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
+    let (j, m) = *monat;
+    ui.horizontal(|ui| {
+        if ui.small_button("‹").on_hover_text(tr.t("Voriger Monat")).clicked() {
+            *monat = if m == 1 { (j - 1, 12) } else { (j, m - 1) };
+        }
+        ui.label(RichText::new(format!("{} {j}", tr.t(MONATE[(m - 1) as usize]))).strong());
+        if ui.small_button("›").on_hover_text(tr.t("Nächster Monat")).clicked() {
+            *monat = if m == 12 { (j + 1, 1) } else { (j, m + 1) };
+        }
+    });
+    let erster = zeit::tag_aus_datum(j, m, 1);
+    let versatz = zeit::wochentag(erster);
+    egui::Grid::new("kalender").spacing(vec2(2.0, 2.0)).min_col_width(26.0).show(ui, |ui| {
+        for w in WOCHENTAGE {
+            ui.label(RichText::new(tr.t(w)).small().color(Color32::GRAY));
+        }
+        ui.end_row();
+        for _ in 0..versatz {
+            ui.label("");
+        }
+        for d in 0..zeit::tage_im_monat(j, m) {
+            let tag = erster + d;
+            let n = tage.get(&tag).copied().unwrap_or(0);
+            let mut knopf = egui::Button::new(RichText::new((d + 1).to_string()).small())
+                .min_size(vec2(26.0, 20.0))
+                .selected(*gewaehlt == Some(tag));
+            if n > 0 && *gewaehlt != Some(tag) {
+                knopf = knopf.fill(Color32::from_rgb(30, 70, 110));
+            }
+            let r = ui.add_enabled(n > 0, knopf);
+            if r.clicked() {
+                *gewaehlt = if *gewaehlt == Some(tag) { None } else { Some(tag) };
+            }
+            if n > 0 {
+                r.on_hover_text(tr.tn("{n} Fahrt", "{n} Fahrten", n));
+            }
+            if (versatz + d) % 7 == 6 {
+                ui.end_row();
+            }
+        }
+    });
+}
+
 fn png_speichern(ziel: &std::path::Path, bild: &egui::ColorImage) -> Result<(), String> {
     let datei = std::fs::File::create(ziel).map_err(|e| format!("{}: {e}", ziel.display()))?;
     let mut enc = png::Encoder::new(std::io::BufWriter::new(datei), bild.width() as u32, bild.height() as u32);
@@ -1318,6 +1550,7 @@ impl eframe::App for App {
         self.bildschirmfoto(&ctx);
         self.fenster_einstellungen(&ctx);
         self.fenster_import(&ctx);
+        self.fenster_ort(&ctx);
         self.beobachten(&ctx);
         let tr = self.tr.clone();
 
@@ -1468,7 +1701,10 @@ impl eframe::App for App {
                                     }
                                 }
                             });
-                            if aktion.zustimmen {
+                            if let Some((la, lo, r)) = aktion.ort_anlegen {
+                    self.neuer_ort = Some((la, lo, r, String::new()));
+                }
+                if aktion.zustimmen {
                                 self.einstellungen.online_karte = true;
                                 self.karte.quelle(true, offline_karte.as_deref(), ui.ctx());
                                 self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());

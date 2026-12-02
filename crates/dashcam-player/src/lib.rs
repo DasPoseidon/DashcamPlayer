@@ -3,6 +3,7 @@
 
 mod ansicht;
 mod app;
+mod benannte_orte;
 mod dialog;
 mod einstellungen;
 mod import;

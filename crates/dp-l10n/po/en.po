@@ -736,3 +736,114 @@ msgstr "Video"
 
 msgid "Menü"
 msgstr "Menu"
+
+msgid "Suchen: Datum, Notiz, Ort, Ereignis …"
+msgstr "Search: date, note, place, event …"
+
+msgid "Kalender"
+msgstr "Calendar"
+
+msgid "Weitere Filter"
+msgstr "More filters"
+
+msgid "Alle Orte"
+msgstr "All places"
+
+msgid "Ort löschen"
+msgstr "Delete place"
+
+msgid "Orte anlegen: Rechtsklick in die Karte, „Als Ort speichern …“."
+msgstr "Add places: right-click the map, “Save as place …”."
+
+msgid "nur im Kartenausschnitt"
+msgstr "only in the visible map area"
+
+msgid "mit Ereignissen"
+msgstr "with events"
+
+msgid "schneller als"
+msgstr "faster than"
+
+msgid "länger als"
+msgstr "longer than"
+
+msgid "Filter zurücksetzen"
+msgstr "Reset filters"
+
+msgid "Als Ort speichern"
+msgstr "Save as place"
+
+msgid "Als Ort speichern …"
+msgstr "Save as place …"
+
+msgid "Name"
+msgstr "Name"
+
+msgid "Speichern"
+msgstr "Save"
+
+msgid "Voriger Monat"
+msgstr "Previous month"
+
+msgid "Nächster Monat"
+msgstr "Next month"
+
+msgid "{m} von {n} Fahrten"
+msgstr "{m} of {n} trips"
+
+msgid "Januar"
+msgstr "January"
+
+msgid "Februar"
+msgstr "February"
+
+msgid "März"
+msgstr "March"
+
+msgid "April"
+msgstr "April"
+
+msgid "Mai"
+msgstr "May"
+
+msgid "Juni"
+msgstr "June"
+
+msgid "Juli"
+msgstr "July"
+
+msgid "August"
+msgstr "August"
+
+msgid "September"
+msgstr "September"
+
+msgid "Oktober"
+msgstr "October"
+
+msgid "November"
+msgstr "November"
+
+msgid "Dezember"
+msgstr "December"
+
+msgid "Mo"
+msgstr "Mo"
+
+msgid "Di"
+msgstr "Tu"
+
+msgid "Mi"
+msgstr "We"
+
+msgid "Do"
+msgstr "Th"
+
+msgid "Fr"
+msgstr "Fr"
+
+msgid "Sa"
+msgstr "Sa"
+
+msgid "So"
+msgstr "Su"

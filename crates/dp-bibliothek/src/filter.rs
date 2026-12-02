@@ -1,0 +1,164 @@
+//! Fahrten filtern und suchen (Lastenheft L-8): Tag, gesichert, benannter Ort, Kartenausschnitt, Ereignisse,
+//! Tempo, Dauer und Freitext.
+
+use crate::{Fahrt, FahrtEreignisArt, zeit};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// Ein benannter Ort: Punkt und Radius (L-8.3).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Ort {
+    pub name: String,
+    pub lat: f64,
+    pub lon: f64,
+    pub radius_m: f64,
+}
+
+/// Rechteck (Breite/Länge): (Süd, West, Nord, Ost).
+pub type Rechteck = (f64, f64, f64, f64);
+
+/// Alle Bedingungen; was `None`/`false`/leer ist, filtert nicht.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Filter {
+    /// Tag (Tage seit 1970).
+    pub tag: Option<i64>,
+    pub nur_gesicherte: bool,
+    /// Fahrt führt durch diesen Ort.
+    pub ort: Option<Ort>,
+    /// Fahrt hat einen Punkt in diesem Ausschnitt.
+    pub ausschnitt: Option<Rechteck>,
+    /// Fahrt hat ein Ereignis (G-Spitze, Bremsen, Ausweichen, Sicherung, Parkmodus).
+    pub mit_ereignis: bool,
+    /// Höchsttempo mindestens so hoch (km/h).
+    pub tempo_ab_kmh: Option<f64>,
+    /// Dauer mindestens (s).
+    pub dauer_ab_s: Option<f64>,
+    /// Alle Wörter müssen in den Texten der Fahrt vorkommen (Groß-/Kleinschreibung egal).
+    pub text: String,
+}
+
+/// Abstand zweier Punkte in m (für kurze Strecken genau genug).
+pub fn abstand_m(a: (f64, f64), b: (f64, f64)) -> f64 {
+    let dy = (b.0 - a.0) * 111_195.0;
+    let dx = (b.1 - a.1) * 111_195.0 * ((a.0 + b.0) / 2.0).to_radians().cos();
+    dx.hypot(dy)
+}
+
+/// Führt die Fahrt durch den Ort (ein GPS-Punkt im Radius)?
+pub fn durch_ort(f: &Fahrt, o: &Ort) -> bool {
+    f.gps.iter().any(|p| abstand_m((p.lat, p.lon), (o.lat, o.lon)) <= o.radius_m)
+}
+
+/// Hat die Fahrt einen GPS-Punkt im Rechteck?
+pub fn im_ausschnitt(f: &Fahrt, r: Rechteck) -> bool {
+    f.gps.iter().any(|p| p.lat >= r.0 && p.lat <= r.2 && p.lon >= r.1 && p.lon <= r.3)
+}
+
+/// Höchsttempo (GPS oder Fahrzeug).
+pub fn hoechsttempo(f: &Fahrt) -> Option<f64> {
+    f.gps.iter().filter_map(|p| p.kmh).chain(f.hud.iter().filter_map(|h| h.kmh)).reduce(f64::max)
+}
+
+fn hat_ereignis(f: &Fahrt) -> bool {
+    f.ereignisse.iter().any(|e| {
+        matches!(
+            e.art,
+            FahrtEreignisArt::Gesichert(_)
+                | FahrtEreignisArt::Parkmodus
+                | FahrtEreignisArt::GSpitze { .. }
+                | FahrtEreignisArt::StarkesBremsen { .. }
+                | FahrtEreignisArt::Ausweichen { .. }
+        )
+    })
+}
+
+impl Filter {
+    /// Filtert irgendetwas?
+    pub fn aktiv(&self) -> bool {
+        !self.text.trim().is_empty() || Self { text: String::new(), ..self.clone() } != Self::default()
+    }
+
+    /// Passt die Fahrt? `texte`: durchsuchbare Texte der Fahrt (Datum, Notizen, Ortsnamen, Gründe …).
+    pub fn passt(&self, f: &Fahrt, texte: &[String]) -> bool {
+        self.tag.is_none_or(|t| zeit::tag(f.start_s) == t)
+            && (!self.nur_gesicherte || f.gesichert())
+            && self.ort.as_ref().is_none_or(|o| durch_ort(f, o))
+            && self.ausschnitt.is_none_or(|r| im_ausschnitt(f, r))
+            && (!self.mit_ereignis || hat_ereignis(f))
+            && self.tempo_ab_kmh.is_none_or(|v| hoechsttempo(f).is_some_and(|h| h >= v))
+            && self.dauer_ab_s.is_none_or(|d| f.dauer_s >= d)
+            && text_passt(&self.text, texte)
+    }
+}
+
+/// Alle Wörter der Suche kommen in einem der Texte vor (ohne Groß-/Kleinschreibung).
+pub fn text_passt(suche: &str, texte: &[String]) -> bool {
+    let klein: Vec<String> = texte.iter().map(|t| t.to_lowercase()).collect();
+    suche.split_whitespace().all(|w| {
+        let w = w.to_lowercase();
+        klein.iter().any(|t| t.contains(&w))
+    })
+}
+
+/// Fahrten je Tag (Tage seit 1970) – für den Kalender.
+pub fn je_tag(fahrten: &[Fahrt]) -> BTreeMap<i64, usize> {
+    let mut m = BTreeMap::new();
+    for f in fahrten {
+        *m.entry(zeit::tag(f.start_s)).or_insert(0) += 1;
+    }
+    m
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fahrt(start: f64) -> Fahrt {
+        crate::demo().fahrten[0].clone().mit_start(start)
+    }
+
+    impl Fahrt {
+        fn mit_start(mut self, s: f64) -> Self {
+            self.start_s = s;
+            self
+        }
+    }
+
+    #[test]
+    fn bedingungen() {
+        let f = fahrt(1_795_887_663.0);
+        let leer = Filter::default();
+        assert!(!leer.aktiv());
+        assert!(leer.passt(&f, &[]));
+        let tag = zeit::tag(f.start_s);
+        assert!(Filter { tag: Some(tag), ..Default::default() }.passt(&f, &[]));
+        assert!(!Filter { tag: Some(tag + 1), ..Default::default() }.passt(&f, &[]));
+        // Demo-Runde um 51,5° N / 7,5° O mit Radius ~1,1 km
+        let mitte = Ort { name: "Mitte".into(), lat: 51.5, lon: 7.5, radius_m: 300.0 };
+        let rand = Ort { name: "Rand".into(), lat: 51.51, lon: 7.5, radius_m: 100.0 };
+        assert!(!Filter { ort: Some(mitte), ..Default::default() }.passt(&f, &[]));
+        assert!(Filter { ort: Some(rand), ..Default::default() }.passt(&f, &[]));
+        assert!(Filter { ausschnitt: Some((51.505, 7.49, 51.52, 7.51)), ..Default::default() }.passt(&f, &[]));
+        assert!(!Filter { ausschnitt: Some((52.0, 7.0, 52.1, 7.1)), ..Default::default() }.passt(&f, &[]));
+        assert!(Filter { mit_ereignis: true, ..Default::default() }.passt(&f, &[]));
+        assert!(Filter { tempo_ab_kmh: Some(75.0), ..Default::default() }.passt(&f, &[]));
+        assert!(!Filter { tempo_ab_kmh: Some(90.0), ..Default::default() }.passt(&f, &[]));
+        assert!(!Filter { dauer_ab_s: Some(600.0), ..Default::default() }.passt(&f, &[]));
+        let texte = vec!["28.11.2026".to_owned(), "Baustelle an der Brücke".to_owned()];
+        let suche = |t: &str| Filter { text: t.into(), ..Default::default() };
+        assert!(suche("brücke").passt(&f, &texte));
+        assert!(suche("  baustelle 28.11 ").passt(&f, &texte));
+        assert!(!suche("baustelle tunnel").passt(&f, &texte));
+        assert!(!suche("   ").aktiv());
+        assert!(suche("x").aktiv());
+    }
+
+    #[test]
+    fn abstand_und_tage() {
+        assert!((abstand_m((51.5, 7.5), (51.501, 7.5)) - 111.2).abs() < 0.5);
+        let f = [fahrt(0.0), fahrt(3600.0), fahrt(86_400.0 * 3.0)];
+        let m = je_tag(&f);
+        assert_eq!(m.get(&0), Some(&2));
+        assert_eq!(m.get(&3), Some(&1));
+    }
+}

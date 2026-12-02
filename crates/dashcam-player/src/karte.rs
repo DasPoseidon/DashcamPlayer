@@ -92,6 +92,8 @@ pub struct Aktion {
     pub zustimmen: bool,
     /// „Was war hier?“ für (Breite, Länge, Radius in m).
     pub was_war_hier: Option<(f64, f64, f64)>,
+    /// Benannten Ort anlegen bei (Breite, Länge, Radius in m).
+    pub ort_anlegen: Option<(f64, f64, f64)>,
 }
 
 /// Zustand der Karte (bleibt zwischen den Bildern erhalten).
@@ -106,6 +108,8 @@ pub struct Karte {
     zoom: f64,
     mitte: (f64, f64),
     pub folgen: bool,
+    /// Zuletzt gezeigter Ausschnitt (Süd, West, Nord, Ost) – für den Filter „im Kartenausschnitt“.
+    pub ausschnitt: Option<dp_bibliothek::filter::Rechteck>,
     /// Für welche Spur die Ansicht zuletzt eingepasst wurde.
     eingepasst: Option<(usize, u64)>,
     kacheln: Option<Kacheln>,
@@ -128,6 +132,7 @@ impl Karte {
             zoom: 12.0,
             mitte: (0.0, 0.0),
             folgen: true,
+            ausschnitt: None,
             eingepasst: None,
             kacheln: None,
             bild: 0,
@@ -259,6 +264,9 @@ impl Karte {
         }
         let mitte = rect.center();
         let (zoom, m) = (self.zoom, self.mitte);
+        let (nord, west) = unter(rect, zoom, m, rect.left_top());
+        let (sued, ost) = unter(rect, zoom, m, rect.right_bottom());
+        self.ausschnitt = Some((sued, west, nord, ost));
         let bildschirm = |lat: f64, lon: f64| {
             let (x, y) = welt(lat, lon, zoom);
             pos2(mitte.x + (x - m.0) as f32, mitte.y + (y - m.1) as f32)
@@ -385,6 +393,12 @@ impl Karte {
             {
                 aktion.was_war_hier = Some((la, lo, self.radius_m));
                 self.abfrage = Some((la, lo, self.radius_m));
+                ui.close();
+            }
+            if ui.button(tr.t("Als Ort speichern …")).clicked()
+                && let Some((la, lo)) = self.kontext
+            {
+                aktion.ort_anlegen = Some((la, lo, self.radius_m.max(100.0)));
                 ui.close();
             }
         });

@@ -9,6 +9,7 @@ mod analyse;
 mod demo;
 pub mod export;
 mod fahrt;
+pub mod filter;
 pub mod orte;
 mod speicher;
 pub mod vergleich;
