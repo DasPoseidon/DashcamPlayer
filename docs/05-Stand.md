@@ -1,0 +1,28 @@
+# Stand je Anforderung
+
+Kurzübersicht, was aus dem Lastenheft (`01-Lastenheft.md`) im Player umgesetzt ist. ✔ = umgesetzt,
+◐ = teilweise, – = offen. Geprüft heißt: automatischer Test und/oder Bildschirmfoto unter Xvfb; auf echten
+Rechnern mit echten Clips steht der Test noch aus (`03-Testanleitung-Desktop.md`).
+
+| Bereich | Stand | Was fehlt |
+|---|---|---|
+| L-1 Bibliothek, einmaliges Einlesen | ◐ | Bibliotheksordner, Beobachten, Zwischenspeicher nach Inhalt, paralleles Einlesen ✔; Katalog (SQLite), Duplikat-Anzeige, Abbrechen/Fortsetzen des Einlesens, Begleitdateien neben Clips schreiben |
+| L-2 Speicherkarte, Nachsichern | ◐ | Erkennen, nur gesicherte kopieren, Prüfsumme, Fortsetzen, Karte durchsehen, Nachsichern mit Grund ✔; Telemetrie der ungesicherten in den Katalog, Vorschläge, Überschreib-Schätzung, Ordnerstruktur wählbar, Karte leeren, Profile |
+| L-3 Mehrperspektiven-Wiedergabe | ◐ | synchron, frei verschiebbar, drei Vorlagen, Einzelbild, Tempo ✔; Spiegeln/Drehen, Zoom im Bild, Proxies (nur Verkleinern beim Dekodieren), Ton, Versatz je Perspektive, eigene Layouts |
+| L-4 Zeitleiste | ◐ | durchgehend, Lücken, Ereignisse, Lesezeichen, In/Out, Tempokurve ✔; „nur GPS“-Abschnitte, weitere Diagramme |
+| L-5 GPS & Karte | ◐ | Strecke nach Tempo, Marker, Klick springt, Bereinigung (Kern), Online-Kacheln nach Zustimmung ✔; Offline-Karten, Ortsnamen, Korrektur von Hand, Quellenanzeige |
+| L-6 Telemetrie | ◐ | Tesla (Tempo, Gang, Lenkung, Blinker, Bremse, Autopilot), Novatek-GPS, HUD ✔; Einheiten mph, OCR-Rückfall in der Oberfläche |
+| L-7 Sicherungen, Ereignisse | ◐ | Ordner/Namen/Tesla-Grund, nachgesichert, G-Spitzen, starkes Bremsen ✔; Schwellen einstellbar, Liste über alle Fahrten |
+| L-8 Filtern, Suchen | ◐ | Tag, nur gesicherte ✔; Kalender, Orte, Freitext |
+| L-9 „Was war hier?“ | ✔ | Zeitraum-Schieber |
+| L-10 Durchfahrten vergleichen | – | |
+| L-11 Gefahren vs. erlaubt | – | |
+| L-12 Interessante Stellen | ◐ | In/Out um Ereignis ✔; eigene Signale, Annehmen/Verwerfen |
+| L-13 Zuschnitt | ✔ | paketgenau wie ffmpeg; Namensvorlage, Ausschnitte als eigene Einträge |
+| L-14 Einsendung | – | |
+| L-15 Lesezeichen | ◐ | Lesezeichen mit Notiz ✔; Tags, Markierungen im Bild |
+| L-16 Export | – | |
+| L-17 Einstellungen, Automatiken | ◐ | Schalter für alle vorhandenen Automatiken ✔; Statusleiste |
+| L-18 Mehrsprachigkeit | ◐ | Deutsch/Englisch, Zahlen/Datum ✔; Zeitzone je Profil |
+| L-19 Profile | – | |
+| Hardware-Dekodierung | ◐ | VA-API/CUDA/D3D11VA/VideoToolbox eingebaut, Rückfall geprüft; Messung auf echter Hardware offen |
