@@ -883,7 +883,13 @@ impl eframe::App for App {
         let mut gewaehlt = None;
         egui::Panel::left("bibliothek").default_size(260.0).resizable(true).show(ui, |ui| {
             let n = self.bibliothek.as_ref().map_or(0, |b| b.fahrten.len());
-            ui.heading(if self.ist_bibliothek { tr.t("Bibliothek") } else { tr.t("Ordner") });
+            ui.heading(if self.ist_bibliothek {
+                tr.t("Bibliothek")
+            } else if self.ordner.is_some() {
+                tr.t("Ordner")
+            } else {
+                tr.t("Demo")
+            });
             if let Some(o) = &self.ordner {
                 ui.label(RichText::new(o.display().to_string()).color(Color32::GRAY).small());
             }
@@ -1209,7 +1215,7 @@ impl eframe::App for App {
                         .desired_width(160.0),
                 );
                 if ui
-                    .button(tr.t("Lesezeichen"))
+                    .button(tr.t("Lesezeichen setzen"))
                     .on_hover_text(tr.t("Lesezeichen an der aktuellen Stelle (Taste B)"))
                     .clicked()
                 {
