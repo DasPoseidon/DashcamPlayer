@@ -123,6 +123,11 @@ Zeitleiste mit Markierungen. Das Foto des echten Ordners **nicht** committen –
 Den Player normal starten (`./target/release/dashcam-player --demo`) und – wenn möglich mit `xdotool` bzw. auf
 Wayland mit dem Nutzer zusammen – prüfen:
 
+- [ ] Perspektiven haben das Format ihres Videos (16:9, Tesla 4:3) ohne schwarze Balken; Programmfenster
+      vergrößern ordnet neu an; Rechtsklick ins Bild: Spiegeln, Drehen (bleibt je Rolle gemerkt), Standbild,
+      ganze Ansicht als Bild
+- [ ] Export GPX/KML/CSV (ganze Fahrt bzw. In/Out) lässt sich in einem Kartenprogramm öffnen
+- [ ] J/K/L: K Pause, L abspielen bzw. schneller, J langsamer bzw. 5 s zurück
 - [ ] Leertaste startet/stoppt, `,`/`.` ein Bild zurück/vor, Pfeiltasten springen 2 s, `B` setzt ein Lesezeichen
       (bleibt nach Neustart, erscheint in Zeitleiste und Liste; Klick springt)
 - [ ] Klick in Zeitleiste und Karte springt; Klick auf ein Ereignis springt kurz davor

@@ -370,6 +370,31 @@ impl App {
                 self.meldung = Some(e);
             }
         }
+        let (j, k, l) =
+            ctx.input(|i| (i.key_pressed(egui::Key::J), i.key_pressed(egui::Key::K), i.key_pressed(egui::Key::L)));
+        if k {
+            w.umschalten();
+        }
+        if l {
+            // L: abspielen, bei laufender Wiedergabe schneller (bis 16×)
+            if w.uhr.laeuft() {
+                self.tempo = (self.tempo * 2.0).min(16.0);
+                w.tempo(self.tempo);
+            } else {
+                self.tempo = 1.0;
+                w.tempo(1.0);
+                w.umschalten();
+            }
+        }
+        if j {
+            // J: langsamer; bei 1× und darunter 5 s zurück
+            if w.uhr.laeuft() && self.tempo > 1.0 {
+                self.tempo = (self.tempo / 2.0).max(1.0);
+                w.tempo(self.tempo);
+            } else {
+                w.suchen((w.zeit() - 5.0).max(0.0));
+            }
+        }
         let (leer, komma, punkt, links, rechts, marke_in, marke_out) = ctx.input(|i| {
             (
                 i.key_pressed(egui::Key::Space),
@@ -556,6 +581,14 @@ fn layout_name(tr: &Uebersetzer, l: Layout) -> String {
         Layout::Raster => tr.t("Raster").to_owned(),
         Layout::BildImBild => tr.t("Bild im Bild").to_owned(),
     }
+}
+
+/// Was im Kontextmenü einer Perspektive gewählt wurde.
+enum PerspektivAktion {
+    Spiegeln(bool),
+    Drehen,
+    Standbild,
+    Gesamtbild,
 }
 
 /// Platz, den ein Fenster außer dem Bild braucht (Titelleiste, Rahmen, Innenabstand) – gemessen mit egui 0.38.
@@ -928,6 +961,44 @@ impl eframe::App for App {
                 if let Some((la, lo, r)) = aktion.was_war_hier {
                     self.durchfahrten = Some(dp_bibliothek::orte::was_war_hier(bib, la, lo, r));
                 }
+                // Export der Strecke (ganze Fahrt oder In/Out-Ausschnitt)
+                let bereich = match self.marken {
+                    (Some(a), Some(b)) if b > a => (a, b),
+                    _ => (0.0, fahrt.dauer_s),
+                };
+                ui.horizontal(|ui| {
+                    ui.label(tr.t("Export"));
+                    let hinweis = if bereich == (0.0, fahrt.dauer_s) {
+                        tr.t("Ganze Fahrt")
+                    } else {
+                        tr.t("Nur der In/Out-Ausschnitt")
+                    };
+                    for (name, endung) in [("GPX", "gpx"), ("KML", "kml"), ("CSV", "csv")] {
+                        if ui
+                            .add_enabled(!fahrt.gps.is_empty(), egui::Button::new(name).small())
+                            .on_hover_text(hinweis)
+                            .clicked()
+                            && let Some(ziel) = rfd::FileDialog::new()
+                                .add_filter(name, &[endung])
+                                .set_file_name(format!(
+                                    "{}_Fahrt.{endung}",
+                                    dp_bibliothek::zeit::dateiname(fahrt.start_s + bereich.0)
+                                ))
+                                .save_file()
+                        {
+                            use dp_bibliothek::export;
+                            let titel = texte::uhrzeit(fahrt.start_s + bereich.0);
+                            let inhalt = match endung {
+                                "gpx" => export::gpx(fahrt, bereich.0, bereich.1, &titel),
+                                "kml" => export::kml(fahrt, bereich.0, bereich.1, &titel),
+                                _ => export::csv(fahrt, bereich.0, bereich.1),
+                            };
+                            if let Err(e) = std::fs::write(&ziel, inhalt) {
+                                self.meldung = Some(format!("{}: {e}", ziel.display()));
+                            }
+                        }
+                    }
+                });
                 if aktion.zustimmen {
                     self.einstellungen.online_karte = true;
                     self.karte.online(true, ui.ctx());
@@ -1170,7 +1241,10 @@ impl eframe::App for App {
                 self.flaeche = Some(flaeche);
                 self.layout_stand += 1;
             }
-            let aspekte: Vec<f32> = w.perspektiven.iter().map(|p| p.seitenverhaeltnis).collect();
+            let ausrichtungen = self.einstellungen.ausrichtung.clone();
+            let ausr = |r: Rolle| ausrichtungen.get(r.name()).copied().unwrap_or_default();
+            let aspekte: Vec<f32> = w.perspektiven.iter().map(|p| ausr(p.rolle).aspekt(p.seitenverhaeltnis)).collect();
+            let mut aktionen: Vec<(usize, PerspektivAktion)> = Vec::new();
             let rects = layout_rects(self.layout, &aspekte, flaeche);
             for (i, (p, r)) in w.perspektiven.iter().zip(rects).enumerate() {
                 let titel = texte::rolle(&tr, p.rolle);
@@ -1182,24 +1256,43 @@ impl eframe::App for App {
                     .resizable(true)
                     .show(&ctx, |ui| {
                         let platz = ui.available_size();
-                        let (rect, _) = ui.allocate_exact_size(platz, egui::Sense::hover());
+                        let (rect, antwort) = ui.allocate_exact_size(platz, egui::Sense::click());
+                        let a = ausr(p.rolle);
+                        antwort.context_menu(|ui| {
+                            let mut sp = a.spiegeln;
+                            if ui.checkbox(&mut sp, tr.t("Spiegeln")).changed() {
+                                aktionen.push((i, PerspektivAktion::Spiegeln(sp)));
+                            }
+                            if ui.button(tr.t("Um 90° drehen")).clicked() {
+                                aktionen.push((i, PerspektivAktion::Drehen));
+                                ui.close();
+                            }
+                            ui.separator();
+                            if ui
+                                .add_enabled(p.letztes.is_some(), egui::Button::new(tr.t("Standbild speichern …")))
+                                .clicked()
+                            {
+                                aktionen.push((i, PerspektivAktion::Standbild));
+                                ui.close();
+                            }
+                            if ui.button(tr.t("Ganze Ansicht als Bild …")).clicked() {
+                                aktionen.push((i, PerspektivAktion::Gesamtbild));
+                                ui.close();
+                            }
+                        });
                         let painter = ui.painter_at(rect);
                         painter.rect_filled(rect, 4.0, Color32::BLACK);
                         match (&p.textur, &p.strom) {
                             (Some(tx), _) => {
+                                let asp = a.aspekt(p.seitenverhaeltnis);
                                 let mut b = rect.width();
-                                let mut h = b / p.seitenverhaeltnis;
+                                let mut h = b / asp;
                                 if h > rect.height() {
                                     h = rect.height();
-                                    b = h * p.seitenverhaeltnis;
+                                    b = h * asp;
                                 }
                                 let bild = Rect::from_center_size(rect.center(), vec2(b, h));
-                                painter.image(
-                                    tx.id(),
-                                    bild,
-                                    Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-                                    Color32::WHITE,
-                                );
+                                a.zeichnen(&painter, tx.id(), bild);
                                 if p.rolle == Rolle::Front
                                     && let Some(h) = hud_bei(&fahrt.hud, t)
                                 {
@@ -1226,6 +1319,51 @@ impl eframe::App for App {
                             }
                         }
                     });
+            }
+            for (i, aktion) in aktionen {
+                let p = &w.perspektiven[i];
+                let name = p.rolle.name().to_owned();
+                let mut a = ausr(p.rolle);
+                match aktion {
+                    PerspektivAktion::Spiegeln(sp) => a.spiegeln = sp,
+                    PerspektivAktion::Drehen => a.drehung = (a.drehung + 1) % 4,
+                    PerspektivAktion::Standbild => {
+                        if let Some(b) = &p.letztes
+                            && let Some(ziel) = rfd::FileDialog::new()
+                                .add_filter("PNG", &["png"])
+                                .set_file_name(format!(
+                                    "{}_{}.png",
+                                    dp_bibliothek::zeit::dateiname(fahrt.start_s + b.zeit_s),
+                                    name.replace(' ', "-")
+                                ))
+                                .save_file()
+                        {
+                            let (bb, bh, px) = a.anwenden(b.breite as usize, b.hoehe as usize, &b.rgba);
+                            let img = egui::ColorImage::from_rgba_unmultiplied([bb, bh], &px);
+                            if let Err(e) = png_speichern(&ziel, &img) {
+                                self.meldung = Some(e);
+                            }
+                        }
+                        continue;
+                    }
+                    PerspektivAktion::Gesamtbild => {
+                        if let Some(ziel) = rfd::FileDialog::new()
+                            .add_filter("PNG", &["png"])
+                            .set_file_name(format!("{}_Ansicht.png", dp_bibliothek::zeit::dateiname(fahrt.start_s + t)))
+                            .save_file()
+                        {
+                            ctx.request_screenshot(move |bild| {
+                                if let Err(e) = png_speichern(&ziel, &bild) {
+                                    eprintln!("Bild der Ansicht: {e}");
+                                }
+                            });
+                        }
+                        continue;
+                    }
+                }
+                self.einstellungen.ausrichtung.insert(name, a);
+                self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
+                self.layout_stand += 1;
             }
         });
         // „Was war hier?“

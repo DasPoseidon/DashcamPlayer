@@ -541,3 +541,24 @@ msgstr "No bookmarks – press B to add one."
 
 msgid "Lesezeichen an der aktuellen Stelle (Taste B)"
 msgstr "Bookmark the current position (key B)"
+
+msgid "Spiegeln"
+msgstr "Mirror"
+
+msgid "Um 90° drehen"
+msgstr "Rotate 90°"
+
+msgid "Standbild speichern …"
+msgstr "Save still image …"
+
+msgid "Ganze Ansicht als Bild …"
+msgstr "Save whole view as image …"
+
+msgid "Export"
+msgstr "Export"
+
+msgid "Ganze Fahrt"
+msgstr "Whole trip"
+
+msgid "Nur der In/Out-Ausschnitt"
+msgstr "In/out range only"

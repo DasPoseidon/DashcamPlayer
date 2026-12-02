@@ -8,7 +8,7 @@ Rechnern mit echten Clips steht der Test noch aus (`03-Testanleitung-Desktop.md`
 |---|---|---|
 | L-1 Bibliothek, einmaliges Einlesen | ◐ | Bibliotheksordner, Beobachten, Zwischenspeicher nach Inhalt, paralleles Einlesen ✔; Katalog (SQLite), Duplikat-Anzeige, Abbrechen/Fortsetzen des Einlesens, Begleitdateien neben Clips schreiben |
 | L-2 Speicherkarte, Nachsichern | ◐ | Erkennen, nur gesicherte kopieren, Prüfsumme, Fortsetzen, Karte durchsehen, Nachsichern mit Grund ✔; Telemetrie der ungesicherten in den Katalog, Vorschläge, Überschreib-Schätzung, Ordnerstruktur wählbar, Karte leeren, Profile |
-| L-3 Mehrperspektiven-Wiedergabe | ◐ | synchron, frei verschiebbar, drei Vorlagen, Einzelbild, Tempo ✔; Spiegeln/Drehen, Zoom im Bild, Proxies (nur Verkleinern beim Dekodieren), Ton, Versatz je Perspektive, eigene Layouts |
+| L-3 Mehrperspektiven-Wiedergabe | ◐ | synchron, frei verschiebbar, drei Vorlagen nach Seitenverhältnis, Einzelbild, Tempo, J/K/L, Spiegeln/Drehen ✔; Zoom im Bild, Proxies (nur Verkleinern beim Dekodieren), Ton, Versatz je Perspektive, eigene Layouts |
 | L-4 Zeitleiste | ◐ | durchgehend, Lücken, Ereignisse, Lesezeichen, In/Out, Tempokurve ✔; „nur GPS“-Abschnitte, weitere Diagramme |
 | L-5 GPS & Karte | ◐ | Strecke nach Tempo, Marker, Klick springt, Bereinigung (Kern), Online-Kacheln nach Zustimmung ✔; Offline-Karten, Ortsnamen, Korrektur von Hand, Quellenanzeige |
 | L-6 Telemetrie | ◐ | Tesla (Tempo, Gang, Lenkung, Blinker, Bremse, Autopilot), Novatek-GPS, HUD ✔; Einheiten mph, OCR-Rückfall in der Oberfläche |
@@ -21,7 +21,7 @@ Rechnern mit echten Clips steht der Test noch aus (`03-Testanleitung-Desktop.md`
 | L-13 Zuschnitt | ✔ | paketgenau wie ffmpeg; Namensvorlage, Ausschnitte als eigene Einträge |
 | L-14 Einsendung | – | |
 | L-15 Lesezeichen | ◐ | Lesezeichen mit Notiz ✔; Tags, Markierungen im Bild |
-| L-16 Export | – | |
+| L-16 Export | ◐ | GPX/KML/CSV, Standbild, ganze Ansicht ✔; Video mit Einblendungen (zweite Stufe) |
 | L-17 Einstellungen, Automatiken | ◐ | Schalter für alle vorhandenen Automatiken ✔; Statusleiste |
 | L-18 Mehrsprachigkeit | ◐ | Deutsch/Englisch, Zahlen/Datum ✔; Zeitzone je Profil |
 | L-19 Profile | – | |

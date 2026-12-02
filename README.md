@@ -36,7 +36,8 @@ cargo run --release -p dashcam-player --no-default-features -- --demo
 ```
 
 Aufruf: `dashcam-player [ORDNER] [--demo] [--sprache de|en] [--abspielen] [--layout front|raster|bib] [--zeit S]`.
-Tasten: Leertaste Wiedergabe, `,`/`.` Einzelbild, Pfeiltasten ±2 s, `I`/`O` In-/Out-Punkt, `B` Lesezeichen.
+Tasten: Leertaste Wiedergabe, `,`/`.` Einzelbild, Pfeiltasten ±2 s, `I`/`O` In-/Out-Punkt, `B` Lesezeichen, `J`/`K`/`L`
+langsamer/Pause/schneller. Rechtsklick ins Bild: Spiegeln, Drehen, Standbild.
 
 ## Dokumentation
 

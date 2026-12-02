@@ -15,6 +15,8 @@ pub struct Perspektive {
     pub textur: Option<egui::TextureHandle>,
     pub gezeigt: f64,
     pub seitenverhaeltnis: f32,
+    /// Zuletzt gezeigtes Bild (für Standbilder).
+    pub letztes: Option<dp_wiedergabe::Bild>,
 }
 
 pub struct Wiedergabe {
@@ -65,6 +67,7 @@ impl Wiedergabe {
                     gezeigt: -1.0,
                     // ohne Medieninfo: 16:9, das übliche Format von Dashcams
                     seitenverhaeltnis: if a.breite > 0 && a.hoehe > 0 { b as f32 / h as f32 } else { 16.0 / 9.0 },
+                    letztes: None,
                 }
             })
             .collect();
@@ -123,6 +126,7 @@ impl Wiedergabe {
                 continue;
             }
             p.gezeigt = b.zeit_s;
+            p.letztes = Some(b.clone());
             p.seitenverhaeltnis = b.breite as f32 / b.hoehe as f32;
             let bild = egui::ColorImage::from_rgba_unmultiplied([b.breite as usize, b.hoehe as usize], &b.rgba);
             match &mut p.textur {

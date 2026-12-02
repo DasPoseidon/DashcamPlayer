@@ -9,6 +9,7 @@
 //! `--bildschirmfoto` speichert nach `--nach-sekunden` (Standard 3) ein Bild des Fensters und beendet das Programm –
 //! für automatische Tests auf einem Desktop.
 
+mod ansicht;
 mod app;
 mod einstellungen;
 mod import;

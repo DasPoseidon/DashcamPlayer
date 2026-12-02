@@ -2,7 +2,9 @@
 //! Jede Automatik hat einen eigenen Schalter (Lastenheft L-17). Unbekannte oder fehlende Felder bekommen den
 //! Standardwert, damit ältere Dateien lesbar bleiben.
 
+use crate::ansicht::Ausrichtung;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -23,6 +25,8 @@ pub struct Einstellungen {
     pub online_karte: bool,
     /// Videos über die Grafikhardware dekodieren (Rückfall auf Software).
     pub hardware_dekodierung: bool,
+    /// Spiegeln/Drehen je Perspektiven-Rolle (z. B. „Heck“).
+    pub ausrichtung: BTreeMap<String, Ausrichtung>,
     /// Größte Lücke zwischen Clips, die noch zur selben Fahrt zählt (s).
     pub max_luecke_s: f64,
     pub automatik: Automatik,
@@ -58,6 +62,7 @@ impl Default for Einstellungen {
             import_nur_gesicherte: true,
             online_karte: false,
             hardware_dekodierung: true,
+            ausrichtung: BTreeMap::new(),
             max_luecke_s: 300.0,
             automatik: Automatik::default(),
         }
