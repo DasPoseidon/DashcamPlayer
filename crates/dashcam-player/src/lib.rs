@@ -43,6 +43,10 @@ pub struct Start {
     pub online_karte: bool,
     /// Diese Offline-Karte (PMTiles) statt der im Zwischenspeicher verwenden.
     pub offline_karte: Option<PathBuf>,
+    /// Anfangsgröße des Fensters (Punkte), z. B. 400×800 für die schmale Ansicht.
+    pub fenstergroesse: Option<(f32, f32)>,
+    /// Bereich der schmalen Ansicht beim Start: `fahrten`, `video` oder `karte`.
+    pub bereich: Option<String>,
 }
 
 /// Startet die Oberfläche (blockiert bis zum Schließen).

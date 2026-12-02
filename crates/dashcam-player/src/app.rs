@@ -84,12 +84,25 @@ pub struct App {
     limits: Option<crate::limits::Limits>,
     ereignis_filter: [bool; 5],
     import: Option<import::Dialog>,
+    /// Schmale Ansicht (Telefon im Hochformat): welcher Bereich gerade zu sehen ist.
+    bereich: Bereich,
     /// Laden der Offline-Karte (Größe ermitteln, dann laden).
     #[cfg(feature = "online-karte")]
     offline_auftrag: Option<crate::offline::Auftrag>,
     /// Angaben zur geladenen Offline-Karte (neu gelesen, wenn sich die Datei ändert).
     offline_info: Option<(Option<std::time::SystemTime>, Option<crate::offline::Info>)>,
 }
+
+/// Bereiche der schmalen Ansicht – dort ist immer nur einer zu sehen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Bereich {
+    Fahrten,
+    Video,
+    Karte,
+}
+
+/// Unterhalb dieser Breite (Punkte) zeigt der Player die schmale Ansicht.
+const SCHMAL_BIS: f32 = 720.0;
 
 /// Einstellungen schreiben; Fehlermeldung zurück.
 fn speichern(e: &Einstellungen, pfad: Option<&Path>) -> Option<String> {
@@ -158,6 +171,14 @@ impl App {
             limits: None,
             ereignis_filter: [true; 5],
             import: None,
+            bereich: match start.bereich.as_deref() {
+                Some("karte") => Bereich::Karte,
+                Some("video") => Bereich::Video,
+                Some(_) => Bereich::Fahrten,
+                // Wer gleich abspielen lässt (Android-Demo), will das Video sehen
+                None if start.abspielen => Bereich::Video,
+                None => Bereich::Fahrten,
+            },
             #[cfg(feature = "online-karte")]
             offline_auftrag: None,
             offline_info: None,
@@ -576,6 +597,161 @@ impl App {
             self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
             self.import = None;
         }
+    }
+
+    /// Knöpfe der oberen Leiste (in der schmalen Ansicht im Menü).
+    fn aktionen_oben(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let tr = self.tr.clone();
+        let hat_bibliothek = !self.einstellungen.bibliotheksordner.is_empty();
+        let knopf = egui::Button::new(tr.t("Bibliothek")).selected(self.ist_bibliothek);
+        if ui
+            .add(knopf)
+            .on_hover_text(if hat_bibliothek {
+                tr.t("Alle Bibliotheksordner zeigen")
+            } else {
+                tr.t("Bibliotheksordner in den Einstellungen festlegen")
+            })
+            .clicked()
+        {
+            if hat_bibliothek {
+                self.bibliothek_einlesen(ctx.clone(), false);
+            } else {
+                self.einstellungen_offen = true;
+            }
+        }
+        if ui.button(tr.t("Ordner öffnen …")).clicked()
+            && let Some(o) = crate::dialog::ordner()
+        {
+            self.ordner_einlesen(o, ctx.clone());
+        }
+        if ui.button(tr.t("Demo")).clicked() {
+            self.ordner = None;
+            self.ist_bibliothek = false;
+            self.bibliothek_setzen(dp_bibliothek::demo());
+        }
+        if ui.button(tr.t("Einstellungen")).clicked() {
+            self.einstellungen_offen = !self.einstellungen_offen;
+        }
+        if ui.add(egui::Button::new(tr.t("Ereignisse")).selected(self.ereignisse_offen)).clicked() {
+            self.ereignisse_offen = !self.ereignisse_offen;
+        }
+        if ui.button(tr.t("Importieren …")).on_hover_text(tr.t("Ordner einer Speicherkarte wählen")).clicked()
+            && let Some(o) = crate::dialog::ordner()
+        {
+            match dp_import::untersuchen(&o) {
+                Some(k) => self.import_oeffnen(k),
+                None => self.meldung = Some(tr.t("Dort liegen keine Dashcam-Aufnahmen.").to_owned()),
+            }
+        }
+        let mut neu = None;
+        for k in &self.kartensuche.karten {
+            let name =
+                k.pfad.file_name().map_or_else(|| k.pfad.display().to_string(), |n| n.to_string_lossy().into_owned());
+            let text = RichText::new(format!(
+                "{}: {name} ({})",
+                tr.t("Karte"),
+                tr.tn("{n} gesichert", "{n} gesichert", k.gesicherte)
+            ))
+            .color(ORANGE);
+            let aktiv = self.import.as_ref().is_some_and(|d| d.karte() == k.pfad);
+            if ui.add_enabled(!aktiv, egui::Button::new(text)).clicked() {
+                neu = Some(k.clone());
+            }
+        }
+        if let Some(k) = neu {
+            self.import_oeffnen(k);
+        }
+        if let Some((_, (n, m), _)) = &self.einlesen {
+            ui.spinner();
+            ui.label(format!(
+                "{} {}",
+                tr.t("Lese ein …"),
+                tr.tf("{n} von {m} Dateien", &[("n", n.to_string()), ("m", m.to_string())])
+            ));
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let mut s = self.tr.sprache;
+            egui::ComboBox::from_id_salt("sprache").selected_text(s.name()).show_ui(ui, |ui| {
+                for x in Sprache::ALLE {
+                    ui.selectable_value(&mut s, x, x.name());
+                }
+            });
+            if s != self.tr.sprache {
+                self.tr = Uebersetzer::neu(s);
+                self.einstellungen.sprache = Some(s.kuerzel().to_owned());
+                self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
+            }
+            ui.label(tr.t("Sprache"));
+        });
+    }
+
+    /// Fahrtenliste mit Filtern; `gewaehlt` bekommt die angeklickte Fahrt.
+    fn bibliothek_liste(&mut self, ui: &mut egui::Ui, gewaehlt: &mut Option<usize>) {
+        let tr = self.tr.clone();
+        let n = self.bibliothek.as_ref().map_or(0, |b| b.fahrten.len());
+        ui.heading(if self.ist_bibliothek {
+            tr.t("Bibliothek")
+        } else if self.ordner.is_some() {
+            tr.t("Ordner")
+        } else {
+            tr.t("Demo")
+        });
+        if let Some(o) = &self.ordner {
+            ui.label(RichText::new(o.display().to_string()).color(Color32::GRAY).small());
+        }
+        ui.label(RichText::new(tr.tn("{n} Fahrt", "{n} Fahrten", n)).color(Color32::GRAY));
+        if let Some(b) = &self.bibliothek {
+            // Filter: Tag und „nur gesicherte“
+            let mut tage: Vec<(i64, usize)> = Vec::new();
+            for f in &b.fahrten {
+                let tag = zeit::tag(f.start_s);
+                match tage.iter_mut().find(|(t, _)| *t == tag) {
+                    Some((_, n)) => *n += 1,
+                    None => tage.push((tag, 1)),
+                }
+            }
+            let tag_text = |t: i64| texte::uhrzeit(t as f64 * 86_400.0)[..10].to_owned();
+            egui::ComboBox::from_id_salt("tag")
+                .selected_text(self.filter_tag.map_or_else(|| tr.t("Alle Tage").to_owned(), tag_text))
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.filter_tag, None, tr.t("Alle Tage"));
+                    for (t, n) in &tage {
+                        ui.selectable_value(&mut self.filter_tag, Some(*t), format!("{} ({n})", tag_text(*t)));
+                    }
+                });
+            ui.checkbox(&mut self.nur_gesicherte, tr.t("nur gesicherte"));
+        }
+        ui.separator();
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            let Some(b) = &self.bibliothek else {
+                ui.label(tr.t("Keine Fahrten. Ordner mit Dashcam-Videos öffnen oder die Demo starten."));
+                return;
+            };
+            if b.fahrten.is_empty() {
+                ui.label(tr.t("Keine Fahrten. Ordner mit Dashcam-Videos öffnen oder die Demo starten."));
+            }
+            let sichtbar = |f: &dp_bibliothek::Fahrt| {
+                self.filter_tag.is_none_or(|t| zeit::tag(f.start_s) == t) && (!self.nur_gesicherte || f.gesichert())
+            };
+            if !b.fahrten.is_empty() && !b.fahrten.iter().any(sichtbar) {
+                ui.label(RichText::new(tr.t("Keine Fahrt passt zum Filter.")).color(Color32::GRAY));
+            }
+            for (i, f) in b.fahrten.iter().enumerate().filter(|(_, f)| sichtbar(f)) {
+                let aktiv = self.wiedergabe.as_ref().is_some_and(|w| w.fahrt == i);
+                let mut text = format!(
+                    "{}\n{} · {}",
+                    texte::uhrzeit(f.start_s),
+                    tr.dauer(f.dauer_s),
+                    tr.tn("{n} Perspektive", "{n} Perspektiven", f.spuren.len())
+                );
+                if f.gesichert() {
+                    text.push_str(&format!(" · {}", tr.t("gesichert")));
+                }
+                if ui.selectable_label(aktiv, text).clicked() {
+                    *gewaehlt = Some(i);
+                }
+            }
+        });
     }
 
     /// Ort der Offline-Karte (Kommandozeile oder Zwischenspeicher).
@@ -1145,167 +1321,56 @@ impl eframe::App for App {
         self.beobachten(&ctx);
         let tr = self.tr.clone();
 
+        let breite = ui.max_rect().width();
+        let schmal = breite < SCHMAL_BIS;
+        // Nichts zum Abspielen: in der schmalen Ansicht die Fahrtenliste zeigen
+        if self.wiedergabe.is_none() {
+            self.bereich = Bereich::Fahrten;
+        }
+
         // ---- oben
         egui::Panel::top("oben").show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(RichText::new("DashcamPlayer").strong().size(16.0).color(Color32::from_rgb(74, 163, 255)));
                 ui.separator();
-                let hat_bibliothek = !self.einstellungen.bibliotheksordner.is_empty();
-                let knopf = egui::Button::new(tr.t("Bibliothek")).selected(self.ist_bibliothek);
-                if ui
-                    .add(knopf)
-                    .on_hover_text(if hat_bibliothek {
-                        tr.t("Alle Bibliotheksordner zeigen")
-                    } else {
-                        tr.t("Bibliotheksordner in den Einstellungen festlegen")
-                    })
-                    .clicked()
-                {
-                    if hat_bibliothek {
-                        self.bibliothek_einlesen(ctx.clone(), false);
-                    } else {
-                        self.einstellungen_offen = true;
-                    }
-                }
-                if ui.button(tr.t("Ordner öffnen …")).clicked()
-                    && let Some(o) = crate::dialog::ordner()
-                {
-                    self.ordner_einlesen(o, ctx.clone());
-                }
-                if ui.button(tr.t("Demo")).clicked() {
-                    self.ordner = None;
-                    self.ist_bibliothek = false;
-                    self.bibliothek_setzen(dp_bibliothek::demo());
-                }
-                if ui.button(tr.t("Einstellungen")).clicked() {
-                    self.einstellungen_offen = !self.einstellungen_offen;
-                }
-                if ui.add(egui::Button::new(tr.t("Ereignisse")).selected(self.ereignisse_offen)).clicked() {
-                    self.ereignisse_offen = !self.ereignisse_offen;
-                }
-                if ui.button(tr.t("Importieren …")).on_hover_text(tr.t("Ordner einer Speicherkarte wählen")).clicked()
-                    && let Some(o) = crate::dialog::ordner()
-                {
-                    match dp_import::untersuchen(&o) {
-                        Some(k) => self.import_oeffnen(k),
-                        None => self.meldung = Some(tr.t("Dort liegen keine Dashcam-Aufnahmen.").to_owned()),
-                    }
-                }
-                let mut neu = None;
-                for k in &self.kartensuche.karten {
-                    let name = k
-                        .pfad
-                        .file_name()
-                        .map_or_else(|| k.pfad.display().to_string(), |n| n.to_string_lossy().into_owned());
-                    let text = RichText::new(format!(
-                        "{}: {name} ({})",
-                        tr.t("Karte"),
-                        tr.tn("{n} gesichert", "{n} gesichert", k.gesicherte)
-                    ))
-                    .color(ORANGE);
-                    let aktiv = self.import.as_ref().is_some_and(|d| d.karte() == k.pfad);
-                    if ui.add_enabled(!aktiv, egui::Button::new(text)).clicked() {
-                        neu = Some(k.clone());
-                    }
-                }
-                if let Some(k) = neu {
-                    self.import_oeffnen(k);
-                }
-                if let Some((_, (n, m), _)) = &self.einlesen {
-                    ui.spinner();
-                    ui.label(format!(
-                        "{} {}",
-                        tr.t("Lese ein …"),
-                        tr.tf("{n} von {m} Dateien", &[("n", n.to_string()), ("m", m.to_string())])
-                    ));
-                }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let mut s = self.tr.sprache;
-                    egui::ComboBox::from_id_salt("sprache").selected_text(s.name()).show_ui(ui, |ui| {
-                        for x in Sprache::ALLE {
-                            ui.selectable_value(&mut s, x, x.name());
+                if schmal {
+                    for (b, text) in [
+                        (Bereich::Fahrten, tr.t("Fahrten")),
+                        (Bereich::Video, tr.t("Video")),
+                        (Bereich::Karte, tr.t("Karte")),
+                    ] {
+                        let frei = b == Bereich::Fahrten || self.wiedergabe.is_some();
+                        if ui.add_enabled(frei, egui::Button::new(text).selected(self.bereich == b)).clicked() {
+                            self.bereich = b;
                         }
-                    });
-                    if s != self.tr.sprache {
-                        self.tr = Uebersetzer::neu(s);
-                        self.einstellungen.sprache = Some(s.kuerzel().to_owned());
-                        self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
                     }
-                    ui.label(tr.t("Sprache"));
-                });
+                    ui.menu_button(tr.t("Menü"), |ui| self.aktionen_oben(ui, &ctx));
+                } else {
+                    self.aktionen_oben(ui, &ctx);
+                }
             });
         });
 
         // ---- links: Bibliothek
         let mut gewaehlt = None;
-        egui::Panel::left("bibliothek").default_size(260.0).resizable(true).show(ui, |ui| {
-            let n = self.bibliothek.as_ref().map_or(0, |b| b.fahrten.len());
-            ui.heading(if self.ist_bibliothek {
-                tr.t("Bibliothek")
-            } else if self.ordner.is_some() {
-                tr.t("Ordner")
-            } else {
-                tr.t("Demo")
+        let bibliothek_panel = if schmal {
+            egui::Panel::left("bibliothek").exact_size(breite).resizable(false)
+        } else {
+            egui::Panel::left("bibliothek").default_size(260.0).resizable(true)
+        };
+        if !schmal || self.bereich == Bereich::Fahrten {
+            bibliothek_panel.show(ui, |ui| {
+                self.bibliothek_liste(ui, &mut gewaehlt);
             });
-            if let Some(o) = &self.ordner {
-                ui.label(RichText::new(o.display().to_string()).color(Color32::GRAY).small());
-            }
-            ui.label(RichText::new(tr.tn("{n} Fahrt", "{n} Fahrten", n)).color(Color32::GRAY));
-            if let Some(b) = &self.bibliothek {
-                // Filter: Tag und „nur gesicherte“
-                let mut tage: Vec<(i64, usize)> = Vec::new();
-                for f in &b.fahrten {
-                    let tag = zeit::tag(f.start_s);
-                    match tage.iter_mut().find(|(t, _)| *t == tag) {
-                        Some((_, n)) => *n += 1,
-                        None => tage.push((tag, 1)),
-                    }
-                }
-                let tag_text = |t: i64| texte::uhrzeit(t as f64 * 86_400.0)[..10].to_owned();
-                egui::ComboBox::from_id_salt("tag")
-                    .selected_text(self.filter_tag.map_or_else(|| tr.t("Alle Tage").to_owned(), tag_text))
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut self.filter_tag, None, tr.t("Alle Tage"));
-                        for (t, n) in &tage {
-                            ui.selectable_value(&mut self.filter_tag, Some(*t), format!("{} ({n})", tag_text(*t)));
-                        }
-                    });
-                ui.checkbox(&mut self.nur_gesicherte, tr.t("nur gesicherte"));
-            }
-            ui.separator();
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                let Some(b) = &self.bibliothek else {
-                    ui.label(tr.t("Keine Fahrten. Ordner mit Dashcam-Videos öffnen oder die Demo starten."));
-                    return;
-                };
-                if b.fahrten.is_empty() {
-                    ui.label(tr.t("Keine Fahrten. Ordner mit Dashcam-Videos öffnen oder die Demo starten."));
-                }
-                let sichtbar = |f: &dp_bibliothek::Fahrt| {
-                    self.filter_tag.is_none_or(|t| zeit::tag(f.start_s) == t) && (!self.nur_gesicherte || f.gesichert())
-                };
-                if !b.fahrten.is_empty() && !b.fahrten.iter().any(sichtbar) {
-                    ui.label(RichText::new(tr.t("Keine Fahrt passt zum Filter.")).color(Color32::GRAY));
-                }
-                for (i, f) in b.fahrten.iter().enumerate().filter(|(_, f)| sichtbar(f)) {
-                    let aktiv = self.wiedergabe.as_ref().is_some_and(|w| w.fahrt == i);
-                    let mut text = format!(
-                        "{}\n{} · {}",
-                        texte::uhrzeit(f.start_s),
-                        tr.dauer(f.dauer_s),
-                        tr.tn("{n} Perspektive", "{n} Perspektiven", f.spuren.len())
-                    );
-                    if f.gesichert() {
-                        text.push_str(&format!(" · {}", tr.t("gesichert")));
-                    }
-                    if ui.selectable_label(aktiv, text).clicked() {
-                        gewaehlt = Some(i);
-                    }
-                }
-            });
-        });
+        }
         if let Some(i) = gewaehlt {
             self.fahrt_waehlen(i);
+            if schmal {
+                self.bereich = Bereich::Video;
+            }
+        }
+        if schmal && self.bereich == Bereich::Fahrten {
+            return;
         }
 
         let offline_karte = self.offline_pfad().filter(|_| self.einstellungen.offline_karte);
@@ -1344,354 +1409,388 @@ impl eframe::App for App {
 
         // ---- rechts: Karte, Telemetrie, Ereignisse
         let mut sprung = None;
-        egui::Panel::right("seite").default_size(340.0).resizable(true).show(ui, |ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                ui.heading(tr.t("Strecke"));
-                let aktion = self.karte.zeichnen(ui, &tr, &fahrt.gps, t);
-                if let Some(z) = aktion.sprung {
-                    sprung = Some(z);
-                }
-                if let Some((la, lo, r)) = aktion.was_war_hier {
-                    self.durchfahrten = Some(dp_bibliothek::orte::was_war_hier(bib, la, lo, r));
-                }
-                // Export der Strecke (ganze Fahrt oder In/Out-Ausschnitt)
-                let bereich = match self.marken {
-                    (Some(a), Some(b)) if b > a => (a, b),
-                    _ => (0.0, fahrt.dauer_s),
-                };
-                ui.horizontal(|ui| {
-                    ui.label(tr.t("Export"));
-                    let hinweis = if bereich == (0.0, fahrt.dauer_s) {
-                        tr.t("Ganze Fahrt")
-                    } else {
-                        tr.t("Nur der In/Out-Ausschnitt")
-                    };
-                    for (name, endung) in [("GPX", "gpx"), ("KML", "kml"), ("CSV", "csv")] {
-                        if ui
-                            .add_enabled(!fahrt.gps.is_empty(), egui::Button::new(name).small())
-                            .on_hover_text(hinweis)
-                            .clicked()
-                            && let Some(ziel) = crate::dialog::speichern(
-                                name,
-                                endung,
-                                &format!(
-                                    "{}_Fahrt.{endung}",
-                                    dp_bibliothek::zeit::dateiname(fahrt.start_s + bereich.0)
-                                ),
-                            )
-                        {
-                            use dp_bibliothek::export;
-                            let titel = texte::uhrzeit(fahrt.start_s + bereich.0);
-                            let inhalt = match endung {
-                                "gpx" => export::gpx(fahrt, bereich.0, bereich.1, &titel),
-                                "kml" => export::kml(fahrt, bereich.0, bereich.1, &titel),
-                                _ => export::csv(fahrt, bereich.0, bereich.1),
-                            };
-                            if let Err(e) = std::fs::write(&ziel, inhalt) {
-                                self.meldung = Some(format!("{}: {e}", ziel.display()));
-                            }
-                        }
-                    }
-                });
-                if aktion.zustimmen {
-                    self.einstellungen.online_karte = true;
-                    self.karte.quelle(true, offline_karte.as_deref(), ui.ctx());
-                    self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
-                }
-                ui.add_space(8.0);
-                ui.heading(tr.t("Telemetrie"));
-                if let Some(h) = hud_bei(&fahrt.hud, t) {
-                    egui::Grid::new("telemetrie").num_columns(2).show(ui, |ui| {
-                        if let Some(v) = h.kmh {
-                            ui.label(tr.t("Tempo"));
-                            let (z, e) = texte::tempo(&tr, v, self.einstellungen.meilen);
-                            ui.label(format!("{z} {e}"));
-                            ui.end_row();
-                        }
-                        if self.limits.is_some() {
-                            ui.label(tr.t("Erlaubt"));
-                            ui.label(match limit_jetzt {
-                                Some(Limit::Kmh(g)) => {
-                                    let (z, e) = texte::tempo(&tr, g, self.einstellungen.meilen);
-                                    format!("{z} {e}")
-                                }
-                                Some(Limit::Unbegrenzt) => tr.t("unbegrenzt").to_owned(),
-                                None => "–".to_owned(),
-                            });
-                            ui.end_row();
-                        }
-                        if let Some(g) = &h.gang {
-                            ui.label(tr.t("Gang"));
-                            ui.label(g);
-                            ui.end_row();
-                            ui.label(tr.t("Blinker"));
-                            ui.label(match (h.blinker_links, h.blinker_rechts) {
-                                (true, _) => tr.t("links"),
-                                (_, true) => tr.t("rechts"),
-                                _ => tr.t("aus"),
-                            });
-                            ui.end_row();
-                            ui.label(tr.t("Bremse"));
-                            ui.label(if h.bremse { tr.t("an") } else { tr.t("aus") });
-                            ui.end_row();
-                        }
-                        if let Some(a) = &h.autopilot {
-                            ui.label(tr.t("Autopilot"));
-                            ui.label(tr.t(a));
-                            ui.end_row();
-                        }
-                    });
+        // In der schmalen Ansicht zuerst die untere Leiste, damit sie unter der Karte die ganze Breite bekommt
+        for runde in 0..3 {
+            if runde == 1 {
+                let seite = if schmal {
+                    egui::Panel::right("seite").exact_size(breite).resizable(false)
                 } else {
-                    ui.label(RichText::new("–").color(Color32::GRAY));
-                }
-                // Stand der Tempolimits und Hinweis auf die Datenqualität (L-11.3)
-                if let Some(l) = &self.limits {
-                    use crate::limits::Zustand;
-                    let text = match &l.zustand {
-                        Zustand::Laedt(n, g) => {
-                            tr.tf("Tempolimits werden geladen … {n}/{g}", &[("n", n.to_string()), ("g", g.to_string())])
-                        }
-                        Zustand::Fehler(e) => tr.tf("Tempolimits nicht verfügbar: {e}", &[("e", e.clone())]),
-                        Zustand::Fertig { .. } => format!(
-                            "{} · {}",
-                            tr.tf(
-                                "Tempolimits für {p} % der Strecke (OpenStreetMap, können fehlen oder veraltet sein)",
-                                &[("p", tr.zahl(l.abdeckung().unwrap_or(0.0) * 100.0, 0))],
-                            ),
-                            tr.tn("{n} Überschreitung", "{n} Überschreitungen", l.ueber().len())
-                        ),
-                    };
-                    ui.label(RichText::new(text).color(Color32::GRAY).small());
-                }
-                // Vorschläge (L-12): übernehmen → Lesezeichen, verwerfen → dauerhaft weg
-                if self.einstellungen.automatik.vorschlaege {
-                    use crate::vorschlaege::{Art as VArt, kandidaten};
-                    ui.add_space(8.0);
-                    ui.heading(tr.t("Vorschläge"));
-                    let lz: Vec<f64> = self.lesezeichen.alle.iter().map(|l| l.zeit_s).collect();
-                    let ueber = self.limits.as_ref().map(|l| l.ueber().to_vec()).unwrap_or_default();
-                    let liste = kandidaten(fahrt, &self.einstellungen.signale, &ueber, &self.verworfen, &lz);
-                    if liste.is_empty() {
-                        ui.label(RichText::new(tr.t("Keine Vorschläge.")).color(Color32::GRAY));
-                    }
-                    for k in &liste {
-                        let text = match &k.art {
-                            VArt::Ereignis(a) => texte::ereignis(&tr, a),
-                            VArt::Ueberschreitung { um_kmh, limit_kmh } => tr.tf(
-                                "{um} km/h zu schnell (erlaubt {g})",
-                                &[("um", tr.zahl(*um_kmh, 0)), ("g", tr.zahl(*limit_kmh, 0))],
-                            ),
-                        };
-                        ui.horizontal_wrapped(|ui| {
-                            if ui.add(egui::Button::new(format!("{}  {text}", tr.dauer(k.t_s))).frame(false)).clicked()
-                            {
-                                sprung = Some((k.t_s - 3.0).max(0.0));
+                    egui::Panel::right("seite").default_size(340.0).resizable(true)
+                };
+                let seite_zeigen = !schmal || self.bereich == Bereich::Karte;
+                if seite_zeigen {
+                    seite.show(ui, |ui| {
+                        egui::ScrollArea::vertical().show(ui, |ui| {
+                            ui.heading(tr.t("Strecke"));
+                            let aktion = self.karte.zeichnen(ui, &tr, &fahrt.gps, t);
+                            if let Some(z) = aktion.sprung {
+                                sprung = Some(z);
                             }
-                            if ui
-                                .small_button(tr.t("Übernehmen"))
-                                .on_hover_text(tr.t("Als Lesezeichen behalten"))
-                                .clicked()
-                                && let Err(e) = self.lesezeichen.setzen(fahrt.start_s + k.t_s.floor(), &text)
+                            if let Some((la, lo, r)) = aktion.was_war_hier {
+                                self.durchfahrten = Some(dp_bibliothek::orte::was_war_hier(bib, la, lo, r));
+                            }
+                            // Export der Strecke (ganze Fahrt oder In/Out-Ausschnitt)
+                            let bereich = match self.marken {
+                                (Some(a), Some(b)) if b > a => (a, b),
+                                _ => (0.0, fahrt.dauer_s),
+                            };
+                            ui.horizontal(|ui| {
+                                ui.label(tr.t("Export"));
+                                let hinweis = if bereich == (0.0, fahrt.dauer_s) {
+                                    tr.t("Ganze Fahrt")
+                                } else {
+                                    tr.t("Nur der In/Out-Ausschnitt")
+                                };
+                                for (name, endung) in [("GPX", "gpx"), ("KML", "kml"), ("CSV", "csv")] {
+                                    if ui
+                                        .add_enabled(!fahrt.gps.is_empty(), egui::Button::new(name).small())
+                                        .on_hover_text(hinweis)
+                                        .clicked()
+                                        && let Some(ziel) = crate::dialog::speichern(
+                                            name,
+                                            endung,
+                                            &format!(
+                                                "{}_Fahrt.{endung}",
+                                                dp_bibliothek::zeit::dateiname(fahrt.start_s + bereich.0)
+                                            ),
+                                        )
+                                    {
+                                        use dp_bibliothek::export;
+                                        let titel = texte::uhrzeit(fahrt.start_s + bereich.0);
+                                        let inhalt = match endung {
+                                            "gpx" => export::gpx(fahrt, bereich.0, bereich.1, &titel),
+                                            "kml" => export::kml(fahrt, bereich.0, bereich.1, &titel),
+                                            _ => export::csv(fahrt, bereich.0, bereich.1),
+                                        };
+                                        if let Err(e) = std::fs::write(&ziel, inhalt) {
+                                            self.meldung = Some(format!("{}: {e}", ziel.display()));
+                                        }
+                                    }
+                                }
+                            });
+                            if aktion.zustimmen {
+                                self.einstellungen.online_karte = true;
+                                self.karte.quelle(true, offline_karte.as_deref(), ui.ctx());
+                                self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
+                            }
+                            ui.add_space(8.0);
+                            ui.heading(tr.t("Telemetrie"));
+                            if let Some(h) = hud_bei(&fahrt.hud, t) {
+                                egui::Grid::new("telemetrie").num_columns(2).show(ui, |ui| {
+                                    if let Some(v) = h.kmh {
+                                        ui.label(tr.t("Tempo"));
+                                        let (z, e) = texte::tempo(&tr, v, self.einstellungen.meilen);
+                                        ui.label(format!("{z} {e}"));
+                                        ui.end_row();
+                                    }
+                                    if self.limits.is_some() {
+                                        ui.label(tr.t("Erlaubt"));
+                                        ui.label(match limit_jetzt {
+                                            Some(Limit::Kmh(g)) => {
+                                                let (z, e) = texte::tempo(&tr, g, self.einstellungen.meilen);
+                                                format!("{z} {e}")
+                                            }
+                                            Some(Limit::Unbegrenzt) => tr.t("unbegrenzt").to_owned(),
+                                            None => "–".to_owned(),
+                                        });
+                                        ui.end_row();
+                                    }
+                                    if let Some(g) = &h.gang {
+                                        ui.label(tr.t("Gang"));
+                                        ui.label(g);
+                                        ui.end_row();
+                                        ui.label(tr.t("Blinker"));
+                                        ui.label(match (h.blinker_links, h.blinker_rechts) {
+                                            (true, _) => tr.t("links"),
+                                            (_, true) => tr.t("rechts"),
+                                            _ => tr.t("aus"),
+                                        });
+                                        ui.end_row();
+                                        ui.label(tr.t("Bremse"));
+                                        ui.label(if h.bremse { tr.t("an") } else { tr.t("aus") });
+                                        ui.end_row();
+                                    }
+                                    if let Some(a) = &h.autopilot {
+                                        ui.label(tr.t("Autopilot"));
+                                        ui.label(tr.t(a));
+                                        ui.end_row();
+                                    }
+                                });
+                            } else {
+                                ui.label(RichText::new("–").color(Color32::GRAY));
+                            }
+                            // Stand der Tempolimits und Hinweis auf die Datenqualität (L-11.3)
+                            if let Some(l) = &self.limits {
+                                use crate::limits::Zustand;
+                                let text = match &l.zustand {
+                                    Zustand::Laedt(n, g) => tr.tf(
+                                        "Tempolimits werden geladen … {n}/{g}",
+                                        &[("n", n.to_string()), ("g", g.to_string())],
+                                    ),
+                                    Zustand::Fehler(e) => tr.tf("Tempolimits nicht verfügbar: {e}", &[("e", e.clone())]),
+                                    Zustand::Fertig { .. } => format!(
+                                    "{} · {}",
+                                    tr.tf(
+                                        "Tempolimits für {p} % der Strecke (OpenStreetMap, können fehlen oder veraltet sein)",
+                                        &[("p", tr.zahl(l.abdeckung().unwrap_or(0.0) * 100.0, 0))],
+                                    ),
+                                    tr.tn("{n} Überschreitung", "{n} Überschreitungen", l.ueber().len())
+                                ),
+                                };
+                                ui.label(RichText::new(text).color(Color32::GRAY).small());
+                            }
+                            // Vorschläge (L-12): übernehmen → Lesezeichen, verwerfen → dauerhaft weg
+                            if self.einstellungen.automatik.vorschlaege {
+                                use crate::vorschlaege::{Art as VArt, kandidaten};
+                                ui.add_space(8.0);
+                                ui.heading(tr.t("Vorschläge"));
+                                let lz: Vec<f64> = self.lesezeichen.alle.iter().map(|l| l.zeit_s).collect();
+                                let ueber = self.limits.as_ref().map(|l| l.ueber().to_vec()).unwrap_or_default();
+                                let liste = kandidaten(fahrt, &self.einstellungen.signale, &ueber, &self.verworfen, &lz);
+                                if liste.is_empty() {
+                                    ui.label(RichText::new(tr.t("Keine Vorschläge.")).color(Color32::GRAY));
+                                }
+                                for k in &liste {
+                                    let text = match &k.art {
+                                        VArt::Ereignis(a) => texte::ereignis(&tr, a),
+                                        VArt::Ueberschreitung { um_kmh, limit_kmh } => tr.tf(
+                                            "{um} km/h zu schnell (erlaubt {g})",
+                                            &[("um", tr.zahl(*um_kmh, 0)), ("g", tr.zahl(*limit_kmh, 0))],
+                                        ),
+                                    };
+                                    ui.horizontal_wrapped(|ui| {
+                                        if ui
+                                            .add(egui::Button::new(format!("{}  {text}", tr.dauer(k.t_s))).frame(false))
+                                            .clicked()
+                                        {
+                                            sprung = Some((k.t_s - 3.0).max(0.0));
+                                        }
+                                        if ui
+                                            .small_button(tr.t("Übernehmen"))
+                                            .on_hover_text(tr.t("Als Lesezeichen behalten"))
+                                            .clicked()
+                                            && let Err(e) = self.lesezeichen.setzen(fahrt.start_s + k.t_s.floor(), &text)
+                                        {
+                                            self.meldung = Some(e);
+                                        }
+                                        if ui.small_button(tr.t("In/Out")).clicked() {
+                                            self.marken =
+                                                (Some((k.t_s - 10.0).max(0.0)), Some((k.t_s + 5.0).min(fahrt.dauer_s)));
+                                        }
+                                        if ui.small_button(tr.t("Verwerfen")).clicked()
+                                            && let Err(e) = self.verworfen.hinzufuegen(fahrt.start_s + k.t_s)
+                                        {
+                                            self.meldung = Some(e);
+                                        }
+                                    });
+                                }
+                            }
+                            ui.add_space(8.0);
+                            ui.heading(tr.t("Lesezeichen"));
+                            let mut weg = None;
+                            let mut leer = true;
+                            for l in self.lesezeichen.zwischen(fahrt.start_s, fahrt.start_s + fahrt.dauer_s) {
+                                leer = false;
+                                let rel = l.zeit_s - fahrt.start_s;
+                                ui.horizontal(|ui| {
+                                    if ui.small_button(tr.t("Entfernen")).clicked() {
+                                        weg = Some(l.zeit_s);
+                                    }
+                                    let text = if l.notiz.is_empty() {
+                                        tr.dauer(rel)
+                                    } else {
+                                        format!("{}  {}", tr.dauer(rel), l.notiz)
+                                    };
+                                    if ui
+                                        .add(egui::Button::new(RichText::new(text).color(zeitleiste::LESEZEICHEN)).frame(false))
+                                        .clicked()
+                                    {
+                                        sprung = Some((rel - 3.0).max(0.0));
+                                    }
+                                });
+                            }
+                            if leer {
+                                ui.label(RichText::new(tr.t("Keine Lesezeichen – Taste B setzt eins.")).color(Color32::GRAY));
+                            }
+                            if let Some(z) = weg
+                                && let Err(e) = self.lesezeichen.entfernen(z)
                             {
                                 self.meldung = Some(e);
                             }
-                            if ui.small_button(tr.t("In/Out")).clicked() {
-                                self.marken = (Some((k.t_s - 10.0).max(0.0)), Some((k.t_s + 5.0).min(fahrt.dauer_s)));
+                            ui.add_space(8.0);
+                            ui.heading(tr.t("Ereignisse"));
+                            if fahrt.ereignisse.is_empty() {
+                                ui.label(RichText::new(tr.t("Keine Ereignisse")).color(Color32::GRAY));
                             }
-                            if ui.small_button(tr.t("Verwerfen")).clicked()
-                                && let Err(e) = self.verworfen.hinzufuegen(fahrt.start_s + k.t_s)
-                            {
-                                self.meldung = Some(e);
+                            for e in &fahrt.ereignisse {
+                                let farbe = match e.art {
+                                    dp_bibliothek::FahrtEreignisArt::Gesichert(_)
+                                    | dp_bibliothek::FahrtEreignisArt::Parkmodus => ORANGE,
+                                    dp_bibliothek::FahrtEreignisArt::StarkesBremsen { .. } => ROT,
+                                    _ => Color32::WHITE,
+                                };
+                                let text = format!("{}  {}", tr.dauer(e.t_s), texte::ereignis(&tr, &e.art));
+                                ui.horizontal(|ui| {
+                                    if ui
+                                        .small_button(tr.t("In/Out"))
+                                        .on_hover_text(
+                                            tr.t("In- und Out-Punkt um das Ereignis setzen (10 s davor bis 5 s danach)"),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.marken = (Some((e.t_s - 10.0).max(0.0)), Some((e.t_s + 5.0).min(fahrt.dauer_s)));
+                                    }
+                                    if ui.add(egui::Button::new(RichText::new(text).color(farbe)).frame(false)).clicked() {
+                                        sprung = Some((e.t_s - 3.0).max(0.0));
+                                    }
+                                });
                             }
                         });
-                    }
-                }
-                ui.add_space(8.0);
-                ui.heading(tr.t("Lesezeichen"));
-                let mut weg = None;
-                let mut leer = true;
-                for l in self.lesezeichen.zwischen(fahrt.start_s, fahrt.start_s + fahrt.dauer_s) {
-                    leer = false;
-                    let rel = l.zeit_s - fahrt.start_s;
-                    ui.horizontal(|ui| {
-                        if ui.small_button(tr.t("Entfernen")).clicked() {
-                            weg = Some(l.zeit_s);
-                        }
-                        let text =
-                            if l.notiz.is_empty() { tr.dauer(rel) } else { format!("{}  {}", tr.dauer(rel), l.notiz) };
-                        if ui
-                            .add(egui::Button::new(RichText::new(text).color(zeitleiste::LESEZEICHEN)).frame(false))
-                            .clicked()
-                        {
-                            sprung = Some((rel - 3.0).max(0.0));
-                        }
                     });
                 }
-                if leer {
-                    ui.label(RichText::new(tr.t("Keine Lesezeichen – Taste B setzt eins.")).color(Color32::GRAY));
-                }
-                if let Some(z) = weg
-                    && let Err(e) = self.lesezeichen.entfernen(z)
-                {
-                    self.meldung = Some(e);
-                }
-                ui.add_space(8.0);
-                ui.heading(tr.t("Ereignisse"));
-                if fahrt.ereignisse.is_empty() {
-                    ui.label(RichText::new(tr.t("Keine Ereignisse")).color(Color32::GRAY));
-                }
-                for e in &fahrt.ereignisse {
-                    let farbe = match e.art {
-                        dp_bibliothek::FahrtEreignisArt::Gesichert(_) | dp_bibliothek::FahrtEreignisArt::Parkmodus => {
-                            ORANGE
+            }
+            if (runde == 0 && schmal) || (runde == 2 && !schmal) {
+                // ---- unten: Bedienung und Zeitleiste
+                egui::Panel::bottom("unten").show(ui, |ui| {
+                    ui.add_space(4.0);
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.button("‹ 1").on_hover_text(tr.t("Ein Bild zurück")).clicked() {
+                            w.bild(-1.0);
                         }
-                        dp_bibliothek::FahrtEreignisArt::StarkesBremsen { .. } => ROT,
-                        _ => Color32::WHITE,
-                    };
-                    let text = format!("{}  {}", tr.dauer(e.t_s), texte::ereignis(&tr, &e.art));
-                    ui.horizontal(|ui| {
-                        if ui
-                            .small_button(tr.t("In/Out"))
-                            .on_hover_text(tr.t("In- und Out-Punkt um das Ereignis setzen (10 s davor bis 5 s danach)"))
-                            .clicked()
-                        {
-                            self.marken = (Some((e.t_s - 10.0).max(0.0)), Some((e.t_s + 5.0).min(fahrt.dauer_s)));
-                        }
-                        if ui.add(egui::Button::new(RichText::new(text).color(farbe)).frame(false)).clicked() {
-                            sprung = Some((e.t_s - 3.0).max(0.0));
-                        }
-                    });
-                }
-            });
-        });
-
-        // ---- unten: Bedienung und Zeitleiste
-        egui::Panel::bottom("unten").show(ui, |ui| {
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                if ui.button("‹ 1").on_hover_text(tr.t("Ein Bild zurück")).clicked() {
-                    w.bild(-1.0);
-                }
-                let spielt = w.uhr.laeuft();
-                let knopf =
-                    egui::Button::new(RichText::new(if spielt { tr.t("Pause") } else { tr.t("Abspielen") }).strong())
+                        let spielt = w.uhr.laeuft();
+                        let knopf = egui::Button::new(
+                            RichText::new(if spielt { tr.t("Pause") } else { tr.t("Abspielen") }).strong(),
+                        )
                         .fill(BLAU)
                         .min_size(vec2(96.0, 28.0));
-                if ui.add(knopf).clicked() {
-                    w.umschalten();
-                }
-                if ui.button("1 ›").on_hover_text(tr.t("Ein Bild vor")).clicked() {
-                    w.bild(1.0);
-                }
-                ui.label(tr.t("Tempo"));
-                egui::ComboBox::from_id_salt("tempo")
-                    .selected_text(format!("{}×", tr.zahl(self.tempo, if self.tempo < 1.0 { 2 } else { 0 })))
-                    .show_ui(ui, |ui| {
-                        for x in [0.25, 0.5, 1.0, 2.0, 4.0, 16.0] {
-                            if ui
-                                .selectable_label(
-                                    self.tempo == x,
-                                    format!("{}×", tr.zahl(x, if x < 1.0 { 2 } else { 0 })),
-                                )
-                                .clicked()
-                            {
-                                self.tempo = x;
-                                w.tempo(x);
+                        if ui.add(knopf).clicked() {
+                            w.umschalten();
+                        }
+                        if ui.button("1 ›").on_hover_text(tr.t("Ein Bild vor")).clicked() {
+                            w.bild(1.0);
+                        }
+                        ui.label(tr.t("Tempo"));
+                        egui::ComboBox::from_id_salt("tempo")
+                            .selected_text(format!("{}×", tr.zahl(self.tempo, if self.tempo < 1.0 { 2 } else { 0 })))
+                            .show_ui(ui, |ui| {
+                                for x in [0.25, 0.5, 1.0, 2.0, 4.0, 16.0] {
+                                    if ui
+                                        .selectable_label(
+                                            self.tempo == x,
+                                            format!("{}×", tr.zahl(x, if x < 1.0 { 2 } else { 0 })),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.tempo = x;
+                                        w.tempo(x);
+                                    }
+                                }
+                            });
+                        ui.separator();
+                        ui.label(RichText::new(texte::uhrzeit(fahrt.start_s + t)).strong());
+                        ui.label(
+                            RichText::new(format!(
+                                "{}  ·  {} / {}",
+                                tr.t("Kamerazeit"),
+                                tr.dauer(t),
+                                tr.dauer(fahrt.dauer_s)
+                            ))
+                            .color(Color32::GRAY),
+                        );
+                        ui.separator();
+                        ui.label(tr.t("Layout"));
+                        let vorher = self.layout;
+                        egui::ComboBox::from_id_salt("layout").selected_text(layout_name(&tr, self.layout)).show_ui(
+                            ui,
+                            |ui| {
+                                for l in [Layout::FrontGross, Layout::Raster, Layout::BildImBild] {
+                                    ui.selectable_value(&mut self.layout, l, layout_name(&tr, l));
+                                }
+                            },
+                        );
+                        if self.layout != vorher {
+                            self.layout_stand += 1;
+                        }
+                    });
+                    ui.add_space(2.0);
+                    // In/Out-Punkte und Zuschnitt
+                    ui.horizontal_wrapped(|ui| {
+                        if ui
+                            .button(tr.t("In"))
+                            .on_hover_text(tr.t("In-Punkt an die aktuelle Stelle setzen (Taste I)"))
+                            .clicked()
+                        {
+                            self.marken.0 = Some(t);
+                        }
+                        ui.label(self.marken.0.map_or_else(|| "–".to_owned(), |m| tr.dauer(m)));
+                        if ui
+                            .button(tr.t("Out"))
+                            .on_hover_text(tr.t("Out-Punkt an die aktuelle Stelle setzen (Taste O)"))
+                            .clicked()
+                        {
+                            self.marken.1 = Some(t);
+                        }
+                        ui.label(self.marken.1.map_or_else(|| "–".to_owned(), |m| tr.dauer(m)));
+                        let bereich = match self.marken {
+                            (Some(a), Some(b)) if b > a => Some((a, b)),
+                            _ => None,
+                        };
+                        if ui
+                            .add_enabled(
+                                bereich.is_some() && self.zuschnitt.is_none(),
+                                egui::Button::new(tr.t("Zuschnitt …")),
+                            )
+                            .on_disabled_hover_text(tr.t("Erst In- und Out-Punkt setzen (Out nach In)."))
+                            .clicked()
+                            && let Some((a, b)) = bereich
+                        {
+                            self.zuschnitt = Some(zuschnitt::Dialog::neu(
+                                bib,
+                                fahrt,
+                                a,
+                                b,
+                                self.einstellungen.zuschnitt_ziel.clone(),
+                                self.einstellungen.zuschnitt_begleitdatei,
+                            ));
+                        }
+                        if self.marken != (None, None) && ui.button(tr.t("Marken löschen")).clicked() {
+                            self.marken = (None, None);
+                        }
+                        ui.separator();
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.lesezeichen_notiz)
+                                .hint_text(tr.t("Notiz"))
+                                .desired_width(160.0),
+                        );
+                        if ui
+                            .button(tr.t("Lesezeichen setzen"))
+                            .on_hover_text(tr.t("Lesezeichen an der aktuellen Stelle (Taste B)"))
+                            .clicked()
+                        {
+                            let notiz = std::mem::take(&mut self.lesezeichen_notiz);
+                            if let Err(e) = self.lesezeichen.setzen(fahrt.start_s + t.floor(), &notiz) {
+                                self.meldung = Some(e);
                             }
                         }
                     });
-                ui.separator();
-                ui.label(RichText::new(texte::uhrzeit(fahrt.start_s + t)).strong());
-                ui.label(
-                    RichText::new(format!("{}  ·  {} / {}", tr.t("Kamerazeit"), tr.dauer(t), tr.dauer(fahrt.dauer_s)))
-                        .color(Color32::GRAY),
-                );
-                ui.separator();
-                ui.label(tr.t("Layout"));
-                let vorher = self.layout;
-                egui::ComboBox::from_id_salt("layout").selected_text(layout_name(&tr, self.layout)).show_ui(ui, |ui| {
-                    for l in [Layout::FrontGross, Layout::Raster, Layout::BildImBild] {
-                        ui.selectable_value(&mut self.layout, l, layout_name(&tr, l));
+                    ui.add_space(2.0);
+                    let lz: Vec<f64> = self
+                        .lesezeichen
+                        .zwischen(fahrt.start_s, fahrt.start_s + fahrt.dauer_s)
+                        .map(|l| l.zeit_s - fahrt.start_s)
+                        .collect();
+                    let ueber: Vec<(f64, f64)> = self
+                        .limits
+                        .as_ref()
+                        .map(|l| l.ueber().iter().map(|u| (u.von_s, u.bis_s)).collect())
+                        .unwrap_or_default();
+                    if let Some(z) = zeitleiste::zeichnen(ui, fahrt, t, self.marken, &lz, &ueber) {
+                        sprung = Some(z);
                     }
+                    ui.add_space(6.0);
                 });
-                if self.layout != vorher {
-                    self.layout_stand += 1;
-                }
-            });
-            ui.add_space(2.0);
-            // In/Out-Punkte und Zuschnitt
-            ui.horizontal(|ui| {
-                if ui
-                    .button(tr.t("In"))
-                    .on_hover_text(tr.t("In-Punkt an die aktuelle Stelle setzen (Taste I)"))
-                    .clicked()
-                {
-                    self.marken.0 = Some(t);
-                }
-                ui.label(self.marken.0.map_or_else(|| "–".to_owned(), |m| tr.dauer(m)));
-                if ui
-                    .button(tr.t("Out"))
-                    .on_hover_text(tr.t("Out-Punkt an die aktuelle Stelle setzen (Taste O)"))
-                    .clicked()
-                {
-                    self.marken.1 = Some(t);
-                }
-                ui.label(self.marken.1.map_or_else(|| "–".to_owned(), |m| tr.dauer(m)));
-                let bereich = match self.marken {
-                    (Some(a), Some(b)) if b > a => Some((a, b)),
-                    _ => None,
-                };
-                if ui
-                    .add_enabled(bereich.is_some() && self.zuschnitt.is_none(), egui::Button::new(tr.t("Zuschnitt …")))
-                    .on_disabled_hover_text(tr.t("Erst In- und Out-Punkt setzen (Out nach In)."))
-                    .clicked()
-                    && let Some((a, b)) = bereich
-                {
-                    self.zuschnitt = Some(zuschnitt::Dialog::neu(
-                        bib,
-                        fahrt,
-                        a,
-                        b,
-                        self.einstellungen.zuschnitt_ziel.clone(),
-                        self.einstellungen.zuschnitt_begleitdatei,
-                    ));
-                }
-                if self.marken != (None, None) && ui.button(tr.t("Marken löschen")).clicked() {
-                    self.marken = (None, None);
-                }
-                ui.separator();
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.lesezeichen_notiz)
-                        .hint_text(tr.t("Notiz"))
-                        .desired_width(160.0),
-                );
-                if ui
-                    .button(tr.t("Lesezeichen setzen"))
-                    .on_hover_text(tr.t("Lesezeichen an der aktuellen Stelle (Taste B)"))
-                    .clicked()
-                {
-                    let notiz = std::mem::take(&mut self.lesezeichen_notiz);
-                    if let Err(e) = self.lesezeichen.setzen(fahrt.start_s + t.floor(), &notiz) {
-                        self.meldung = Some(e);
-                    }
-                }
-            });
-            ui.add_space(2.0);
-            let lz: Vec<f64> = self
-                .lesezeichen
-                .zwischen(fahrt.start_s, fahrt.start_s + fahrt.dauer_s)
-                .map(|l| l.zeit_s - fahrt.start_s)
-                .collect();
-            let ueber: Vec<(f64, f64)> = self
-                .limits
-                .as_ref()
-                .map(|l| l.ueber().iter().map(|u| (u.von_s, u.bis_s)).collect())
-                .unwrap_or_default();
-            if let Some(z) = zeitleiste::zeichnen(ui, fahrt, t, self.marken, &lz, &ueber) {
-                sprung = Some(z);
             }
-            ui.add_space(6.0);
-        });
+        }
         if let Some(d) = &mut self.zuschnitt {
             d.zeigen(&ctx, &tr, fahrt, self.ordner.as_deref());
             if !d.offen {
@@ -1706,198 +1805,208 @@ impl eframe::App for App {
             w.suchen(z);
         }
 
-        // ---- Mitte: Perspektiven
-        egui::CentralPanel::default_margins().show(ui, |ui| {
-            let flaeche = ui.max_rect();
-            // Fläche anders groß (erstes Bild, Fenster vergrößert)? Dann neu anordnen – egui übernimmt die
-            // Startlage eines Fensters nur einmal.
-            if self.flaeche.is_none_or(|f| (f.size() - flaeche.size()).length() > 1.0) {
-                self.flaeche = Some(flaeche);
-                self.layout_stand += 1;
-            }
-            let ausrichtungen = self.einstellungen.ausrichtung.clone();
-            let ausr = |r: Rolle| ausrichtungen.get(r.name()).copied().unwrap_or_default();
-            let aspekte: Vec<f32> = w.perspektiven.iter().map(|p| ausr(p.rolle).aspekt(p.seitenverhaeltnis)).collect();
-            let rects = match self.maximiert.filter(|m| *m < aspekte.len()) {
-                // maximiert: diese Perspektive über die ganze Fläche, die übrigen bleiben verborgen
-                Some(m) => {
-                    let einzeln = layout_rects(self.layout, &aspekte[m..=m], flaeche)[0];
-                    (0..aspekte.len()).map(|_| einzeln).collect()
+        // ---- Mitte: Perspektiven (in der schmalen Ansicht nur im Bereich „Video“)
+        if schmal && self.bereich == Bereich::Karte {
+            egui::CentralPanel::default_margins().show(ui, |_| {});
+        } else {
+            egui::CentralPanel::default_margins().show(ui, |ui| {
+                let flaeche = ui.max_rect();
+                // Fläche anders groß (erstes Bild, Fenster vergrößert)? Dann neu anordnen – egui übernimmt die
+                // Startlage eines Fensters nur einmal.
+                if self.flaeche.is_none_or(|f| (f.size() - flaeche.size()).length() > 1.0) {
+                    self.flaeche = Some(flaeche);
+                    self.layout_stand += 1;
                 }
-                None => layout_rects(self.layout, &aspekte, flaeche),
-            };
-            let mut aktionen: Vec<(usize, PerspektivAktion)> = Vec::new();
-            let meilen = self.einstellungen.meilen;
-            let maximiert = self.maximiert.filter(|m| *m < w.perspektiven.len());
-            for (i, (p, r)) in w.perspektiven.iter_mut().zip(rects).enumerate() {
-                if maximiert.is_some_and(|m| m != i) {
-                    continue;
-                }
-                let titel = texte::rolle(&tr, p.rolle);
-                egui::Window::new(titel)
-                    .id(Id::unique(("perspektive", i, self.layout_stand)))
-                    .default_rect(Rect::from_min_size(r.min, r.size() + FENSTER_EXTRA))
-                    .constrain_to(flaeche)
-                    .collapsible(false)
-                    .resizable(true)
-                    .show(&ctx, |ui| {
-                        let platz = ui.available_size();
-                        let (rect, antwort) = ui.allocate_exact_size(platz, egui::Sense::click_and_drag());
-                        if antwort.double_clicked() {
-                            aktionen.push((i, PerspektivAktion::Maximieren));
-                        }
-                        let a = ausr(p.rolle);
-                        antwort.context_menu(|ui| {
-                            let mut sp = a.spiegeln;
-                            if ui.checkbox(&mut sp, tr.t("Spiegeln")).changed() {
-                                aktionen.push((i, PerspektivAktion::Spiegeln(sp)));
-                            }
-                            if ui.button(tr.t("Um 90° drehen")).clicked() {
-                                aktionen.push((i, PerspektivAktion::Drehen));
-                                ui.close();
-                            }
-                            if ui.add_enabled(p.zoom > 1.0, egui::Button::new(tr.t("Zoom zurücksetzen"))).clicked() {
-                                aktionen.push((i, PerspektivAktion::ZoomZurueck));
-                                ui.close();
-                            }
-                            let text =
-                                if maximiert.is_some() { tr.t("Alle Perspektiven zeigen") } else { tr.t("Maximieren") };
-                            if ui.button(text).clicked() {
+                let ausrichtungen = self.einstellungen.ausrichtung.clone();
+                let ausr = |r: Rolle| ausrichtungen.get(r.name()).copied().unwrap_or_default();
+                let aspekte: Vec<f32> =
+                    w.perspektiven.iter().map(|p| ausr(p.rolle).aspekt(p.seitenverhaeltnis)).collect();
+                let rects = match self.maximiert.filter(|m| *m < aspekte.len()) {
+                    // maximiert: diese Perspektive über die ganze Fläche, die übrigen bleiben verborgen
+                    Some(m) => {
+                        let einzeln = layout_rects(self.layout, &aspekte[m..=m], flaeche)[0];
+                        (0..aspekte.len()).map(|_| einzeln).collect()
+                    }
+                    None => layout_rects(self.layout, &aspekte, flaeche),
+                };
+                let mut aktionen: Vec<(usize, PerspektivAktion)> = Vec::new();
+                let meilen = self.einstellungen.meilen;
+                let maximiert = self.maximiert.filter(|m| *m < w.perspektiven.len());
+                for (i, (p, r)) in w.perspektiven.iter_mut().zip(rects).enumerate() {
+                    if maximiert.is_some_and(|m| m != i) {
+                        continue;
+                    }
+                    let titel = texte::rolle(&tr, p.rolle);
+                    egui::Window::new(titel)
+                        .id(Id::unique(("perspektive", i, self.layout_stand)))
+                        .default_rect(Rect::from_min_size(r.min, r.size() + FENSTER_EXTRA))
+                        .constrain_to(flaeche)
+                        .collapsible(false)
+                        .resizable(true)
+                        .show(&ctx, |ui| {
+                            let platz = ui.available_size();
+                            let (rect, antwort) = ui.allocate_exact_size(platz, egui::Sense::click_and_drag());
+                            if antwort.double_clicked() {
                                 aktionen.push((i, PerspektivAktion::Maximieren));
-                                ui.close();
                             }
-                            ui.separator();
-                            if ui
-                                .add_enabled(p.letztes.is_some(), egui::Button::new(tr.t("Standbild speichern …")))
-                                .clicked()
-                            {
-                                aktionen.push((i, PerspektivAktion::Standbild));
-                                ui.close();
-                            }
-                            if ui.button(tr.t("Ganze Ansicht als Bild …")).clicked() {
-                                aktionen.push((i, PerspektivAktion::Gesamtbild));
-                                ui.close();
-                            }
-                        });
-                        let painter = ui.painter_at(rect);
-                        painter.rect_filled(rect, 4.0, Color32::BLACK);
-                        match (&p.textur, &p.strom) {
-                            (Some(tx), _) => {
-                                let asp = a.aspekt(p.seitenverhaeltnis);
-                                let mut b = rect.width();
-                                let mut h = b / asp;
-                                if h > rect.height() {
-                                    h = rect.height();
-                                    b = h * asp;
+                            let a = ausr(p.rolle);
+                            antwort.context_menu(|ui| {
+                                let mut sp = a.spiegeln;
+                                if ui.checkbox(&mut sp, tr.t("Spiegeln")).changed() {
+                                    aktionen.push((i, PerspektivAktion::Spiegeln(sp)));
                                 }
-                                let bild = Rect::from_center_size(rect.center(), vec2(b, h));
-                                // Zoom: Mausrad um den Zeiger, Ziehen verschiebt (L-3.5)
-                                if antwort.hovered() {
-                                    let rad = ui.input(|i| i.smooth_scroll_delta.y);
-                                    if rad != 0.0
-                                        && let Some(m) = antwort.hover_pos()
-                                    {
-                                        let neu = (p.zoom * (rad / 300.0).exp()).clamp(1.0, 8.0);
-                                        let um = m - bild.center();
-                                        p.versatz = (p.versatz - um) * (neu / p.zoom) + um;
-                                        p.zoom = neu;
-                                    }
+                                if ui.button(tr.t("Um 90° drehen")).clicked() {
+                                    aktionen.push((i, PerspektivAktion::Drehen));
+                                    ui.close();
                                 }
-                                if antwort.dragged() && p.zoom > 1.0 {
-                                    p.versatz += antwort.drag_delta();
-                                }
-                                let rand = bild.size() * (p.zoom - 1.0) / 2.0;
-                                p.versatz = p.versatz.clamp(-rand, rand);
-                                if p.zoom <= 1.0 {
-                                    p.versatz = egui::Vec2::ZERO;
-                                }
-                                let gezoomt = Rect::from_center_size(bild.center() + p.versatz, bild.size() * p.zoom);
-                                a.zeichnen(&ui.painter_at(bild), tx.id(), gezoomt);
-                                if p.rolle == Rolle::Front
-                                    && let Some(h) = hud_bei(&fahrt.hud, t)
+                                if ui.add_enabled(p.zoom > 1.0, egui::Button::new(tr.t("Zoom zurücksetzen"))).clicked()
                                 {
-                                    hud_zeichnen(ui, bild, h, &tr, meilen, limit_jetzt);
+                                    aktionen.push((i, PerspektivAktion::ZoomZurueck));
+                                    ui.close();
                                 }
-                            }
-                            (None, Err(e)) => {
-                                painter.text(
-                                    rect.center(),
-                                    Align2::CENTER_CENTER,
-                                    format!("{}: {e}", tr.t("Fehler")),
-                                    FontId::proportional(13.0),
-                                    ROT,
-                                );
-                            }
-                            (None, Ok(_)) => {
-                                painter.text(
-                                    rect.center(),
-                                    Align2::CENTER_CENTER,
-                                    "…",
-                                    FontId::proportional(20.0),
-                                    Color32::GRAY,
-                                );
-                            }
-                        }
-                    });
-            }
-            for (i, aktion) in aktionen {
-                let p = &w.perspektiven[i];
-                let name = p.rolle.name().to_owned();
-                let mut a = ausr(p.rolle);
-                match aktion {
-                    PerspektivAktion::Maximieren => {
-                        self.maximiert = if self.maximiert.is_some() { None } else { Some(i) };
-                        self.layout_stand += 1;
-                        continue;
-                    }
-                    PerspektivAktion::ZoomZurueck => {
-                        let p = &mut w.perspektiven[i];
-                        p.zoom = 1.0;
-                        p.versatz = egui::Vec2::ZERO;
-                        continue;
-                    }
-                    PerspektivAktion::Spiegeln(sp) => a.spiegeln = sp,
-                    PerspektivAktion::Drehen => a.drehung = (a.drehung + 1) % 4,
-                    PerspektivAktion::Standbild => {
-                        if let Some(b) = &p.letztes
-                            && let Some(ziel) = crate::dialog::speichern(
-                                "PNG",
-                                "png",
-                                &format!(
-                                    "{}_{}.png",
-                                    dp_bibliothek::zeit::dateiname(fahrt.start_s + b.zeit_s),
-                                    name.replace(' ', "-")
-                                ),
-                            )
-                        {
-                            let (bb, bh, px) = a.anwenden(b.breite as usize, b.hoehe as usize, &b.rgba);
-                            let img = egui::ColorImage::from_rgba_unmultiplied([bb, bh], &px);
-                            if let Err(e) = png_speichern(&ziel, &img) {
-                                self.meldung = Some(e);
-                            }
-                        }
-                        continue;
-                    }
-                    PerspektivAktion::Gesamtbild => {
-                        if let Some(ziel) = crate::dialog::speichern(
-                            "PNG",
-                            "png",
-                            &format!("{}_Ansicht.png", dp_bibliothek::zeit::dateiname(fahrt.start_s + t)),
-                        ) {
-                            ctx.request_screenshot(move |bild| {
-                                if let Err(e) = png_speichern(&ziel, &bild) {
-                                    eprintln!("Bild der Ansicht: {e}");
+                                let text = if maximiert.is_some() {
+                                    tr.t("Alle Perspektiven zeigen")
+                                } else {
+                                    tr.t("Maximieren")
+                                };
+                                if ui.button(text).clicked() {
+                                    aktionen.push((i, PerspektivAktion::Maximieren));
+                                    ui.close();
+                                }
+                                ui.separator();
+                                if ui
+                                    .add_enabled(p.letztes.is_some(), egui::Button::new(tr.t("Standbild speichern …")))
+                                    .clicked()
+                                {
+                                    aktionen.push((i, PerspektivAktion::Standbild));
+                                    ui.close();
+                                }
+                                if ui.button(tr.t("Ganze Ansicht als Bild …")).clicked() {
+                                    aktionen.push((i, PerspektivAktion::Gesamtbild));
+                                    ui.close();
                                 }
                             });
-                        }
-                        continue;
-                    }
+                            let painter = ui.painter_at(rect);
+                            painter.rect_filled(rect, 4.0, Color32::BLACK);
+                            match (&p.textur, &p.strom) {
+                                (Some(tx), _) => {
+                                    let asp = a.aspekt(p.seitenverhaeltnis);
+                                    let mut b = rect.width();
+                                    let mut h = b / asp;
+                                    if h > rect.height() {
+                                        h = rect.height();
+                                        b = h * asp;
+                                    }
+                                    let bild = Rect::from_center_size(rect.center(), vec2(b, h));
+                                    // Zoom: Mausrad um den Zeiger, Ziehen verschiebt (L-3.5)
+                                    if antwort.hovered() {
+                                        let rad = ui.input(|i| i.smooth_scroll_delta.y);
+                                        if rad != 0.0
+                                            && let Some(m) = antwort.hover_pos()
+                                        {
+                                            let neu = (p.zoom * (rad / 300.0).exp()).clamp(1.0, 8.0);
+                                            let um = m - bild.center();
+                                            p.versatz = (p.versatz - um) * (neu / p.zoom) + um;
+                                            p.zoom = neu;
+                                        }
+                                    }
+                                    if antwort.dragged() && p.zoom > 1.0 {
+                                        p.versatz += antwort.drag_delta();
+                                    }
+                                    let rand = bild.size() * (p.zoom - 1.0) / 2.0;
+                                    p.versatz = p.versatz.clamp(-rand, rand);
+                                    if p.zoom <= 1.0 {
+                                        p.versatz = egui::Vec2::ZERO;
+                                    }
+                                    let gezoomt =
+                                        Rect::from_center_size(bild.center() + p.versatz, bild.size() * p.zoom);
+                                    a.zeichnen(&ui.painter_at(bild), tx.id(), gezoomt);
+                                    if p.rolle == Rolle::Front
+                                        && let Some(h) = hud_bei(&fahrt.hud, t)
+                                    {
+                                        hud_zeichnen(ui, bild, h, &tr, meilen, limit_jetzt);
+                                    }
+                                }
+                                (None, Err(e)) => {
+                                    painter.text(
+                                        rect.center(),
+                                        Align2::CENTER_CENTER,
+                                        format!("{}: {e}", tr.t("Fehler")),
+                                        FontId::proportional(13.0),
+                                        ROT,
+                                    );
+                                }
+                                (None, Ok(_)) => {
+                                    painter.text(
+                                        rect.center(),
+                                        Align2::CENTER_CENTER,
+                                        "…",
+                                        FontId::proportional(20.0),
+                                        Color32::GRAY,
+                                    );
+                                }
+                            }
+                        });
                 }
-                self.einstellungen.ausrichtung.insert(name, a);
-                self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
-                self.layout_stand += 1;
-            }
-        });
+                for (i, aktion) in aktionen {
+                    let p = &w.perspektiven[i];
+                    let name = p.rolle.name().to_owned();
+                    let mut a = ausr(p.rolle);
+                    match aktion {
+                        PerspektivAktion::Maximieren => {
+                            self.maximiert = if self.maximiert.is_some() { None } else { Some(i) };
+                            self.layout_stand += 1;
+                            continue;
+                        }
+                        PerspektivAktion::ZoomZurueck => {
+                            let p = &mut w.perspektiven[i];
+                            p.zoom = 1.0;
+                            p.versatz = egui::Vec2::ZERO;
+                            continue;
+                        }
+                        PerspektivAktion::Spiegeln(sp) => a.spiegeln = sp,
+                        PerspektivAktion::Drehen => a.drehung = (a.drehung + 1) % 4,
+                        PerspektivAktion::Standbild => {
+                            if let Some(b) = &p.letztes
+                                && let Some(ziel) = crate::dialog::speichern(
+                                    "PNG",
+                                    "png",
+                                    &format!(
+                                        "{}_{}.png",
+                                        dp_bibliothek::zeit::dateiname(fahrt.start_s + b.zeit_s),
+                                        name.replace(' ', "-")
+                                    ),
+                                )
+                            {
+                                let (bb, bh, px) = a.anwenden(b.breite as usize, b.hoehe as usize, &b.rgba);
+                                let img = egui::ColorImage::from_rgba_unmultiplied([bb, bh], &px);
+                                if let Err(e) = png_speichern(&ziel, &img) {
+                                    self.meldung = Some(e);
+                                }
+                            }
+                            continue;
+                        }
+                        PerspektivAktion::Gesamtbild => {
+                            if let Some(ziel) = crate::dialog::speichern(
+                                "PNG",
+                                "png",
+                                &format!("{}_Ansicht.png", dp_bibliothek::zeit::dateiname(fahrt.start_s + t)),
+                            ) {
+                                ctx.request_screenshot(move |bild| {
+                                    if let Err(e) = png_speichern(&ziel, &bild) {
+                                        eprintln!("Bild der Ansicht: {e}");
+                                    }
+                                });
+                            }
+                            continue;
+                        }
+                    }
+                    self.einstellungen.ausrichtung.insert(name, a);
+                    self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
+                    self.layout_stand += 1;
+                }
+            });
+        }
         // „Was war hier?“
         let mut wechsel = None;
         let mut vergleich_neu: Option<(dp_bibliothek::orte::Durchfahrt, dp_bibliothek::orte::Durchfahrt)> = None;

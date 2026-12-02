@@ -730,3 +730,9 @@ msgstr "±{km} km around {n} trip"
 
 msgid "±{km} km um {n} Fahrten"
 msgstr "±{km} km around {n} trips"
+
+msgid "Video"
+msgstr "Video"
+
+msgid "Menü"
+msgstr "Menu"

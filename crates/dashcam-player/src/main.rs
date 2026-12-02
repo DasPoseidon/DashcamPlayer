@@ -2,7 +2,7 @@
 //!
 //! Aufruf:
 //! ```text
-//! dashcam-player [ORDNER] [--demo] [--sprache de|en] [--bildschirmfoto DATEI.png] [--nach-sekunden S] [--abspielen]
+//! dashcam-player [ORDNER] [--demo] [--sprache de|en] [--bildschirmfoto DATEI.png] [--nach-sekunden S] [--fenstergroesse BxH] [--bereich fahrten|video|karte] [--abspielen]
 //!                [--layout front|raster|bib] [--zeit S] [--marken IN,OUT] [--ohne-einstellungen]
 //!                [--fenster einstellungen|zuschnitt|import|hier|ereignisse|vergleich] [--online-karte] [--offline-karte DATEI.pmtiles] [--tempolimits DATEI.json]
 //! ```
@@ -59,10 +59,25 @@ fn start() -> Result<Start, String> {
                     o.parse().map_err(|_| "--marken: Zahl erwartet")?,
                 ));
             }
+            "--bereich" => {
+                s.bereich = Some(
+                    a.next()
+                        .filter(|b| ["fahrten", "video", "karte"].contains(&b.as_str()))
+                        .ok_or("--bereich braucht fahrten, video oder karte")?,
+                )
+            }
+            "--fenstergroesse" => {
+                let v = a.next().ok_or("--fenstergroesse braucht BREITExHÖHE")?;
+                let (b, h) = v.split_once('x').ok_or("--fenstergroesse braucht BREITExHÖHE")?;
+                s.fenstergroesse = Some((
+                    b.parse().map_err(|_| "--fenstergroesse: Zahl erwartet")?,
+                    h.parse().map_err(|_| "--fenstergroesse: Zahl erwartet")?,
+                ));
+            }
             "--zeit" => s.zeit = Some(a.next().and_then(|v| v.parse().ok()).ok_or("--zeit braucht eine Zahl")?),
             "-h" | "--hilfe" | "--help" => {
                 println!(
-                    "dashcam-player [ORDNER] [--demo] [--sprache de|en] [--abspielen] [--layout front|raster|bib] [--zeit S] [--marken IN,OUT]\n               [--ohne-einstellungen] [--fenster einstellungen|zuschnitt|import|hier|ereignisse|vergleich] [--online-karte] [--offline-karte DATEI.pmtiles] [--tempolimits DATEI.json]\n               [--bildschirmfoto DATEI.png] [--nach-sekunden S]"
+                    "dashcam-player [ORDNER] [--demo] [--sprache de|en] [--abspielen] [--layout front|raster|bib] [--zeit S] [--marken IN,OUT]\n               [--ohne-einstellungen] [--fenster einstellungen|zuschnitt|import|hier|ereignisse|vergleich] [--online-karte] [--offline-karte DATEI.pmtiles] [--tempolimits DATEI.json]\n               [--bildschirmfoto DATEI.png] [--nach-sekunden S] [--fenstergroesse BxH] [--bereich fahrten|video|karte]"
                 );
                 std::process::exit(0);
             }
@@ -84,8 +99,8 @@ fn main() -> eframe::Result {
     let optionen = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("DashcamPlayer")
-            .with_inner_size([1440.0, 900.0])
-            .with_min_inner_size([900.0, 600.0]),
+            .with_inner_size(start.fenstergroesse.map_or([1440.0, 900.0], |(b, h)| [b, h]))
+            .with_min_inner_size([320.0, 480.0]),
         ..Default::default()
     };
     starten(start, optionen)
