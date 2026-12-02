@@ -31,6 +31,21 @@ pub fn ereignis(tr: &Uebersetzer, art: &FahrtEreignisArt) -> String {
     }
 }
 
+/// Himmelsrichtung (8 Teile) aus Grad: 0 = Nord.
+pub fn himmelsrichtung(tr: &Uebersetzer, grad: f64) -> String {
+    const NAMEN: [&str; 8] = [
+        "nach Norden",
+        "nach Nordosten",
+        "nach Osten",
+        "nach Südosten",
+        "nach Süden",
+        "nach Südwesten",
+        "nach Westen",
+        "nach Nordwesten",
+    ];
+    tr.t(NAMEN[((grad.rem_euclid(360.0) + 22.5) / 45.0) as usize % 8]).to_owned()
+}
+
 /// Uhrzeit aus Sekunden seit 1970 (Kamerazeit) als `TT.MM.JJJJ hh:mm:ss`.
 pub fn uhrzeit(s: f64) -> String {
     let (j, mo, t, h, mi, se) = dp_bibliothek::zeit::zerlegen(s);
@@ -39,6 +54,15 @@ pub fn uhrzeit(s: f64) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn himmelsrichtung() {
+        let tr = dp_l10n::Uebersetzer::neu(dp_l10n::Sprache::De);
+        assert_eq!(super::himmelsrichtung(&tr, 0.0), "nach Norden");
+        assert_eq!(super::himmelsrichtung(&tr, 350.0), "nach Norden");
+        assert_eq!(super::himmelsrichtung(&tr, 100.0), "nach Osten");
+        assert_eq!(super::himmelsrichtung(&tr, 225.0), "nach Südwesten");
+    }
+
     #[test]
     fn uhrzeit() {
         assert_eq!(super::uhrzeit(1_795_887_663.0), "28.11.2026 17:41:03");

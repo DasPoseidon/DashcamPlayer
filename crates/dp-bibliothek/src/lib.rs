@@ -8,6 +8,7 @@
 mod analyse;
 mod demo;
 mod fahrt;
+pub mod orte;
 mod speicher;
 pub mod zeit;
 pub mod zuschnitt;

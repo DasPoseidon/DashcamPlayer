@@ -454,3 +454,45 @@ msgstr "Network"
 
 msgid "Online-Karte: Kartenkacheln von OpenStreetMap laden"
 msgstr "Online map: load map tiles from OpenStreetMap"
+
+msgid "Radius"
+msgstr "Radius"
+
+msgid "Was war hier?"
+msgstr "What happened here?"
+
+msgid "Durchfahrten im Umkreis von {r} m"
+msgstr "Passes within {r} m"
+
+msgid "Keine Durchfahrten."
+msgstr "No passes."
+
+msgid "diese Fahrt"
+msgstr "this trip"
+
+msgid "Zur Stelle springen"
+msgstr "Jump to this point"
+
+msgid "nach Norden"
+msgstr "northbound"
+
+msgid "nach Nordosten"
+msgstr "north-eastbound"
+
+msgid "nach Osten"
+msgstr "eastbound"
+
+msgid "nach Südosten"
+msgstr "south-eastbound"
+
+msgid "nach Süden"
+msgstr "southbound"
+
+msgid "nach Südwesten"
+msgstr "south-westbound"
+
+msgid "nach Westen"
+msgstr "westbound"
+
+msgid "nach Nordwesten"
+msgstr "north-westbound"

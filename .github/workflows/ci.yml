@@ -43,6 +43,8 @@ jobs:
           done
             xvfb-run -a -s "-screen 0 1600x1000x24" ./target/debug/dashcam-player --demo --ohne-einstellungen \
               --sprache $s --fenster einstellungen --bildschirmfoto bildschirmfotos/einstellungen_${s}.png
+            xvfb-run -a -s "-screen 0 1600x1000x24" ./target/debug/dashcam-player --demo --ohne-einstellungen \
+              --sprache $s --fenster hier --zeit 30 --bildschirmfoto bildschirmfotos/hier_${s}.png
           done
           mkdir -p ordner && cp testdaten/tesla_h264.mp4 ordner/2026-11-28_17-42-06-front.mp4 \
             && cp testdaten/tesla_h264.mp4 ordner/2026-11-28_17-42-09-front.mp4

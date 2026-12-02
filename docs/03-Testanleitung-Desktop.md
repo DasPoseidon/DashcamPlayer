@@ -133,6 +133,8 @@ Wayland mit dem Nutzer zusammen – prüfen:
 - [ ] Karte: ohne Zustimmung keine Netzzugriffe (z. B. `ss -tp` bzw. Firewall-Log); nach „Online-Karte
       einschalten“ Kacheln sichtbar, Ziehen, Mausrad, „Folgen“, Klick auf die Strecke springt; Neustart lädt
       Kacheln aus `~/.cache/dashcam-player/kacheln`
+- [ ] „Was war hier?“: Rechtsklick auf die Karte, Radius wählen; Liste nennt alle Durchfahrten (auch anderer
+      Fahrten desselben Ordners) mit Richtung; Klick springt in die richtige Fahrt an die Stelle
 - [ ] Einstellungen: jeder Schalter wirkt (z. B. „zuletzt geöffneten Ordner einlesen“ aus → Neustart startet leer)
 
 ### 3.4 Zuschnitt (mit echten Clips, Ziel nach `/tmp`!)

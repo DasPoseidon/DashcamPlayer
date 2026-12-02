@@ -53,6 +53,8 @@ pub struct App {
     nur_gesicherte: bool,
     kartensuche: import::Kartensuche,
     karte: karte::Karte,
+    /// Ergebnis von „Was war hier?“ (Fenster offen, solange `Some`).
+    durchfahrten: Option<Vec<dp_bibliothek::orte::Durchfahrt>>,
     import: Option<import::Dialog>,
 }
 
@@ -99,6 +101,7 @@ impl App {
             nur_gesicherte: false,
             kartensuche: import::Kartensuche::neu(),
             karte: karte::Karte::neu(),
+            durchfahrten: None,
             import: None,
         };
         app.einstellungen_offen = start.fenster.as_deref() == Some("einstellungen");
@@ -111,7 +114,14 @@ impl App {
         app.karte.online(app.einstellungen.online_karte, &cc.egui_ctx);
         let letzter = app.einstellungen.letzter_ordner.clone().filter(|o| o.is_dir());
         if start.demo {
-            app.bibliothek_setzen(dp_bibliothek::demo());
+            let mut d = dp_bibliothek::demo();
+            if start.fenster.as_deref() == Some("hier") {
+                // zweite Durchfahrt derselben Strecke am Folgetag
+                let mut f = d.fahrten[0].clone();
+                f.start_s += 86_400.0 + 3_600.0;
+                d.fahrten.push(f);
+            }
+            app.bibliothek_setzen(d);
         } else if let Some(o) = start.ordner {
             app.ordner_einlesen(o, cc.egui_ctx.clone());
         } else if app.einstellungen.automatik.letzten_ordner_oeffnen
@@ -144,6 +154,13 @@ impl App {
         self.wiedergabe = Some(w);
         self.marken = self.start.marken.map_or((None, None), |(a, b)| (Some(a), Some(b)));
         self.zuschnitt = None;
+        if self.start.fenster.as_deref() == Some("hier")
+            && let Some(b) = &self.bibliothek
+            && let Some(p) = b.fahrten[i].gps.get(20)
+        {
+            self.karte.abfrage = Some((p.lat, p.lon, 50.0));
+            self.durchfahrten = Some(dp_bibliothek::orte::was_war_hier(b, p.lat, p.lon, 50.0));
+        }
         if self.start.fenster.as_deref() == Some("zuschnitt")
             && let (Some(b), Some((von, bis))) = (&self.bibliothek, self.start.marken)
         {
@@ -656,11 +673,14 @@ impl eframe::App for App {
         egui::Panel::right("seite").default_size(340.0).resizable(true).show(ui, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| {
                 ui.heading(tr.t("Strecke"));
-                let mut zustimmen = false;
-                if let Some(z) = self.karte.zeichnen(ui, &tr, &fahrt.gps, t, &mut zustimmen) {
+                let aktion = self.karte.zeichnen(ui, &tr, &fahrt.gps, t);
+                if let Some(z) = aktion.sprung {
                     sprung = Some(z);
                 }
-                if zustimmen {
+                if let Some((la, lo, r)) = aktion.was_war_hier {
+                    self.durchfahrten = Some(dp_bibliothek::orte::was_war_hier(bib, la, lo, r));
+                }
+                if aktion.zustimmen {
                     self.einstellungen.online_karte = true;
                     self.karte.online(true, ui.ctx());
                     self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
@@ -894,6 +914,59 @@ impl eframe::App for App {
                     });
             }
         });
+        // „Was war hier?“
+        let mut wechsel = None;
+        if let Some(liste) = &self.durchfahrten {
+            let mut offen = true;
+            let aktuell = w.fahrt;
+            egui::Window::new(tr.t("Was war hier?"))
+                .open(&mut offen)
+                .order(egui::Order::Foreground)
+                .pivot(egui::Align2::LEFT_TOP)
+                .default_pos(pos2(290.0, 60.0))
+                .collapsible(false)
+                .default_width(380.0)
+                .show(&ctx, |ui| {
+                    if let Some((_, _, r)) = self.karte.abfrage {
+                        ui.label(tr.tf("Durchfahrten im Umkreis von {r} m", &[("r", tr.zahl(r, 0))]));
+                    }
+                    if liste.is_empty() {
+                        ui.label(RichText::new(tr.t("Keine Durchfahrten.")).color(Color32::GRAY));
+                    }
+                    egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                        for d in liste {
+                            let mut text = texte::uhrzeit(d.zeit_s);
+                            if let Some(r) = d.richtung {
+                                text.push_str(&format!(" · {}", texte::himmelsrichtung(&tr, r)));
+                            }
+                            if let Some(v) = d.kmh {
+                                text.push_str(&format!(" · {} km/h", tr.zahl(v, 0)));
+                            }
+                            if d.fahrt == aktuell {
+                                text.push_str(&format!(" · {}", tr.t("diese Fahrt")));
+                            }
+                            if ui.selectable_label(false, text).on_hover_text(tr.t("Zur Stelle springen")).clicked() {
+                                wechsel = Some((d.fahrt, (d.t_s - 3.0).max(0.0)));
+                            }
+                        }
+                    });
+                });
+            if !offen {
+                self.durchfahrten = None;
+                self.karte.abfrage = None;
+            }
+        }
+        if let Some((f, z)) = wechsel {
+            if f == w.fahrt {
+                w.suchen(z);
+            } else {
+                self.fahrt_waehlen(f);
+                if let Some(w) = &mut self.wiedergabe {
+                    w.suchen(z);
+                }
+            }
+        }
+
         if let Some(m) = self.meldung.clone() {
             egui::Window::new(tr.t("Fehler")).order(egui::Order::Foreground).collapsible(false).show(&ctx, |ui| {
                 ui.label(m);

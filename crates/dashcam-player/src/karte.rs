@@ -42,8 +42,25 @@ struct Kacheln {
     fehler: usize,
 }
 
+/// Was der Nutzer in der Karte ausgelöst hat.
+#[derive(Debug, Default)]
+pub struct Aktion {
+    /// Zu dieser Zeit springen (Klick auf die Strecke).
+    pub sprung: Option<f64>,
+    /// Online-Karte einschalten.
+    pub zustimmen: bool,
+    /// „Was war hier?“ für (Breite, Länge, Radius in m).
+    pub was_war_hier: Option<(f64, f64, f64)>,
+}
+
 /// Zustand der Karte (bleibt zwischen den Bildern erhalten).
 pub struct Karte {
+    /// Ort des Kontextmenüs (Rechtsklick).
+    kontext: Option<(f64, f64)>,
+    /// Radius für „Was war hier?“ (m).
+    pub radius_m: f64,
+    /// Zuletzt abgefragter Ort mit Radius – wird als Kreis gezeigt.
+    pub abfrage: Option<(f64, f64, f64)>,
     /// Zoomstufe (gebrochen) und Mitte in Weltpixeln dieser Stufe.
     zoom: f64,
     mitte: (f64, f64),
@@ -63,7 +80,17 @@ fn spur_kennung(gps: &[GpsPunkt]) -> (usize, u64) {
 
 impl Karte {
     pub fn neu() -> Self {
-        Self { zoom: 12.0, mitte: (0.0, 0.0), folgen: true, eingepasst: None, kacheln: None, bild: 0 }
+        Self {
+            kontext: None,
+            radius_m: 50.0,
+            abfrage: None,
+            zoom: 12.0,
+            mitte: (0.0, 0.0),
+            folgen: true,
+            eingepasst: None,
+            kacheln: None,
+            bild: 0,
+        }
     }
 
     /// Kacheln laden (nur nach Zustimmung) oder abschalten.
@@ -110,14 +137,8 @@ impl Karte {
 
     /// Zeichnet die Karte; liefert die Zeit des angeklickten Punkts. `zustimmen` wird gesetzt, wenn der Nutzer die
     /// Online-Karte einschalten möchte.
-    pub fn zeichnen(
-        &mut self,
-        ui: &mut egui::Ui,
-        tr: &Uebersetzer,
-        gps: &[GpsPunkt],
-        t: f64,
-        zustimmen: &mut bool,
-    ) -> Option<f64> {
+    pub fn zeichnen(&mut self, ui: &mut egui::Ui, tr: &Uebersetzer, gps: &[GpsPunkt], t: f64) -> Aktion {
+        let mut aktion = Aktion::default();
         self.bild += 1;
         let groesse = vec2(ui.available_width(), (ui.available_width() * 0.75).clamp(180.0, 320.0));
         let (rect, antwort) = ui.allocate_exact_size(groesse, Sense::click_and_drag());
@@ -131,7 +152,7 @@ impl Karte {
                 egui::FontId::proportional(14.0),
                 Color32::GRAY,
             );
-            return None;
+            return aktion;
         }
         let kennung = spur_kennung(gps);
         if self.eingepasst != Some(kennung) {
@@ -179,6 +200,17 @@ impl Karte {
                 [bildschirm(w[0].lat, w[0].lon), bildschirm(w[1].lat, w[1].lon)],
                 Stroke::new(4.0, farbe(w[0].kmh)),
             );
+        }
+        if let Some((la, lo, r)) = self.abfrage {
+            let m_je_px = 156_543.033_92 * la.to_radians().cos() / 2f64.powf(zoom);
+            let ort = bildschirm(la, lo);
+            p.circle(
+                ort,
+                (r / m_je_px) as f32,
+                Color32::from_rgba_unmultiplied(255, 213, 79, 40),
+                Stroke::new(2.0, Color32::from_rgb(255, 213, 79)),
+            );
+            p.circle_filled(ort, 3.0, Color32::from_rgb(255, 213, 79));
         }
         if let Some((la, lo)) = position(gps, t) {
             p.circle(bildschirm(la, lo), 7.0, Color32::from_rgb(0, 118, 222), Stroke::new(2.5, Color32::WHITE));
@@ -247,7 +279,7 @@ impl Karte {
                     tr.t("Lädt Kartenkacheln aus dem Internet; die Strecke selbst bleibt auf diesem Rechner."),
                     false,
                 ) {
-                    *zustimmen = true;
+                    aktion.zustimmen = true;
                 }
             }
         }
@@ -255,13 +287,34 @@ impl Karte {
         if antwort.clicked()
             && let Some(z) = antwort.interact_pointer_pos()
         {
-            return gps
+            aktion.sprung = gps
                 .iter()
                 .min_by(|a, b| bildschirm(a.lat, a.lon).distance(z).total_cmp(&bildschirm(b.lat, b.lon).distance(z)))
                 .filter(|g| bildschirm(g.lat, g.lon).distance(z) < 30.0)
                 .map(|g| g.t_s);
         }
-        None
+        // Rechtsklick: „Was war hier?“
+        if antwort.secondary_clicked()
+            && let Some(z) = antwort.interact_pointer_pos()
+        {
+            self.kontext = Some(unter(rect, zoom, m, z));
+        }
+        antwort.context_menu(|ui| {
+            ui.horizontal(|ui| {
+                ui.label(tr.t("Radius"));
+                for r in [25.0, 50.0, 100.0, 250.0] {
+                    ui.selectable_value(&mut self.radius_m, r, format!("{r} m"));
+                }
+            });
+            if ui.button(tr.t("Was war hier?")).clicked()
+                && let Some((la, lo)) = self.kontext
+            {
+                aktion.was_war_hier = Some((la, lo, self.radius_m));
+                self.abfrage = Some((la, lo, self.radius_m));
+                ui.close();
+            }
+        });
+        aktion
     }
 }
 
@@ -333,8 +386,7 @@ impl Kacheln {
     }
 }
 
-/// Breite/Länge unter einem Bildschirmpunkt (für spätere Funktionen wie „Was war hier?“).
-#[allow(dead_code)]
+/// Breite/Länge unter einem Bildschirmpunkt.
 pub fn unter(rect: Rect, zoom: f64, mitte: (f64, f64), punkt: Pos2) -> (f64, f64) {
     geo(mitte.0 + f64::from(punkt.x - rect.center().x), mitte.1 + f64::from(punkt.y - rect.center().y), zoom)
 }
