@@ -66,6 +66,8 @@ pub struct Automatik {
     pub ordner_beobachten: bool,
     /// Interessante Stellen vorschlagen (L-12) – Standard aus.
     pub vorschlaege: bool,
+    /// Start- und Zielort der Fahrten aus der Offline-Karte bestimmen (ohne Netz).
+    pub ortsnamen: bool,
 }
 
 impl Default for Einstellungen {
@@ -105,6 +107,7 @@ impl Default for Automatik {
             karten_erkennen: true,
             ordner_beobachten: true,
             vorschlaege: false,
+            ortsnamen: true,
         }
     }
 }

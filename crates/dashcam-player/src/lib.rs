@@ -11,6 +11,7 @@ mod karte;
 mod lesezeichen;
 mod limits;
 mod offline;
+mod ortsnamen;
 mod texte;
 mod vorschlaege;
 mod wiedergabe;

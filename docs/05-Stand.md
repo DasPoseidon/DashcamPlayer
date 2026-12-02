@@ -13,7 +13,7 @@ Rechnern mit echten Clips steht der Test noch aus (`03-Testanleitung-Desktop.md`
 | L-5 GPS & Karte | ◐ | Strecke nach Tempo, Marker, Klick springt, Bereinigung (Kern), Online-Kacheln nach Zustimmung ✔, Offline-Karte als Streifen um die Fahrten (Vektorkacheln aus dem Protomaps-Build, eigene Darstellung mit Ortsnamen, auch Android) ✔; Korrektur von Hand, Quellenanzeige, Laden der Offline-Karte unter Android |
 | L-6 Telemetrie | ◐ | Tesla (Tempo, Gang, Lenkung, Blinker, Bremse, Autopilot), Novatek-GPS, HUD, km/h oder mph ✔; OCR-Rückfall in der Oberfläche |
 | L-7 Sicherungen, Ereignisse | ◐ | Ordner/Namen/Tesla-Grund, nachgesichert, G-Spitzen, starkes Bremsen, Liste über alle Fahrten mit Filter, Schwellen einstellbar (ohne neue Auswertung) ✔; Standardwerte an echten Fahrten prüfen (D-3) |
-| L-8 Filtern, Suchen | ◐ | Kalender (Monat, Tage mit Fahrten), nur gesicherte, benannte Orte (Rechtsklick in die Karte) und „Fahrten über Ort X“, Kartenausschnitt, mit Ereignissen, Tempo über X, Mindestdauer, Freitext über Datum, Notizen, Orte, Ereignisse ✔; Fahrten von Hand trennen/zusammenführen, Profil/Kamera, Tags |
+| L-8 Filtern, Suchen | ◐ | Kalender (Monat, Tage mit Fahrten), nur gesicherte, benannte Orte (Rechtsklick in die Karte) und „Fahrten über Ort X“, Kartenausschnitt, mit Ereignissen, Tempo über X, Mindestdauer, Freitext über Datum, Notizen, Orte, Ereignisse, Start- und Zielort (ohne Netz aus der Offline-Karte) ✔; Fahrten von Hand trennen/zusammenführen, Profil/Kamera, Tags |
 | L-9 „Was war hier?“ | ✔ | Zeitraum-Schieber |
 | L-10 Durchfahrten vergleichen | ◐ | zwei Durchfahrten aus „Was war hier?“, ortsgleich synchron, Zeitdifferenz ✔; mehr als zwei, Einstieg aus zwei markierten Fahrten, nur Telemetrie |
 | L-11 Gefahren vs. erlaubt | ◐ | Overpass nach Zustimmung, Zwischenspeicher je Zelle, Zuordnung mit Fahrtrichtung, Schild im HUD, Überschreitungen in der Zeitleiste, Toleranz einstellbar ✔ (hier nur mit nachgebauten Daten geprüft – Overpass über den Cloud-Proxy nicht erreichbar); Marker auf der Karte, Offline-Vorabladen |
@@ -22,7 +22,7 @@ Rechnern mit echten Clips steht der Test noch aus (`03-Testanleitung-Desktop.md`
 | L-14 Einsendung | – | |
 | L-15 Lesezeichen | ◐ | Lesezeichen mit Notiz ✔; Tags, Markierungen im Bild |
 | L-16 Export | ◐ | GPX/KML/CSV, Standbild, ganze Ansicht ✔; Video mit Einblendungen (zweite Stufe) |
-| L-17 Einstellungen, Automatiken | ◐ | Schalter für alle vorhandenen Automatiken ✔; Statusleiste |
+| L-17 Einstellungen, Automatiken | ◐ | Schalter für alle vorhandenen Automatiken, Statusleiste mit laufenden Arbeiten und Automatiken zum Pausieren ✔; Einstellungen je Profil |
 | L-18 Mehrsprachigkeit | ◐ | Deutsch/Englisch, Zahlen/Datum ✔; Zeitzone je Profil |
 | L-19 Profile | – | |
 | Hardware-Dekodierung | ◐ | VA-API/CUDA/D3D11VA/VideoToolbox eingebaut, Rückfall geprüft; Messung auf echter Hardware offen |

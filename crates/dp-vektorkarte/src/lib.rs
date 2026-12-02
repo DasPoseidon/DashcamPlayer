@@ -8,6 +8,7 @@
 
 pub mod gebiet;
 pub mod mvt;
+pub mod ortsnamen;
 pub mod pmtiles;
 pub mod zeichnen;
 pub mod zeichner;

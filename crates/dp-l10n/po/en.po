@@ -737,8 +737,8 @@ msgstr "Video"
 msgid "Menü"
 msgstr "Menu"
 
-msgid "Suchen: Datum, Notiz, Ort, Ereignis …"
-msgstr "Search: date, note, place, event …"
+msgid "Suchen: Datum, Ort, Notiz, Ereignis …"
+msgstr "Search: date, place, note, event …"
 
 msgid "Kalender"
 msgstr "Calendar"
@@ -850,3 +850,36 @@ msgstr "Su"
 
 msgid "Ereignisse ab"
 msgstr "Events from"
+
+msgid "Start- und Zielort der Fahrten aus der Offline-Karte bestimmen"
+msgstr "Determine start and destination of trips from the offline map"
+
+msgid "Offline-Karte: Größe wird ermittelt …"
+msgstr "Offline map: determining size …"
+
+msgid "Ortsnamen"
+msgstr "Place names"
+
+msgid "Speicherkarten"
+msgstr "Memory cards"
+
+msgid "Ordner beobachten"
+msgstr "Watch folders"
+
+msgid "Läuft – klicken zum Pausieren"
+msgstr "Running – click to pause"
+
+msgid "Pausiert – klicken zum Einschalten"
+msgstr "Paused – click to switch on"
+
+msgid "Automatiken:"
+msgstr "Automations:"
+
+msgid "Tempolimits {n} von {m}"
+msgstr "Speed limits {n} of {m}"
+
+msgid "Ortsnamen {n} von {m}"
+msgstr "Place names {n} of {m}"
+
+msgid "Offline-Karte: {n} von {m} MB"
+msgstr "Offline map: {n} of {m} MB"

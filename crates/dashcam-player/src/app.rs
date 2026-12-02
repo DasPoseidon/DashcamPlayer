@@ -73,6 +73,8 @@ pub struct App {
     /// Benannte Orte (L-8.3) und der gerade anzulegende (Breite, Länge, Radius, Name).
     orte: crate::benannte_orte::Ortsliste,
     neuer_ort: Option<(f64, f64, f64, String)>,
+    /// Start- und Zielorte der Fahrten aus der Offline-Karte.
+    ortsnamen: crate::ortsnamen::Ortsnamen,
     kartensuche: import::Kartensuche,
     lesezeichen: Lesezeichenliste,
     verworfen: crate::vorschlaege::Verworfen,
@@ -164,6 +166,7 @@ impl App {
                 crate::benannte_orte::Ortsliste::pfad()
             }),
             neuer_ort: None,
+            ortsnamen: Default::default(),
             kartensuche: import::Kartensuche::neu(),
             lesezeichen: Lesezeichenliste::laden(if start.ohne_einstellungen {
                 None
@@ -687,14 +690,6 @@ impl App {
         if let Some(k) = neu {
             self.import_oeffnen(k);
         }
-        if let Some((_, (n, m), _)) = &self.einlesen {
-            ui.spinner();
-            ui.label(format!(
-                "{} {}",
-                tr.t("Lese ein …"),
-                tr.tf("{n} von {m} Dateien", &[("n", n.to_string()), ("m", m.to_string())])
-            ));
-        }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let mut s = self.tr.sprache;
             egui::ComboBox::from_id_salt("sprache").selected_text(s.name()).show_ui(ui, |ui| {
@@ -773,6 +768,10 @@ impl App {
                 if f.gesichert() {
                     text.push_str(&format!(" · {}", tr.t("gesichert")));
                 }
+                if let Some(o) = self.ortsnamen.von_nach(f) {
+                    text.push('\n');
+                    text.push_str(&o);
+                }
                 if ui.selectable_label(aktiv, text).clicked() {
                     *gewaehlt = Some(i);
                 }
@@ -780,9 +779,91 @@ impl App {
         });
     }
 
+    /// Statusleiste (L-17.2): was gerade im Hintergrund läuft, und die Automatiken – ein Klick pausiert oder
+    /// schaltet sie wieder ein.
+    fn statusleiste(&mut self, ui: &mut egui::Ui) {
+        let tr = self.tr.clone();
+        let mut geaendert = false;
+        ui.horizontal_wrapped(|ui| {
+            let arbeit = |ui: &mut egui::Ui, text: String| {
+                ui.spinner();
+                ui.label(RichText::new(text).small());
+                ui.separator();
+            };
+            if let Some((_, (n, m), _)) = &self.einlesen {
+                arbeit(
+                    ui,
+                    format!(
+                        "{} {}",
+                        tr.t("Lese ein …"),
+                        tr.tf("{n} von {m} Dateien", &[("n", n.to_string()), ("m", m.to_string())])
+                    ),
+                );
+            }
+            if self.ortsnamen.laeuft() {
+                arbeit(
+                    ui,
+                    tr.tf(
+                        "Ortsnamen {n} von {m}",
+                        &[("n", self.ortsnamen.fertig.to_string()), ("m", self.ortsnamen.gesamt.to_string())],
+                    ),
+                );
+            }
+            if let Some(l) = &self.limits
+                && let crate::limits::Zustand::Laedt(n, m) = l.zustand
+            {
+                arbeit(ui, tr.tf("Tempolimits {n} von {m}", &[("n", n.to_string()), ("m", m.to_string())]));
+            }
+            #[cfg(feature = "online-karte")]
+            if let Some(a) = &self.offline_auftrag {
+                use crate::offline::Zustand;
+                match a.zustand() {
+                    Zustand::Ermitteln => arbeit(ui, tr.t("Offline-Karte: Größe wird ermittelt …").to_owned()),
+                    Zustand::Laden { bytes, gesamt } => arbeit(
+                        ui,
+                        tr.tf(
+                            "Offline-Karte: {n} von {m} MB",
+                            &[("n", tr.zahl(bytes as f64 / 1e6, 1)), ("m", tr.zahl(gesamt as f64 / 1e6, 1))],
+                        ),
+                    ),
+                    _ => {}
+                }
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let a = &mut self.einstellungen.automatik;
+                for (an, text) in [
+                    (&mut a.vorschlaege, tr.t("Vorschläge")),
+                    (&mut a.ortsnamen, tr.t("Ortsnamen")),
+                    (&mut a.karten_erkennen, tr.t("Speicherkarten")),
+                    (&mut a.ordner_beobachten, tr.t("Ordner beobachten")),
+                ] {
+                    let hinweis = if *an {
+                        tr.t("Läuft – klicken zum Pausieren")
+                    } else {
+                        tr.t("Pausiert – klicken zum Einschalten")
+                    };
+                    let farbe = if *an { Color32::from_rgb(120, 200, 140) } else { Color32::GRAY };
+                    if ui
+                        .add(egui::Button::new(RichText::new(text).small().color(farbe)).frame(false))
+                        .on_hover_text(hinweis)
+                        .clicked()
+                    {
+                        *an = !*an;
+                        geaendert = true;
+                    }
+                }
+                ui.label(RichText::new(tr.t("Automatiken:")).small().color(Color32::GRAY));
+            });
+        });
+        if geaendert {
+            self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
+        }
+    }
+
     /// Durchsuchbare Texte einer Fahrt: Datum, Notizen der Lesezeichen, durchfahrene Orte, Ereignisse.
     fn fahrt_texte(&self, f: &dp_bibliothek::Fahrt) -> Vec<String> {
         let mut t = vec![texte::uhrzeit(f.start_s)];
+        t.extend(self.ortsnamen.von_nach(f));
         t.extend(self.lesezeichen.zwischen(f.start_s, f.start_s + f.dauer_s).map(|l| l.notiz.clone()));
         t.extend(self.orte.alle.iter().filter(|o| dp_bibliothek::filter::durch_ort(f, o)).map(|o| o.name.clone()));
         t.extend(f.ereignisse.iter().map(|e| texte::ereignis(&self.tr, &e.art)));
@@ -795,7 +876,7 @@ impl App {
         let Some(b) = &self.bibliothek else { return };
         ui.add(
             egui::TextEdit::singleline(&mut self.filter.text)
-                .hint_text(tr.t("Suchen: Datum, Notiz, Ort, Ereignis …"))
+                .hint_text(tr.t("Suchen: Datum, Ort, Notiz, Ereignis …"))
                 .desired_width(f32::INFINITY),
         );
         // Tag: Kalender
@@ -1118,6 +1199,10 @@ impl App {
                     tr.t("Eingesteckte Speicherkarten erkennen und Import anbieten"),
                 );
                 ui.checkbox(&mut e.automatik.vorschlaege, tr.t("Interessante Stellen vorschlagen"));
+                ui.checkbox(
+                    &mut e.automatik.ortsnamen,
+                    tr.t("Start- und Zielort der Fahrten aus der Offline-Karte bestimmen"),
+                );
                 if e.automatik.vorschlaege {
                     ui.indent("signale", |ui| {
                         ui.checkbox(&mut e.signale.g_spitze, tr.t("G-Kraft-Spitze"));
@@ -1569,6 +1654,9 @@ impl eframe::App for App {
         self.fenster_import(&ctx);
         self.fenster_ort(&ctx);
         self.beobachten(&ctx);
+        let karte = self.offline_pfad().filter(|_| self.einstellungen.automatik.ortsnamen);
+        let fahrten = self.bibliothek.as_ref().map_or(&[][..], |b| &b.fahrten[..]);
+        self.ortsnamen.aktualisieren(karte.as_deref(), fahrten, &ctx);
         let tr = self.tr.clone();
 
         let breite = ui.max_rect().width();
@@ -1600,6 +1688,9 @@ impl eframe::App for App {
                 }
             });
         });
+
+        // ---- ganz unten: Statusleiste
+        egui::Panel::bottom("status").show(ui, |ui| self.statusleiste(ui));
 
         // ---- links: Bibliothek
         let mut gewaehlt = None;
