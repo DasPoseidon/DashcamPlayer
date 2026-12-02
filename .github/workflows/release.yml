@@ -92,6 +92,9 @@ jobs:
     name: Windows portabel (ZIP)
     needs: version
     runs-on: windows-latest
+    env:
+      # C-Laufzeit statisch: keine VCRUNTIME140.dll nötig (fehlt auf manchen Rechnern)
+      RUSTFLAGS: -C target-feature=+crt-static
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -129,6 +132,11 @@ jobs:
           Copy-Item "$env:FFMPEG_DIR\LICENSE.txt" "$z\lizenzen\FFmpeg.txt"
           Copy-Item packaging\windows\portable.txt "$z\portable.txt"
           Copy-Item packaging\windows\LIESMICH.txt "$z\LIESMICH.txt"
+          $dumpbin = Get-ChildItem "C:\Program Files\Microsoft Visual Studio" -Recurse -Filter dumpbin.exe -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match "Hostx64\\x64" } | Select-Object -First 1
+          $abh = & $dumpbin.FullName /dependents "$z\DashcamPlayer.exe"
+          $abh
+          if ($abh -match "VCRUNTIME|MSVCP") { throw "C-Laufzeit nicht statisch eingebunden" }
           Compress-Archive $z "DashcamPlayer-$env:VERSION-windows-x64-portable.zip"
       - uses: actions/upload-artifact@v4
         with:
@@ -142,7 +150,9 @@ jobs:
     env:
       VCPKG_ROOT: C:\vcpkg
       VCPKG_DEFAULT_BINARY_CACHE: C:\vcpkg-binaer
-      VCPKGRS_TRIPLET: x64-windows-static-md
+      VCPKGRS_TRIPLET: x64-windows-static
+      # C-Laufzeit statisch (passt zum vcpkg-Triplet x64-windows-static): wirklich nur eine Datei
+      RUSTFLAGS: -C target-feature=+crt-static
       LIBCLANG_PATH: C:\Program Files\LLVM\bin
     steps:
       - uses: actions/checkout@v4
@@ -152,12 +162,12 @@ jobs:
         uses: actions/cache@v4
         with:
           path: C:\vcpkg-binaer
-          key: vcpkg-ffmpeg-x64-windows-static-md-v1
+          key: vcpkg-ffmpeg-x64-windows-static-v1
       - name: FFmpeg statisch (vcpkg)
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
-          & "$env:VCPKG_ROOT\vcpkg.exe" install "ffmpeg[avcodec,avformat,swresample,swscale]:x64-windows-static-md"
+          & "$env:VCPKG_ROOT\vcpkg.exe" install "ffmpeg[avcodec,avformat,swresample,swscale]:x64-windows-static"
       - name: Bauen
         run: cargo build --release -p dashcam-player --features ffmpeg-statisch
       - name: Prüfen und benennen
@@ -171,6 +181,7 @@ jobs:
           $abh = & $dumpbin.FullName /dependents target\release\dashcam-player.exe
           $abh
           if ($abh -match "av(codec|format|util)|sw(scale|resample)") { throw "FFmpeg ist nicht statisch eingebunden" }
+          if ($abh -match "VCRUNTIME|MSVCP") { throw "C-Laufzeit nicht statisch eingebunden" }
           Copy-Item target\release\dashcam-player.exe "DashcamPlayer-$env:VERSION-windows-x64.exe"
       - uses: actions/upload-artifact@v4
         with:

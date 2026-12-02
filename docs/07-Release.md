@@ -5,15 +5,15 @@ Lastenheft L-0.1a. Gebaut von `.github/workflows/release.yml`.
 | Datei | Inhalt | Läuft auf |
 |---|---|---|
 | `DashcamPlayer-<v>-x86_64.AppImage` | eine Datei; FFmpeg und weitere Bibliotheken eingebunden (linuxdeploy) | Linux x86_64 mit glibc ≥ 2.39 (gebaut auf Ubuntu 24.04) |
-| `DashcamPlayer-<v>-windows-x64-portable.zip` | `DashcamPlayer.exe`, FFmpeg-DLLs (BtbN, LGPL, höchste Version bis 8.x), `portable.txt`, Lizenzen | Windows 10/11 x64 |
-| `DashcamPlayer-<v>-windows-x64.exe` | eine Datei; FFmpeg statisch (vcpkg, `x64-windows-static-md`, Feature `ffmpeg-statisch`) | Windows 10/11 x64 |
+| `DashcamPlayer-<v>-windows-x64-portable.zip` | `DashcamPlayer.exe` (C-Laufzeit statisch), FFmpeg-DLLs (BtbN, LGPL, höchste Version bis 8.x), `portable.txt`, Lizenzen | Windows 10/11 x64 |
+| `DashcamPlayer-<v>-windows-x64.exe` | eine Datei; FFmpeg und C-Laufzeit statisch (vcpkg `x64-windows-static`, `+crt-static`, Feature `ffmpeg-statisch`) | Windows 10/11 x64 |
 
 ## Ablauf
 
 1. Version in `Cargo.toml` (`[workspace.package] version`) setzen, committen.
 2. Tag setzen und pushen: `git tag v0.2.0 && git push origin v0.2.0`.
 3. Der Workflow baut alle drei Dateien, startet das AppImage einmal unter Xvfb (Demo, Bildschirmfoto), prüft, dass
-   die Einzel-EXE keine FFmpeg-DLL braucht, und legt einen **Release-Entwurf** an. Veröffentlichen von Hand.
+   die Einzel-EXE keine FFmpeg-DLL und keine der EXEs die VC-Laufzeit (`VCRUNTIME140.dll`) braucht, und legt einen **Release-Entwurf** an. Veröffentlichen von Hand.
 
 Änderungen an `packaging/`, `assets/` oder dem Workflow auf einem Arbeitszweig bauen die Dateien ebenfalls – nur als
 Artefakte, ohne Release (zum Prüfen).
