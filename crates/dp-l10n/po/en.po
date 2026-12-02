@@ -532,3 +532,12 @@ msgstr "Set library folders in the settings"
 
 msgid "Ordner"
 msgstr "Folder"
+
+msgid "Lesezeichen"
+msgstr "Bookmarks"
+
+msgid "Keine Lesezeichen – Taste B setzt eins."
+msgstr "No bookmarks – press B to add one."
+
+msgid "Lesezeichen an der aktuellen Stelle (Taste B)"
+msgstr "Bookmark the current position (key B)"

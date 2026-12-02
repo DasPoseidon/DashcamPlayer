@@ -13,6 +13,7 @@ mod app;
 mod einstellungen;
 mod import;
 mod karte;
+mod lesezeichen;
 mod texte;
 mod wiedergabe;
 mod zeitleiste;

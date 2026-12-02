@@ -2,6 +2,7 @@
 //! Bedienung und Zeitleiste (unten).
 
 use crate::einstellungen::Einstellungen;
+use crate::lesezeichen::Lesezeichenliste;
 use crate::wiedergabe::Wiedergabe;
 use crate::zeitleiste::{BLAU, ORANGE, ROT};
 use crate::{Start, import, karte, texte, zeitleiste, zuschnitt};
@@ -62,6 +63,9 @@ pub struct App {
     filter_tag: Option<i64>,
     nur_gesicherte: bool,
     kartensuche: import::Kartensuche,
+    lesezeichen: Lesezeichenliste,
+    /// Notiz für das nächste Lesezeichen.
+    lesezeichen_notiz: String,
     karte: karte::Karte,
     /// Ergebnis von „Was war hier?“ (Fenster offen, solange `Some`).
     durchfahrten: Option<Vec<dp_bibliothek::orte::Durchfahrt>>,
@@ -114,6 +118,12 @@ impl App {
             filter_tag: None,
             nur_gesicherte: false,
             kartensuche: import::Kartensuche::neu(),
+            lesezeichen: Lesezeichenliste::laden(if start.ohne_einstellungen {
+                None
+            } else {
+                Lesezeichenliste::pfad()
+            }),
+            lesezeichen_notiz: String::new(),
             karte: karte::Karte::neu(),
             durchfahrten: None,
             import: None,
@@ -347,6 +357,15 @@ impl App {
         let Some(w) = &mut self.wiedergabe else { return };
         if ctx.memory(|m| m.focused().is_some()) {
             return;
+        }
+        let fahrt_start = self.bibliothek.as_ref().map(|b| b.fahrten[w.fahrt].start_s);
+        if ctx.input(|i| i.key_pressed(egui::Key::B))
+            && let Some(s) = fahrt_start
+        {
+            let notiz = std::mem::take(&mut self.lesezeichen_notiz);
+            if let Err(e) = self.lesezeichen.setzen(s + w.zeit().floor(), &notiz) {
+                self.meldung = Some(e);
+            }
         }
         let (leer, komma, punkt, links, rechts, marke_in, marke_out) = ctx.input(|i| {
             (
@@ -892,6 +911,35 @@ impl eframe::App for App {
                     ui.label(RichText::new("–").color(Color32::GRAY));
                 }
                 ui.add_space(8.0);
+                ui.heading(tr.t("Lesezeichen"));
+                let mut weg = None;
+                let mut leer = true;
+                for l in self.lesezeichen.zwischen(fahrt.start_s, fahrt.start_s + fahrt.dauer_s) {
+                    leer = false;
+                    let rel = l.zeit_s - fahrt.start_s;
+                    ui.horizontal(|ui| {
+                        if ui.small_button(tr.t("Entfernen")).clicked() {
+                            weg = Some(l.zeit_s);
+                        }
+                        let text =
+                            if l.notiz.is_empty() { tr.dauer(rel) } else { format!("{}  {}", tr.dauer(rel), l.notiz) };
+                        if ui
+                            .add(egui::Button::new(RichText::new(text).color(zeitleiste::LESEZEICHEN)).frame(false))
+                            .clicked()
+                        {
+                            sprung = Some((rel - 3.0).max(0.0));
+                        }
+                    });
+                }
+                if leer {
+                    ui.label(RichText::new(tr.t("Keine Lesezeichen – Taste B setzt eins.")).color(Color32::GRAY));
+                }
+                if let Some(z) = weg
+                    && let Err(e) = self.lesezeichen.entfernen(z)
+                {
+                    self.meldung = Some(e);
+                }
+                ui.add_space(8.0);
                 ui.heading(tr.t("Ereignisse"));
                 if fahrt.ereignisse.is_empty() {
                     ui.label(RichText::new(tr.t("Keine Ereignisse")).color(Color32::GRAY));
@@ -1015,9 +1063,30 @@ impl eframe::App for App {
                 if self.marken != (None, None) && ui.button(tr.t("Marken löschen")).clicked() {
                     self.marken = (None, None);
                 }
+                ui.separator();
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.lesezeichen_notiz)
+                        .hint_text(tr.t("Notiz"))
+                        .desired_width(160.0),
+                );
+                if ui
+                    .button(tr.t("Lesezeichen"))
+                    .on_hover_text(tr.t("Lesezeichen an der aktuellen Stelle (Taste B)"))
+                    .clicked()
+                {
+                    let notiz = std::mem::take(&mut self.lesezeichen_notiz);
+                    if let Err(e) = self.lesezeichen.setzen(fahrt.start_s + t.floor(), &notiz) {
+                        self.meldung = Some(e);
+                    }
+                }
             });
             ui.add_space(2.0);
-            if let Some(z) = zeitleiste::zeichnen(ui, fahrt, t, self.marken) {
+            let lz: Vec<f64> = self
+                .lesezeichen
+                .zwischen(fahrt.start_s, fahrt.start_s + fahrt.dauer_s)
+                .map(|l| l.zeit_s - fahrt.start_s)
+                .collect();
+            if let Some(z) = zeitleiste::zeichnen(ui, fahrt, t, self.marken, &lz) {
                 sprung = Some(z);
             }
             ui.add_space(6.0);
@@ -1190,6 +1259,7 @@ mod uebersetzung {
             include_str!("zeitleiste.rs"),
             include_str!("zuschnitt.rs"),
             include_str!("import.rs"),
+            include_str!("lesezeichen.rs"),
         ];
         let mut fehlend = Vec::new();
         for q in quellen {

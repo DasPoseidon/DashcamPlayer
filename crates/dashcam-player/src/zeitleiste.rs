@@ -6,9 +6,16 @@ use egui::{Color32, Rect, Sense, Stroke, StrokeKind, pos2, vec2};
 pub const BLAU: Color32 = Color32::from_rgb(0, 118, 222);
 pub const ORANGE: Color32 = Color32::from_rgb(255, 138, 0);
 pub const ROT: Color32 = Color32::from_rgb(255, 107, 92);
+pub const LESEZEICHEN: Color32 = Color32::from_rgb(140, 198, 255);
 
 /// Zeichnet die Zeitleiste mit In/Out-Marken; liefert die gewünschte Zeit, wenn geklickt/gezogen wurde.
-pub fn zeichnen(ui: &mut egui::Ui, fahrt: &Fahrt, t: f64, marken: (Option<f64>, Option<f64>)) -> Option<f64> {
+pub fn zeichnen(
+    ui: &mut egui::Ui,
+    fahrt: &Fahrt,
+    t: f64,
+    marken: (Option<f64>, Option<f64>),
+    lesezeichen: &[f64],
+) -> Option<f64> {
     let hoehe = 34.0;
     let (rect, antwort) = ui.allocate_exact_size(vec2(ui.available_width(), hoehe), Sense::click_and_drag());
     let p = ui.painter_at(rect);
@@ -80,6 +87,19 @@ pub fn zeichnen(ui: &mut egui::Ui, fahrt: &Fahrt, t: f64, marken: (Option<f64>, 
             p.line_segment([pos2(mx, rect.top()), pos2(mx + fuss, rect.top())], Stroke::new(2.0, gelb));
             p.line_segment([pos2(mx, rect.bottom()), pos2(mx + fuss, rect.bottom())], Stroke::new(2.0, gelb));
         }
+    }
+    // Lesezeichen: kleine Fähnchen unten
+    for &l in lesezeichen {
+        let lx = x(l);
+        p.add(egui::Shape::convex_polygon(
+            vec![
+                pos2(lx, rect.bottom() - 2.0),
+                pos2(lx - 5.0, rect.bottom() - 11.0),
+                pos2(lx + 5.0, rect.bottom() - 11.0),
+            ],
+            LESEZEICHEN,
+            Stroke::NONE,
+        ));
     }
     let kopf = x(t);
     p.line_segment([pos2(kopf, rect.top() - 2.0), pos2(kopf, rect.bottom() + 2.0)], Stroke::new(2.0, Color32::WHITE));

@@ -123,7 +123,8 @@ Zeitleiste mit Markierungen. Das Foto des echten Ordners **nicht** committen –
 Den Player normal starten (`./target/release/dashcam-player --demo`) und – wenn möglich mit `xdotool` bzw. auf
 Wayland mit dem Nutzer zusammen – prüfen:
 
-- [ ] Leertaste startet/stoppt, `,`/`.` ein Bild zurück/vor, Pfeiltasten springen 2 s
+- [ ] Leertaste startet/stoppt, `,`/`.` ein Bild zurück/vor, Pfeiltasten springen 2 s, `B` setzt ein Lesezeichen
+      (bleibt nach Neustart, erscheint in Zeitleiste und Liste; Klick springt)
 - [ ] Klick in Zeitleiste und Karte springt; Klick auf ein Ereignis springt kurz davor
 - [ ] Perspektiven-Fenster lassen sich verschieben und in der Größe ändern; Layout-Wechsel ordnet neu an
 - [ ] Sprachwechsel oben rechts wirkt sofort
