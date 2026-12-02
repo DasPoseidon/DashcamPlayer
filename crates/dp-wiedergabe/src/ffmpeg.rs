@@ -1,0 +1,190 @@
+//! Dekoder über die FFmpeg-Bibliotheken (libavformat/libavcodec/libswscale), Software-Dekodierung.
+//!
+//! Hardware-Beschleunigung (VA-API, VideoToolbox, D3D11VA) und Zero-Copy auf die GPU folgen nach Spike S1; diese
+//! Fassung liefert RGBA-Bilder, auf Wunsch verkleinert (`max_breite` – entspricht einer Proxy-Wiedergabe).
+
+use crate::dekoder::{Bild, Dekoder, Fehler, StromInfo};
+use ffmpeg_next as ff;
+use std::collections::VecDeque;
+use std::path::Path;
+use std::sync::{Arc, Once};
+
+fn f(e: ff::Error) -> Fehler {
+    Fehler(e.to_string())
+}
+
+static INIT: Once = Once::new();
+
+/// Videodatei über FFmpeg.
+pub struct FfmpegDekoder {
+    eingabe: ff::format::context::Input,
+    dekoder: ff::decoder::Video,
+    skalierer: ff::software::scaling::Context,
+    spur: usize,
+    zeitbasis: f64,
+    start_s: f64,
+    info: StromInfo,
+    ausstehend: VecDeque<Bild>,
+    ziel_s: Option<f64>,
+    eingabe_zu_ende: bool,
+    dekoder_zu_ende: bool,
+}
+
+impl FfmpegDekoder {
+    /// Öffnet eine Datei. `max_breite` verkleinert die Ausgabe (Seitenverhältnis bleibt, gerade Maße).
+    pub fn oeffnen(pfad: &Path, max_breite: Option<u32>) -> Result<Self, Fehler> {
+        INIT.call_once(|| {
+            let _ = ff::init();
+            ff::util::log::set_level(ff::util::log::Level::Error);
+        });
+        let eingabe = ff::format::input(pfad).map_err(|e| Fehler(format!("{}: {e}", pfad.display())))?;
+        let strom = eingabe.streams().best(ff::media::Type::Video).ok_or_else(|| Fehler("keine Videospur".into()))?;
+        let spur = strom.index();
+        let zeitbasis = f64::from(strom.time_base());
+        let start_s =
+            if strom.start_time() == ff::ffi::AV_NOPTS_VALUE { 0.0 } else { strom.start_time() as f64 * zeitbasis };
+        let dauer_s = if strom.duration() > 0 {
+            strom.duration() as f64 * zeitbasis
+        } else {
+            eingabe.duration() as f64 / f64::from(ff::ffi::AV_TIME_BASE)
+        };
+        let rate = strom.avg_frame_rate();
+        let bilder_je_s = if rate.denominator() > 0 && rate.numerator() > 0 { f64::from(rate) } else { 30.0 };
+        let kontext = ff::codec::context::Context::from_parameters(strom.parameters()).map_err(f)?;
+        let mut dekoder = kontext.decoder().video().map_err(f)?;
+        let _ = dekoder.set_threading(ff::threading::Config { kind: ff::threading::Type::Frame, count: 0 });
+        let (b, h) = (dekoder.width(), dekoder.height());
+        let (zb, zh) = match max_breite {
+            Some(m) if m < b && m > 0 => (m & !1, ((u64::from(h) * u64::from(m) / u64::from(b)) as u32).max(2) & !1),
+            _ => (b, h),
+        };
+        let skalierer = ff::software::scaling::Context::get(
+            dekoder.format(),
+            b,
+            h,
+            ff::format::Pixel::RGBA,
+            zb,
+            zh,
+            ff::software::scaling::Flags::BILINEAR,
+        )
+        .map_err(f)?;
+        Ok(Self {
+            eingabe,
+            dekoder,
+            skalierer,
+            spur,
+            zeitbasis,
+            start_s,
+            info: StromInfo { dauer_s, breite: zb, hoehe: zh, bilder_je_s },
+            ausstehend: VecDeque::new(),
+            ziel_s: None,
+            eingabe_zu_ende: false,
+            dekoder_zu_ende: false,
+        })
+    }
+
+    fn bilder_abholen(&mut self) -> Result<(), Fehler> {
+        let mut roh = ff::util::frame::Video::empty();
+        loop {
+            match self.dekoder.receive_frame(&mut roh) {
+                Ok(()) => {}
+                Err(ff::Error::Eof) => {
+                    self.dekoder_zu_ende = true;
+                    return Ok(());
+                }
+                Err(_) => return Ok(()), // EAGAIN: mehr Pakete nötig
+            }
+            let Some(ts) = roh.timestamp().or(roh.pts()) else { continue };
+            let zeit_s = ts as f64 * self.zeitbasis - self.start_s;
+            if self.ziel_s.is_some_and(|z| zeit_s + 0.5 / self.info.bilder_je_s < z) {
+                continue; // nach dem Sprung: Bilder vor dem Ziel nur dekodieren, nicht ausgeben
+            }
+            self.ziel_s = None;
+            let mut rgba = ff::util::frame::Video::empty();
+            self.skalierer.run(&roh, &mut rgba).map_err(f)?;
+            let (b, h) = (self.info.breite as usize, self.info.hoehe as usize);
+            let zeile = rgba.stride(0);
+            let daten = rgba.data(0);
+            let mut px = Vec::with_capacity(b * h * 4);
+            for y in 0..h {
+                px.extend_from_slice(&daten[y * zeile..y * zeile + b * 4]);
+            }
+            self.ausstehend.push_back(Bild { zeit_s, breite: b as u32, hoehe: h as u32, rgba: Arc::new(px) });
+        }
+    }
+}
+
+impl Dekoder for FfmpegDekoder {
+    fn info(&self) -> StromInfo {
+        self.info
+    }
+
+    fn suchen(&mut self, t_s: f64) -> Result<(), Fehler> {
+        let ziel = ((t_s + self.start_s) * f64::from(ff::ffi::AV_TIME_BASE)) as i64;
+        self.eingabe.seek(ziel, ..ziel).map_err(f)?;
+        self.dekoder.flush();
+        self.ausstehend.clear();
+        self.ziel_s = Some(t_s);
+        self.eingabe_zu_ende = false;
+        self.dekoder_zu_ende = false;
+        Ok(())
+    }
+
+    fn naechstes(&mut self) -> Result<Option<Bild>, Fehler> {
+        loop {
+            if let Some(b) = self.ausstehend.pop_front() {
+                return Ok(Some(b));
+            }
+            if self.dekoder_zu_ende {
+                return Ok(None);
+            }
+            if self.eingabe_zu_ende {
+                self.bilder_abholen()?;
+                if self.ausstehend.is_empty() && !self.dekoder_zu_ende {
+                    self.dekoder_zu_ende = true;
+                }
+                continue;
+            }
+            let mut paket = ff::Packet::empty();
+            match paket.read(&mut self.eingabe) {
+                Ok(()) => {
+                    if paket.stream() == self.spur {
+                        self.dekoder.send_packet(&paket).map_err(f)?;
+                        self.bilder_abholen()?;
+                    }
+                }
+                Err(ff::Error::Eof) => {
+                    self.eingabe_zu_ende = true;
+                    self.dekoder.send_eof().map_err(f)?;
+                }
+                Err(e) => return Err(f(e)),
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn testdatei() -> std::path::PathBuf {
+        std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdaten/tesla_h264.mp4"))
+    }
+
+    #[test]
+    fn dekodiert_alle_bilder_und_springt() {
+        let mut d = FfmpegDekoder::oeffnen(&testdatei(), Some(80)).unwrap();
+        let i = d.info();
+        assert_eq!((i.breite, i.hoehe), (80, 60));
+        assert!((i.bilder_je_s - 36.0).abs() < 0.01);
+        let mut n = 0;
+        while let Some(b) = d.naechstes().unwrap() {
+            assert_eq!(b.rgba.len(), 80 * 60 * 4);
+            n += 1;
+        }
+        assert_eq!(n, 108);
+        d.suchen(2.0).unwrap();
+        let b = d.naechstes().unwrap().unwrap();
+        assert!((b.zeit_s - 2.0).abs() < 0.03, "{}", b.zeit_s);
+    }
+}

@@ -1,0 +1,19 @@
+dp-messung – Spike S1: Schafft dieses System N Perspektiven gleichzeitig?
+
+Aufruf:
+  dp-messung [Optionen] DATEI…            echte Videos (je Datei eine Perspektive)
+  dp-messung --testbild N [Optionen]      N erzeugte Testbilder (ohne Dateien)
+
+Optionen:
+  --sekunden S      Wiedergabe-Dauer der Messung (Standard 10)
+  --tempo T         Abspieltempo (Standard 1)
+  --max-breite B    Bilder auf diese Breite verkleinern (≈ Proxy-Wiedergabe)
+  --spruenge N      Anzahl Sprünge an zufällige Stellen (Standard 5)
+  --durchsatz       zusätzlich reinen Dekodier-Durchsatz messen
+  --groesse BxH     Testbild-Größe (Standard 1920x1080)
+  --fps F           Testbild-Bildrate (Standard 30)
+  --arbeit-ms M     künstliche Dekodierzeit je Testbild
+
+Ausgabe: JSON auf stdout. „bewertung.fluessig“ = je Perspektive weniger als 1 % verworfene Bilder und
+weniger als 1 % Hänger (fälliges Bild fehlt),
+„bewertung.sprung_unter_300ms“ = alle Sprünge schneller als 300 ms (Lastenheft N-1, N-3).

@@ -1,0 +1,21 @@
+[package]
+name = "dp-messung"
+description = "Messwerkzeug für Spike S1: Schafft das System N Perspektiven gleichzeitig? Bildrate, verworfene Bilder, Sprungzeit, Durchsatz"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+default = ["ffmpeg"]
+ffmpeg = ["dp-wiedergabe/ffmpeg"]
+
+[dependencies]
+dp-wiedergabe.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

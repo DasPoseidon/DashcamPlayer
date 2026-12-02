@@ -1,0 +1,40 @@
+[workspace]
+resolver = "3"
+members = ["crates/dp-wiedergabe", "crates/dp-messung"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/DasPoseidon/DashcamPlayer"
+publish = false
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+# Gemeinsamer Fachkern – fester Stand, bewusst aktualisieren
+dc-io = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "596749e" }
+dc-mp4 = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "596749e" }
+dc-format = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "596749e" }
+dc-begleit = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "596749e" }
+dc-spur = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "596749e" }
+dc-heuristik = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "596749e" }
+dc-analyse = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "596749e" }
+dc-schnitt = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "596749e" }
+dp-wiedergabe = { path = "crates/dp-wiedergabe" }
+dp-bibliothek = { path = "crates/dp-bibliothek" }
+dp-l10n = { path = "crates/dp-l10n" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.release]
+lto = "thin"
+
+# Videodekodierung auch im Debug-Build flott
+[profile.dev.package."*"]
+opt-level = 2
