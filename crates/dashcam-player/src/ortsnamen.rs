@@ -109,11 +109,11 @@ impl Ortsnamen {
         self.lauf.is_some()
     }
 
-    /// „Start → Ziel“ (oder nur ein Ort, wenn beide gleich sind).
+    /// „Start – Ziel“ (oder nur ein Ort, wenn beide gleich sind). Kein Pfeil: der fehlt in der Standardschrift.
     pub fn von_nach(&self, f: &Fahrt) -> Option<String> {
         match self.namen.get(&schluessel(f))? {
             (Some(a), Some(b)) if a == b => Some(a.clone()),
-            (Some(a), Some(b)) => Some(format!("{a} → {b}")),
+            (Some(a), Some(b)) => Some(format!("{a} – {b}")),
             (Some(a), None) | (None, Some(a)) => Some(a.clone()),
             (None, None) => None,
         }

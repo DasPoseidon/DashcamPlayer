@@ -10,7 +10,13 @@ pub const MIN_DAUER_S: f64 = 3.0;
 
 pub enum Zustand {
     Laedt(usize, usize),
-    Fertig { limits: Vec<Option<Limit>>, ueber: Vec<Ueberschreitung>, toleranz: f64 },
+    /// `fehlend`: Kartenzellen, die nicht geladen werden konnten (Overpass überlastet).
+    Fertig {
+        limits: Vec<Option<Limit>>,
+        ueber: Vec<Ueberschreitung>,
+        toleranz: f64,
+        fehlend: usize,
+    },
     Fehler(String),
 }
 
@@ -23,10 +29,10 @@ pub struct Limits {
     strassen: Vec<Strasse>,
 }
 
-fn fertig(fahrt: &Fahrt, strassen: &[Strasse], toleranz: f64) -> Zustand {
+fn fertig(fahrt: &Fahrt, strassen: &[Strasse], toleranz: f64, fehlend: usize) -> Zustand {
     let limits = zuordnen(&fahrt.gps, strassen);
     let ueber = ueberschreitungen(&fahrt.gps, &limits, toleranz, MIN_DAUER_S);
-    Zustand::Fertig { limits, ueber, toleranz }
+    Zustand::Fertig { limits, ueber, toleranz, fehlend }
 }
 
 impl Limits {
@@ -35,7 +41,7 @@ impl Limits {
         let mut l = Self::leer(fahrt);
         match std::fs::read_to_string(pfad).map_err(|e| e.to_string()).and_then(|t| aus_overpass(&t)) {
             Ok(s) => {
-                l.zustand = fertig(fahrt, &s, toleranz);
+                l.zustand = fertig(fahrt, &s, toleranz, 0);
                 l.strassen = s;
             }
             Err(e) => l.zustand = Zustand::Fehler(format!("{}: {e}", pfad.display())),
@@ -72,18 +78,18 @@ impl Limits {
             while let Ok(m) = a.rx.try_recv() {
                 match m {
                     dp_tempolimit::Meldung::Fortschritt(n, g) => self.zustand = Zustand::Laedt(n, g),
-                    dp_tempolimit::Meldung::Fertig(s) => {
-                        self.zustand = fertig(fahrt, &s, toleranz);
+                    dp_tempolimit::Meldung::Fertig(s, fehlend) => {
+                        self.zustand = fertig(fahrt, &s, toleranz, fehlend);
                         self.strassen = s;
                     }
                     dp_tempolimit::Meldung::Fehler(e) => self.zustand = Zustand::Fehler(e),
                 }
             }
         }
-        if let Zustand::Fertig { toleranz: t, .. } = &self.zustand
+        if let Zustand::Fertig { toleranz: t, fehlend, .. } = &self.zustand
             && *t != toleranz
         {
-            self.zustand = fertig(fahrt, &self.strassen, toleranz);
+            self.zustand = fertig(fahrt, &self.strassen, toleranz, *fehlend);
         }
     }
 

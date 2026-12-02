@@ -898,3 +898,9 @@ msgstr "light"
 
 msgid "dunkel"
 msgstr "dark"
+
+msgid "{n} Bereich nicht geladen (Dienst überlastet) – Fahrt später neu öffnen"
+msgstr "{n} area not loaded (service overloaded) – reopen the trip later"
+
+msgid "{n} Bereiche nicht geladen (Dienst überlastet) – Fahrt später neu öffnen"
+msgstr "{n} areas not loaded (service overloaded) – reopen the trip later"

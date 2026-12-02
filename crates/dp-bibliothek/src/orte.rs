@@ -106,6 +106,7 @@ mod tests {
                 lat: lat + dlat * i as f64,
                 lon: lon + dlon * i as f64,
                 kmh: Some(50.0),
+                kurs: None,
             })
             .collect()
     }

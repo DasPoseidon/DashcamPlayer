@@ -25,12 +25,14 @@ pub struct PerspektivenSpur {
 }
 
 /// GPS-Punkt einer Fahrt.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct GpsPunkt {
     pub t_s: f64,
     pub lat: f64,
     pub lon: f64,
     pub kmh: Option<f64>,
+    /// Fahrtrichtung in Grad (0 = Nord), falls die Kamera sie liefert.
+    pub kurs: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -107,7 +109,13 @@ pub(crate) fn bilden(
                 let versatz = c.start_s.unwrap_or(f.start_s) - f.start_s;
                 if let Some(s) = &c.analyse.spur {
                     gps.extend(s.punkte.iter().filter_map(|p| {
-                        Some(GpsPunkt { t_s: versatz + p.t_ms as f64 / 1000.0, lat: p.lat?, lon: p.lon?, kmh: p.kmh })
+                        Some(GpsPunkt {
+                            t_s: versatz + p.t_ms as f64 / 1000.0,
+                            lat: p.lat?,
+                            lon: p.lon?,
+                            kmh: p.kmh,
+                            kurs: p.kurs,
+                        })
                     }));
                 }
                 hud.extend(c.analyse.hud.iter().map(|h| HudPunkt { t_s: h.t_s + versatz, ..h.clone() }));

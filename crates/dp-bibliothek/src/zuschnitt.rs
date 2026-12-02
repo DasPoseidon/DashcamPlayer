@@ -118,6 +118,7 @@ pub fn begleitdatei(fahrt: &Fahrt, beginn_s: f64, laenge_s: f64, name: &str) -> 
             lon: Some(p.lon),
             speed: p.kmh,
             speed_ref: p.kmh.map(|_| "K".into()),
+            track: p.kurs,
             ..Default::default()
         })
         .collect();
@@ -167,7 +168,9 @@ mod tests {
                 ],
             }],
             luecken: vec![],
-            gps: (0..190).map(|i| GpsPunkt { t_s: i as f64, lat: 51.0, lon: 7.0, kmh: Some(50.0) }).collect(),
+            gps: (0..190)
+                .map(|i| GpsPunkt { t_s: i as f64, lat: 51.0, lon: 7.0, kmh: Some(50.0), kurs: None })
+                .collect(),
             hud: vec![],
             ereignisse: vec![],
         };

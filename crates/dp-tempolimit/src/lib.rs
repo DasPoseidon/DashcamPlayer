@@ -246,7 +246,7 @@ mod tests {
         (0..=100)
             .map(|i| {
                 let f = if nach_norden { i as f64 } else { (100 - i) as f64 };
-                GpsPunkt { t_s: i as f64, lat: 51.0 + f * 0.0001, lon: 7.0 + 0.00005, kmh: Some(kmh) }
+                GpsPunkt { t_s: i as f64, lat: 51.0 + f * 0.0001, lon: 7.0 + 0.00005, kmh: Some(kmh), kurs: None }
             })
             .collect()
     }

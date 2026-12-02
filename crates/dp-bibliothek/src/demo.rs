@@ -43,6 +43,8 @@ pub fn demo() -> Bibliothek {
                 lat: 51.5 + 0.01 * w.sin(),
                 lon: 7.5 + 0.016 * w.cos(),
                 kmh: Some(50.0 + 30.0 * (w * 2.0).sin()),
+                // Kurs entlang des Kreises (gegen den Uhrzeigersinn: Tangente)
+                kurs: Some((90.0 - (w.to_degrees() + 90.0)).rem_euclid(360.0)),
             }
         })
         .collect();

@@ -1,7 +1,7 @@
 //! Zeichnet Kacheln aus einer lokalen Karte (PMTiles) im Hintergrund – das Gegenstück zum Online-Lader.
 
 use crate::pmtiles::{Archiv, Datei, Fehler};
-use crate::zeichnen::{Gezeichnet, Stil, zeichnen};
+use crate::zeichnen::{Gezeichnet, Stil, zeichnen_ausschnitt};
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -46,8 +46,15 @@ impl Zeichner {
             while wrx.recv().is_ok() {
                 let naechste = || a.lock().ok().and_then(|mut a| a.pop());
                 while let Some(k) = naechste() {
-                    let antwort = match archiv.kachel(k.0, k.1, k.2) {
-                        Ok(Some(d)) => Antwort::Fertig(k, zeichnen(&crate::mvt::lesen(&d), groesse, k.0, &stil)),
+                    // Über der höchsten Stufe der Karte: Ausschnitt der Vorfahr-Kachel neu zeichnen (scharf)
+                    let d = k.0.saturating_sub(max_zoom);
+                    let quelle = (k.0 - d, k.1 >> d, k.2 >> d);
+                    let teil = 1.0 / (1u32 << d) as f32;
+                    let aus = ((k.1 & ((1 << d) - 1)) as f32 * teil, (k.2 & ((1 << d) - 1)) as f32 * teil, teil);
+                    let antwort = match archiv.kachel(quelle.0, quelle.1, quelle.2) {
+                        Ok(Some(d)) => {
+                            Antwort::Fertig(k, zeichnen_ausschnitt(&crate::mvt::lesen(&d), groesse, k.0, &stil, aus))
+                        }
                         Ok(None) => Antwort::Fehlt(k),
                         Err(e) => Antwort::Fehler(k, e.0),
                     };
@@ -118,14 +125,15 @@ mod tests {
         assert!(z.metadaten.contains("\"t\""));
         z.anfragen((3, 4, 2));
         z.anfragen((3, 0, 0));
+        z.anfragen((5, 17, 9)); // über der höchsten Stufe: Ausschnitt von 3/4/2
         let mut fertig = 0;
         let mut fehlt = 0;
         let ende = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while fertig + fehlt < 2 && std::time::Instant::now() < ende {
+        while fertig + fehlt < 3 && std::time::Instant::now() < ende {
             for a in z.abholen() {
                 match a {
                     Antwort::Fertig(k, g) => {
-                        assert_eq!(k, (3, 4, 2));
+                        assert!(k == (3, 4, 2) || k == (5, 17, 9), "{k:?}");
                         assert_eq!(g.rgba.len(), 64 * 64 * 4);
                         fertig += 1;
                     }
@@ -138,7 +146,7 @@ mod tests {
             }
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        assert_eq!((fertig, fehlt), (1, 1));
+        assert_eq!((fertig, fehlt), (2, 1));
         std::fs::remove_file(pfad).unwrap();
     }
 }

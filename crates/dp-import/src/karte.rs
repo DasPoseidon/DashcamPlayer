@@ -101,7 +101,8 @@ fn linux_einhaengepunkte(mounts: &str) -> Vec<PathBuf> {
             let mut f = l.split_whitespace();
             let (_, punkt, typ) = (f.next()?, f.next()?, f.next()?);
             let punkt = oktal_entschluesseln(punkt);
-            let ort = ["/media/", "/run/media/", "/mnt/"].iter().any(|v| punkt.starts_with(v));
+            // auch direkt auf /mnt eingehängt (Bericht 2026-12-02)
+            let ort = punkt == "/mnt" || ["/media/", "/run/media/", "/mnt/"].iter().any(|v| punkt.starts_with(v));
             (ort && SYSTEME.contains(&typ)).then(|| PathBuf::from(punkt))
         })
         .collect()
@@ -139,10 +140,16 @@ mod tests {
                  /dev/sdb1 /media/nutzer/A229\\040PRO vfat rw,nosuid 0 0\n\
                  /dev/sdc1 /run/media/nutzer/TESLA exfat rw 0 0\n\
                  tmpfs /run/user/1000 tmpfs rw 0 0\n\
-                 /dev/sdd1 /media/nutzer/daten ext4 rw 0 0\n";
+                 /dev/sdd1 /media/nutzer/daten ext4 rw 0 0\n\
+                 /dev/sde1 /mnt vfat ro 0 0\n\
+                 /dev/sdf1 /mnt2 vfat ro 0 0\n";
         assert_eq!(
             linux_einhaengepunkte(t),
-            vec![PathBuf::from("/media/nutzer/A229 PRO"), PathBuf::from("/run/media/nutzer/TESLA")]
+            vec![
+                PathBuf::from("/media/nutzer/A229 PRO"),
+                PathBuf::from("/run/media/nutzer/TESLA"),
+                PathBuf::from("/mnt")
+            ]
         );
     }
 }

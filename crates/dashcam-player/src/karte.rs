@@ -188,7 +188,8 @@ impl Karte {
                 match dp_vektorkarte::zeichner::Zeichner::neu(&pfad, groesse, stil, wecker) {
                     Ok(z) => Some(Kacheln {
                         namensnennung: NAMENSNENNUNG_OFFLINE.into(),
-                        max_zoom: z.max_zoom,
+                        // darüber zeichnet der Zeichner Ausschnitte der Vektordaten (scharf, mit Namen)
+                        max_zoom: (z.max_zoom + 4).min(dp_kacheln::MAX_ZOOM),
                         lader: Lieferant::Offline(z),
                         modus: Modus::Offline(pfad, zeit, dunkel),
                         max_texturen,
@@ -619,8 +620,8 @@ mod tests {
     #[test]
     fn position_interpoliert() {
         let g = [
-            GpsPunkt { t_s: 0.0, lat: 50.0, lon: 7.0, kmh: None },
-            GpsPunkt { t_s: 2.0, lat: 51.0, lon: 8.0, kmh: None },
+            GpsPunkt { t_s: 0.0, lat: 50.0, lon: 7.0, kmh: None, kurs: None },
+            GpsPunkt { t_s: 2.0, lat: 51.0, lon: 8.0, kmh: None, kurs: None },
         ];
         assert_eq!(position(&g, 1.0), Some((50.5, 7.5)));
         assert_eq!(position(&g, 5.0), Some((51.0, 8.0)));

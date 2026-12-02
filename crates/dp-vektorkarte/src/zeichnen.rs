@@ -163,6 +163,22 @@ fn pfad(o: &Objekt, s: f32, schliessen: bool) -> Option<tiny_skia::Path> {
 
 /// Kachel zeichnen. `groesse` in Pixeln (z. B. 512), `zoom` steuert Linienbreiten und welche Namen erscheinen.
 pub fn zeichnen(ebenen: &[Ebene], groesse: u32, zoom: u8, stil: &Stil) -> Gezeichnet {
+    zeichnen_ausschnitt(ebenen, groesse, zoom, stil, (0.0, 0.0, 1.0))
+}
+
+/// Nur einen Ausschnitt der Kachel zeichnen, vergrößert auf `groesse`: `(x, y, teil)` in Bruchteilen der Kachel
+/// (linke obere Ecke, Kantenlänge). So entstehen scharfe Kacheln über der höchsten Zoomstufe der Karte
+/// („Überzoomen“) – die Vektordaten werden neu gezeichnet statt ein Bild hochzuskalieren. `zoom` ist die Stufe des
+/// Ergebnisses (Linienbreiten, welche Namen erscheinen).
+pub fn zeichnen_ausschnitt(
+    ebenen: &[Ebene],
+    groesse: u32,
+    zoom: u8,
+    stil: &Stil,
+    (ax, ay, teil): (f32, f32, f32),
+) -> Gezeichnet {
+    let g = groesse as f32;
+    let tf = Transform::from_row(1.0 / teil, 0.0, 0.0, 1.0 / teil, -ax * g / teil, -ay * g / teil);
     let mut bild = Pixmap::new(groesse, groesse).expect("Größe > 0");
     bild.fill(farbe(stil.land));
     let mut beschriftungen = Vec::new();
@@ -177,19 +193,20 @@ pub fn zeichnen(ebenen: &[Ebene], groesse: u32, zoom: u8, stil: &Stil) -> Gezeic
                     Typ::Flaeche => {
                         if let (Some(rgb), Some(p)) = (flaeche(o, name, stil), pfad(o, s, true)) {
                             paint.set_color(farbe(rgb));
-                            bild.fill_path(&p, &paint, FillRule::EvenOdd, Transform::identity(), None);
+                            bild.fill_path(&p, &paint, FillRule::EvenOdd, tf, None);
                         }
                     }
                     Typ::Linie => {
                         if let (Some((rgb, breite)), Some(p)) = (linie(o, name, zoom, stil), pfad(o, s, false)) {
                             paint.set_color(farbe(rgb));
                             let st = Stroke {
-                                width: breite,
+                                // die Umrechnung vergrößert auch die Linienbreite – ausgleichen
+                                width: breite * teil,
                                 line_cap: LineCap::Round,
                                 line_join: LineJoin::Round,
                                 ..Stroke::default()
                             };
-                            bild.stroke_path(&p, &paint, &st, Transform::identity(), None);
+                            bild.stroke_path(&p, &paint, &st, tf, None);
                         }
                     }
                     _ => {}
@@ -215,8 +232,13 @@ pub fn zeichnen(ebenen: &[Ebene], groesse: u32, zoom: u8, stil: &Stil) -> Gezeic
                 continue;
             }
             let ext = e.extent as f32;
-            if (0.0..ext).contains(&(x as f32)) && (0.0..ext).contains(&(y as f32)) {
-                beschriftungen.push(Beschriftung { x: x as f32 / ext, y: y as f32 / ext, text: name.to_owned(), rang });
+            let (bx, by) = ((x as f32 / ext - ax) / teil, (y as f32 / ext - ay) / teil);
+            if (0.0..ext).contains(&(x as f32))
+                && (0.0..ext).contains(&(y as f32))
+                && (0.0..1.0).contains(&bx)
+                && (0.0..1.0).contains(&by)
+            {
+                beschriftungen.push(Beschriftung { x: bx, y: by, text: name.to_owned(), rang });
             }
         }
     }
@@ -264,6 +286,15 @@ mod tests {
         assert_eq!(g.beschriftungen[0].text, "Musterstadt");
         assert!((g.beschriftungen[0].x - 3000.0 / 4096.0).abs() < 1e-6);
         // heller Stil: gleiche Kachel, helle Farben
+        // Ausschnitt: rechte untere Viertelkachel (Überzoomen) – dort liegt die Autobahn bei 3/4 der Höhe, also
+        // nach der Vergrößerung in der Mitte; Wasser (links oben) liegt nicht darin
+        let a = zeichnen_ausschnitt(&lesen(&k), 256, 15, &Stil::DUNKEL, (0.5, 0.5, 0.5));
+        assert_eq!(pixel(&a, 128, 128), [0x8a, 0x76, 0x40], "Autobahn im Ausschnitt");
+        assert_eq!(pixel(&a, 32, 32), [0x1b, 0x20, 0x27], "Land im Ausschnitt");
+        assert!(a.beschriftungen.is_empty(), "Musterstadt liegt oben rechts, nicht im Ausschnitt");
+        let o = zeichnen_ausschnitt(&lesen(&k), 256, 15, &Stil::DUNKEL, (0.5, 0.0, 0.5));
+        assert_eq!(o.beschriftungen.len(), 1);
+        assert!((o.beschriftungen[0].x - (3000.0 / 4096.0 - 0.5) / 0.5).abs() < 1e-5);
         let h = zeichnen(&lesen(&k), 256, 14, &Stil::HELL);
         assert_eq!(pixel(&h, 32, 32), [0xaa, 0xd3, 0xdf], "Wasser hell");
         assert_eq!(pixel(&h, 200, 64), [0xf2, 0xef, 0xe9], "Land hell");

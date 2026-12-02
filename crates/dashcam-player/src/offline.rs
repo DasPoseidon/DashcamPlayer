@@ -78,6 +78,10 @@ impl Auftrag {
         let zustand = std::sync::Arc::new(std::sync::Mutex::new(Zustand::Ermitteln));
         let abbrechen = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let (weiter, warten) = std::sync::mpsc::channel::<bool>();
+        // Reste eines abgebrochenen Laufs (z. B. Programm beendet) entfernen
+        for endung in ["pmtiles.teil", "pmtiles.daten"] {
+            let _ = std::fs::remove_file(ziel.with_extension(endung));
+        }
         let (z, ab, ctx) = (zustand.clone(), abbrechen.clone(), ctx.clone());
         std::thread::spawn(move || {
             let setzen = |neu: Zustand| {

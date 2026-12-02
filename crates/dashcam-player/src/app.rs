@@ -767,7 +767,11 @@ impl App {
                     "{}\n{} · {}",
                     texte::uhrzeit(f.start_s),
                     tr.dauer(f.dauer_s),
-                    tr.tn("{n} Perspektive", "{n} Perspektiven", f.spuren.len())
+                    if Self::nur_gps(f) {
+                        tr.t("nur GPS").to_owned()
+                    } else {
+                        tr.tn("{n} Perspektive", "{n} Perspektiven", f.spuren.len())
+                    }
                 );
                 if f.gesichert() {
                     text.push_str(&format!(" · {}", tr.t("gesichert")));
@@ -863,6 +867,11 @@ impl App {
         if geaendert {
             self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
         }
+    }
+
+    /// Fahrt ohne Video (nur Telemetrie aus Begleitdateien)?
+    fn nur_gps(f: &dp_bibliothek::Fahrt) -> bool {
+        f.spuren.iter().flat_map(|s| &s.teile).all(|t| t.nur_telemetrie)
     }
 
     /// Durchsuchbare Texte einer Fahrt: Datum, Notizen der Lesezeichen, durchfahrene Orte, Ereignisse.
@@ -1176,6 +1185,9 @@ impl App {
             .collapsible(false)
             .resizable(false)
             .default_width(460.0)
+            // nie höher als das Programmfenster: sonst liegen Titel und Schließen-Knopf außerhalb
+            .vscroll(true)
+            .max_height((ctx.content_rect().height() - 80.0).max(200.0))
             .show(ctx, |ui| {
                 let e = &mut self.einstellungen;
                 ui.heading(tr.t("Automatiken"));
@@ -1890,14 +1902,25 @@ impl eframe::App for App {
                                         &[("n", n.to_string()), ("g", g.to_string())],
                                     ),
                                     Zustand::Fehler(e) => tr.tf("Tempolimits nicht verfügbar: {e}", &[("e", e.clone())]),
-                                    Zustand::Fertig { .. } => format!(
-                                    "{} · {}",
-                                    tr.tf(
-                                        "Tempolimits für {p} % der Strecke (OpenStreetMap, können fehlen oder veraltet sein)",
-                                        &[("p", tr.zahl(l.abdeckung().unwrap_or(0.0) * 100.0, 0))],
-                                    ),
-                                    tr.tn("{n} Überschreitung", "{n} Überschreitungen", l.ueber().len())
-                                ),
+                                    Zustand::Fertig { fehlend, .. } => {
+                                        let mut t = format!(
+                                            "{} · {}",
+                                            tr.tf(
+                                                "Tempolimits für {p} % der Strecke (OpenStreetMap, können fehlen oder veraltet sein)",
+                                                &[("p", tr.zahl(l.abdeckung().unwrap_or(0.0) * 100.0, 0))],
+                                            ),
+                                            tr.tn("{n} Überschreitung", "{n} Überschreitungen", l.ueber().len())
+                                        );
+                                        if *fehlend > 0 {
+                                            t.push_str(" · ");
+                                            t.push_str(&tr.tn(
+                                                "{n} Bereich nicht geladen (Dienst überlastet) – Fahrt später neu öffnen",
+                                                "{n} Bereiche nicht geladen (Dienst überlastet) – Fahrt später neu öffnen",
+                                                *fehlend,
+                                            ));
+                                        }
+                                        t
+                                    }
                                 };
                                 ui.label(RichText::new(text).weak().small());
                             }
@@ -2613,6 +2636,10 @@ mod uebersetzung {
             include_str!("zuschnitt.rs"),
             include_str!("import.rs"),
             include_str!("lesezeichen.rs"),
+            include_str!("offline.rs"),
+            include_str!("ortsnamen.rs"),
+            include_str!("vorschlaege.rs"),
+            include_str!("limits.rs"),
         ];
         let mut fehlend = Vec::new();
         for q in quellen {
@@ -2637,5 +2664,52 @@ mod uebersetzung {
             }
         }
         assert!(fehlend.is_empty(), "fehlt in en.po: {fehlend:?}");
+    }
+
+    /// Jedes Zeichen in Texten (Katalog und Zeichenketten im Quelltext) muss die Standardschrift haben – sonst
+    /// erscheint ein leeres Kästchen (Bericht 2026-12-02: „→“ in der Fahrtenliste).
+    #[test]
+    fn alle_zeichen_in_der_schrift() {
+        let mut texte: Vec<String> = Vec::new();
+        for (k, v) in dp_l10n::po_lesen(include_str!("../../dp-l10n/po/en.po")) {
+            texte.push(k);
+            texte.push(v);
+        }
+        let quellen = [
+            include_str!("app.rs"),
+            include_str!("texte.rs"),
+            include_str!("karte.rs"),
+            include_str!("zeitleiste.rs"),
+            include_str!("zuschnitt.rs"),
+            include_str!("import.rs"),
+            include_str!("offline.rs"),
+            include_str!("ortsnamen.rs"),
+            include_str!("farben.rs"),
+        ];
+        for q in quellen {
+            // nur Programmcode, keine Tests (deren Meldungen erscheinen nicht in der Oberfläche)
+            let ende = ["#[cfg(test)]", "#[cfg(all(test"].iter().filter_map(|m| q.find(m)).min().unwrap_or(q.len());
+            let q = &q[..ende];
+            for zeile in q.lines() {
+                let code = zeile.trim_start();
+                if code.starts_with("//") {
+                    continue;
+                }
+                let code = code.split(" // ").next().unwrap_or(code);
+                // Inhalte der Zeichenketten: jeder zweite Teil zwischen Anführungszeichen
+                texte.extend(code.split('"').skip(1).step_by(2).map(str::to_owned));
+            }
+        }
+        let ctx = egui::Context::default();
+        ctx.run_ui(egui::RawInput::default(), |_| {}).textures_delta.clear();
+        let mut fehlend: Vec<char> = Vec::new();
+        ctx.fonts_mut(|f| {
+            for c in texte.iter().flat_map(|t| t.chars()).filter(|c| !c.is_ascii()) {
+                if !f.has_glyph(&egui::FontId::proportional(14.0), c) && !fehlend.contains(&c) {
+                    fehlend.push(c);
+                }
+            }
+        });
+        assert!(fehlend.is_empty(), "fehlt in der Standardschrift: {fehlend:?}");
     }
 }

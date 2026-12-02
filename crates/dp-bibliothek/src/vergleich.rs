@@ -99,7 +99,13 @@ mod tests {
     fn fahrt(v: f64, n: usize) -> Vec<GpsPunkt> {
         let grad_je_m = 1.0 / (ERDRADIUS_M.to_radians());
         (0..n)
-            .map(|i| GpsPunkt { t_s: i as f64, lat: 51.0 + i as f64 * v * grad_je_m, lon: 7.0, kmh: Some(v * 3.6) })
+            .map(|i| GpsPunkt {
+                t_s: i as f64,
+                lat: 51.0 + i as f64 * v * grad_je_m,
+                lon: 7.0,
+                kmh: Some(v * 3.6),
+                kurs: None,
+            })
             .collect()
     }
 

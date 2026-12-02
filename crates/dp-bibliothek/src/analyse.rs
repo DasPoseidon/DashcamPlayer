@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 /// Steigt, wenn sich die Auswertung verbessert – ältere Einträge im Zwischenspeicher werden dann neu gerechnet.
-pub const AUSWERTER_VERSION: u32 = 4;
+pub const AUSWERTER_VERSION: u32 = 5;
 
 /// Werte für die Einblendung über dem Video (HUD), höchstens 5 je Sekunde.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -148,7 +148,7 @@ fn aus_begleitung(a: &mut DateiAnalyse, b: &dc_begleit::Begleitdatei) {
 /// Ab dieser Stärke (g) werden Ereignisse erfasst und zwischengespeichert: (G-Spitze, Bremsen, Ausweichen). Welche
 /// davon gezeigt werden, entscheiden die einstellbaren [`Schwellen`] beim Bilden der Fahrten – so muss beim Ändern
 /// einer Schwelle nichts neu ausgewertet werden.
-pub const ERFASSEN_AB_G: (f64, f64, f64) = (0.25, 0.3, 0.25);
+pub const ERFASSEN_AB_G: (f64, f64, f64) = (0.25, 0.25, 0.25);
 
 /// Ab welcher Stärke (g) Ereignisse gezeigt werden (Lastenheft L-7, einstellbar).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -162,7 +162,8 @@ pub struct Schwellen {
 
 impl Default for Schwellen {
     fn default() -> Self {
-        Self { g_spitze: 0.4, bremsen: 0.45, ausweichen: 0.35 }
+        // Bremsen 0,30 g: echte Bremsungen lagen im Desktop-Test bei 0,31–0,40 g; GPS-Fehler filtert der Kern
+        Self { g_spitze: 0.4, bremsen: 0.30, ausweichen: 0.35 }
     }
 }
 
@@ -239,7 +240,7 @@ mod tests {
     fn schwellen_entscheiden_was_gezeigt_wird() {
         let s = Schwellen::default();
         assert!(s.zeigen(&Art::GSpitze, 0.4) && !s.zeigen(&Art::GSpitze, 0.39));
-        assert!(!s.zeigen(&Art::StarkesBremsen, 0.44) && s.zeigen(&Art::StarkesBremsen, 0.5));
+        assert!(!s.zeigen(&Art::StarkesBremsen, 0.29) && s.zeigen(&Art::StarkesBremsen, 0.31));
         let empfindlich = Schwellen { ausweichen: 0.25, ..s };
         assert!(empfindlich.zeigen(&Art::Ausweichen, 0.3) && !s.zeigen(&Art::Ausweichen, 0.3));
         // erfasst wird mindestens so empfindlich wie gezeigt
