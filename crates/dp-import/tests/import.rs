@@ -205,3 +205,38 @@ fn telemetrie_ungesicherter_aufnahmen_ohne_video() {
     // zweiter Import: Telemetrie schon da
     assert!(planen(&karte, &bib, &Optionen::default()).telemetrie.is_empty());
 }
+
+/// Bericht 2026-12-02: Aufnahmen, die nur am Schreibschutz als gesichert erkennbar sind, bleiben es in der
+/// Bibliothek; ungesicherte ohne Telemetrie werden nach dem ersten Versuch nicht mehr angekündigt.
+#[test]
+fn schreibschutz_und_aufnahmen_ohne_telemetrie() {
+    let o = ordner("schreibschutz");
+    let (karte, bib) = (o.0.join("karte"), o.0.join("bibliothek"));
+    // gesichert nur per Schreibschutz-Attribut
+    datei(&karte, "DCIM/Movie/2026_1128_174206_0001F.MP4", 3000);
+    let p = karte.join("DCIM/Movie/2026_1128_174206_0001F.MP4");
+    let mut r = std::fs::metadata(&p).unwrap().permissions();
+    r.set_readonly(true);
+    std::fs::set_permissions(&p, r).unwrap();
+    // ungesichert, ohne Telemetrie (kein echtes Video)
+    datei(&karte, "DCIM/Movie/2026_1128_174306_0002F.MP4", 2000);
+    let liste = o.0.join("cache/ohne-telemetrie.txt");
+    let opt = Optionen { ohne_telemetrie: Some(liste.clone()), ..Optionen::default() };
+    let plan = planen(&karte, &bib, &opt);
+    assert_eq!((plan.kopien.len(), plan.telemetrie.len()), (1, 1));
+    assert!(plan.kopien[0].schreibschutz);
+    let b = ausfuehren(&plan, &AtomicBool::new(false), &mut |_| {});
+    assert!(b.fehler.is_empty(), "{:?}", b.fehler);
+    assert_eq!((b.telemetrie, b.ohne_telemetrie), (0, 1));
+    let ziel = &plan.kopien[0].ziel;
+    assert!(std::fs::metadata(ziel).unwrap().permissions().readonly(), "Kopie trägt den Schreibschutz");
+    // zweiter Plan: nichts mehr anzukündigen
+    assert!(planen(&karte, &bib, &opt).telemetrie.is_empty());
+    // aufräumen: Schreibschutz lösen, sonst lässt sich der Ordner nicht überall löschen
+    for f in [p, ziel.clone()] {
+        let mut r = std::fs::metadata(&f).unwrap().permissions();
+        #[allow(clippy::permissions_set_readonly_false)]
+        r.set_readonly(false);
+        std::fs::set_permissions(&f, r).unwrap();
+    }
+}

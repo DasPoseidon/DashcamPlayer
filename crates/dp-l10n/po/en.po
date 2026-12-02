@@ -916,3 +916,9 @@ msgstr "Show cuts (target folder) as separate entries"
 
 msgid "Original zeigen"
 msgstr "Show original"
+
+msgid "{n} Aufnahme ohne GPS – wird nicht mehr angeboten"
+msgstr "{n} recording without GPS – will not be offered again"
+
+msgid "{n} Aufnahmen ohne GPS – werden nicht mehr angeboten"
+msgstr "{n} recordings without GPS – will not be offered again"

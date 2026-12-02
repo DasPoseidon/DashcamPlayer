@@ -19,18 +19,21 @@ pub enum Struktur {
     WieKarte,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Optionen {
     /// Nur gesicherte Aufnahmen (inkl. Parkmodus); sonst alles.
     pub nur_gesicherte: bool,
     pub struktur: Struktur,
     /// Von ungesicherten Aufnahmen nur die Telemetrie als Begleitdatei übernehmen (L-2.3).
     pub telemetrie_ungesichert: bool,
+    /// Merkliste der Aufnahmen ohne Telemetrie (im Zwischenspeicher): sie werden nicht bei jedem Import erneut
+    /// angekündigt.
+    pub ohne_telemetrie: Option<PathBuf>,
 }
 
 impl Default for Optionen {
     fn default() -> Self {
-        Self { nur_gesicherte: true, struktur: Struktur::Datum, telemetrie_ungesichert: true }
+        Self { nur_gesicherte: true, struktur: Struktur::Datum, telemetrie_ungesichert: true, ohne_telemetrie: None }
     }
 }
 
@@ -45,6 +48,9 @@ pub struct Kopie {
     /// Video oder Beifang (Tesla `event.json`/`thumb.png`, gleichnamige Telemetrie wie `.NMEA`).
     pub video: bool,
     pub sicherung: Sicherung,
+    /// Auf der Karte nur am Schreibschutz als gesichert erkennbar: die Kopie bekommt ihn auch, damit sie in der
+    /// Bibliothek gesichert bleibt.
+    pub schreibschutz: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -56,6 +62,8 @@ pub struct Plan {
     pub ungesichert: usize,
     /// Telemetrie ungesicherter Videos: (Video auf der Karte, Begleitdatei in der Bibliothek).
     pub telemetrie: Vec<(PathBuf, PathBuf)>,
+    /// Merkliste für Aufnahmen ohne Telemetrie (siehe [`Optionen::ohne_telemetrie`]).
+    pub ohne_telemetrie: Option<PathBuf>,
 }
 
 impl Plan {
@@ -117,15 +125,29 @@ fn schon_kopiert(ziel: &Path, groesse: u64, geaendert: Option<SystemTime>) -> bo
     m.len() == groesse && geaendert.and_then(sek).is_some_and(|q| m.modified().ok().and_then(sek) == Some(q))
 }
 
+/// Schlüssel einer Datei für die Merkliste ohne Telemetrie: Name, Größe, Änderungszeit.
+pub fn merk_schluessel(p: &Path) -> Option<String> {
+    let m = std::fs::metadata(p).ok()?;
+    let t = m.modified().ok()?.duration_since(SystemTime::UNIX_EPOCH).ok()?.as_secs();
+    Some(format!("{}\t{}\t{t}", p.file_name()?.to_string_lossy(), m.len()))
+}
+
 /// Importplan für die Karte `karte` in die Bibliothek `bibliothek`. Liest nur.
 pub fn planen(karte: &Path, bibliothek: &Path, optionen: &Optionen) -> Plan {
     let alle = dateien(karte);
-    let mut plan = Plan::default();
+    let mut plan = Plan { ohne_telemetrie: optionen.ohne_telemetrie.clone(), ..Plan::default() };
+    let ohne: HashSet<String> = optionen
+        .ohne_telemetrie
+        .as_deref()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .map(|t| t.lines().map(str::to_owned).collect())
+        .unwrap_or_default();
     // 1. Videos auswählen
-    let mut gewaehlt: Vec<(PathBuf, Sicherung)> = Vec::new();
+    let mut gewaehlt: Vec<(PathBuf, Sicherung, bool)> = Vec::new();
     for p in alle.iter().filter(|p| ist_video(p)) {
         let ro = std::fs::metadata(p).map(|m| m.permissions().readonly()).unwrap_or(false);
-        let s = einordnen(p.strip_prefix(karte).unwrap_or(p), ro).sicherung;
+        let e = einordnen(p.strip_prefix(karte).unwrap_or(p), ro);
+        let s = e.sicherung;
         if optionen.nur_gesicherte && s == Sicherung::Ungesichert {
             plan.ungesichert += 1;
             // Telemetrie steckt nur in der Front (bzw. in Dateien ohne erkennbare Perspektive)
@@ -140,18 +162,18 @@ pub fn planen(karte: &Path, bibliothek: &Path, optionen: &Optionen) -> Plan {
                     Struktur::WieKarte => bibliothek.join(rel),
                 };
                 let ziel = dc_begleit_pfad(&video_ziel);
-                if !ziel.exists() {
+                if !ziel.exists() && !merk_schluessel(p).is_some_and(|k| ohne.contains(&k)) {
                     plan.telemetrie.push((p.clone(), ziel));
                 }
             }
         } else {
-            gewaehlt.push((p.clone(), s));
+            gewaehlt.push((p.clone(), s, e.merkmal == "schreibschutz"));
         }
     }
     // 2. Beifang: Tesla-Ereignisdateien im selben Ordner, gleichnamige Nicht-Videos
-    let ordner: HashSet<PathBuf> = gewaehlt.iter().filter_map(|(p, _)| p.parent().map(Path::to_path_buf)).collect();
+    let ordner: HashSet<PathBuf> = gewaehlt.iter().filter_map(|(p, ..)| p.parent().map(Path::to_path_buf)).collect();
     let staemme: HashSet<(PathBuf, String)> =
-        gewaehlt.iter().filter_map(|(p, _)| Some((p.parent()?.to_path_buf(), stamm(p)))).collect();
+        gewaehlt.iter().filter_map(|(p, ..)| Some((p.parent()?.to_path_buf(), stamm(p)))).collect();
     let mut beifang = Vec::new();
     for p in alle.iter().filter(|p| !ist_video(p)) {
         let Some(o) = p.parent() else { continue };
@@ -162,10 +184,10 @@ pub fn planen(karte: &Path, bibliothek: &Path, optionen: &Optionen) -> Plan {
         }
     }
     // 3. Ziele
-    for (p, video, sicherung) in gewaehlt
+    for (p, video, sicherung, schreibschutz) in gewaehlt
         .into_iter()
-        .map(|(p, s)| (p, true, s))
-        .chain(beifang.into_iter().map(|p| (p, false, Sicherung::Ungesichert)))
+        .map(|(p, s, ro)| (p, true, s, ro))
+        .chain(beifang.into_iter().map(|p| (p, false, Sicherung::Ungesichert, false)))
     {
         let Ok(m) = std::fs::metadata(&p) else { continue };
         let geaendert = m.modified().ok();
@@ -177,7 +199,7 @@ pub fn planen(karte: &Path, bibliothek: &Path, optionen: &Optionen) -> Plan {
         if schon_kopiert(&ziel, m.len(), geaendert) {
             plan.schon_da.push(ziel);
         } else {
-            plan.kopien.push(Kopie { quelle: p, ziel, groesse: m.len(), geaendert, video, sicherung });
+            plan.kopien.push(Kopie { quelle: p, ziel, groesse: m.len(), geaendert, video, sicherung, schreibschutz });
         }
     }
     plan

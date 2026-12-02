@@ -7,7 +7,7 @@ Rechnern mit echten Clips steht der Test noch aus (`03-Testanleitung-Desktop.md`
 | Bereich | Stand | Was fehlt |
 |---|---|---|
 | L-1 Bibliothek, einmaliges Einlesen | ◐ | Bibliotheksordner, Beobachten, Zwischenspeicher nach Inhalt, paralleles Einlesen ✔; Katalog (SQLite), Duplikat-Anzeige, Abbrechen/Fortsetzen des Einlesens, Begleitdateien neben Clips schreiben |
-| L-2 Speicherkarte, Nachsichern | ◐ | Erkennen, nur gesicherte kopieren, Prüfsumme, Fortsetzen, Karte durchsehen, Nachsichern mit Grund, Telemetrie der ungesicherten als Begleitdatei ✔; Vorschläge, Überschreib-Schätzung, Ordnerstruktur wählbar, Karte leeren, Profile |
+| L-2 Speicherkarte, Nachsichern | ◐ | Erkennen (auch direkt unter /mnt), nur gesicherte kopieren (Schreibschutz bleibt erhalten), Prüfsumme, Fortsetzen, Karte durchsehen, Nachsichern mit Grund, Telemetrie der ungesicherten als Begleitdatei ✔; Vorschläge, Überschreib-Schätzung, Ordnerstruktur wählbar, Karte leeren, Profile |
 | L-3 Mehrperspektiven-Wiedergabe | ◐ | synchron, frei verschiebbar, drei Vorlagen nach Seitenverhältnis, Einzelbild, Tempo, J/K/L, Spiegeln/Drehen, Zoom im Bild, Maximieren ✔; Proxies (nur Verkleinern beim Dekodieren), Ton, Versatz je Perspektive, eigene Layouts |
 | L-4 Zeitleiste | ◐ | durchgehend, Lücken, „nur GPS“-Abschnitte, Ereignisse, Lesezeichen, In/Out, Tempokurve ✔; weitere Diagramme |
 | L-5 GPS & Karte | ◐ | Strecke nach Tempo, Marker, Klick springt, Bereinigung (Kern), Online-Kacheln nach Zustimmung ✔, Offline-Karte als Streifen um die Fahrten (Vektorkacheln aus dem Protomaps-Build, eigene Darstellung mit Ortsnamen, auch Android) ✔; Korrektur von Hand, Quellenanzeige, Laden der Offline-Karte unter Android |

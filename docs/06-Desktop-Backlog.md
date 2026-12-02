@@ -28,6 +28,7 @@ Cloud-Sitzung trägt neue Aufgaben hier ein; der Desktop-Agent arbeitet sie ab.
 | D-5 | erledigt (2 von 4 Fahrten, Overpass 502) | Tempolimits (Overpass) mit echten Fahrten |
 | D-6 | erledigt | Offline-Karte mit der eigenen Bibliothek laden, Größe und Darstellung prüfen |
 | D-7 | offen | Erscheinungsbild folgt dem Systemthema (hell/dunkel) |
+| D-8 | offen | Nachtest nach den Korrekturen aus dem Bericht 2026-12-02 |
 
 ### D-1 Leistung mit echter Hardware
 
@@ -85,3 +86,27 @@ Unter X11 und Wayland getrennt, falls beides verfügbar (`echo $XDG_SESSION_TYPE
 startet er, und folgt er nach einem Neustart? Außerdem *Einstellungen → Darstellung* auf hell/dunkel stellen und
 Lesbarkeit von Zeitleiste, Karte (Offline-Karte, falls aus D-6 vorhanden), Ereignisliste und Statusleiste
 beschreiben. Bildschirmfotos nur mit der Demo.
+
+### D-8 Nachtest nach den Korrekturen (Bericht 2026-12-02)
+
+Erst `git pull` – alle Punkte brauchen mindestens den Stand mit „Zuschnitte als eigene Einträge“.
+
+1. **Speicher:** Der Speicherfehler lag in `Strom::einsammeln` (Vorrat wurde nach dem Empfang geprüft, die
+   Warteschlange wuchs ohne Ende). Player mit einer echten 3-Perspektiven-Fahrt 5 min abspielen, dazu
+   Tempolimits an: RSS alle 30 s notieren (`ps -o rss= -p PID`). Erwartung: stabil (≲ 1–2 GB bei 4K).
+2. **D-1 neu messen** (die alten Werte sind durch den Fehler verfälscht – auch die je Lauf gleichen
+   Verwurfsraten): dieselben Zeilen wie im Bericht, dazu maxRSS.
+3. **D-3 Bremsen:** Mit Schwelle 0,30 g (neuer Standard) und dem GPS-Fehlerfilter im Kern dieselbe Karte:
+   gemeldet / echt / Fehlalarm. Erwartung: die 7 GPS-Fehlalarme sind weg, die 4 echten bleiben.
+4. **D-2 Import:** Karte direkt unter `/mnt` wird ohne `DP_KARTEN` erkannt; Aufnahmen mit Schreibschutz-Attribut
+   stehen in der Bibliothek als gesichert; die 6 Aufnahmen ohne GPS werden nach dem ersten Import nicht mehr
+   angekündigt (Bericht nennt sie einmal).
+5. **D-5 Tempolimits:** Fahrten C und D erneut – der Abruf wiederholt jetzt jeden Bereich bis zu dreimal und
+   lässt einzelne fehlende Bereiche aus. Fortschritt „n/m“ von Anfang an.
+6. **Zuschnitte:** Zwei Zuschnitte anlegen (Ziel = Zuschnitt-Ordner der Einstellungen). Sie erscheinen nach dem
+   Schließen des Dialogs als eigene Einträge „Zuschnitt“ (nicht in der Originalfahrt), lassen sich abspielen
+   (alle Perspektiven, Karte mit GPS aus der Begleitdatei), „nur Zuschnitte“ filtert, „Original zeigen“ springt
+   an die richtige Stelle.
+7. **Offline-Karte:** Mit dem Mausrad bis Stufe 19 hineinzoomen – scharf, Ortsnamen bleiben. Fahrtenliste zeigt
+   „Start – Ziel“ ohne Kästchen. Einstellungsfenster passt in ein 900 px hohes Fenster (scrollt).
+8. Danach D-7 (Erscheinungsbild).

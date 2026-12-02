@@ -143,6 +143,7 @@ impl Dialog {
             Optionen {
                 nur_gesicherte: self.nur_gesicherte,
                 telemetrie_ungesichert: self.telemetrie,
+                ohne_telemetrie: dirs::cache_dir().map(|d| d.join("dashcam-player").join("import-ohne-telemetrie.txt")),
                 ..Optionen::default()
             },
         );
@@ -338,6 +339,16 @@ impl Dialog {
                                 b.telemetrie,
                             ))
                             .color(fb(ui, GRUEN)),
+                        );
+                    }
+                    if b.ohne_telemetrie > 0 {
+                        ui.label(
+                            RichText::new(tr.tn(
+                                "{n} Aufnahme ohne GPS – wird nicht mehr angeboten",
+                                "{n} Aufnahmen ohne GPS – werden nicht mehr angeboten",
+                                b.ohne_telemetrie,
+                            ))
+                            .weak(),
                         );
                     }
                     if b.abgebrochen {

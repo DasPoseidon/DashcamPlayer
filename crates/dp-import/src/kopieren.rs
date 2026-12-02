@@ -27,6 +27,8 @@ pub struct Bericht {
     pub abgebrochen: bool,
     /// Begleitdateien mit der Telemetrie ungesicherter Aufnahmen.
     pub telemetrie: usize,
+    /// Angekündigte Aufnahmen, die doch keine Telemetrie hatten (gemerkt, nicht erneut angekündigt).
+    pub ohne_telemetrie: usize,
 }
 
 fn teil_pfad(ziel: &Path) -> PathBuf {
@@ -69,7 +71,18 @@ pub fn ausfuehren(plan: &Plan, abbrechen: &AtomicBool, fortschritt: &mut dyn FnM
             b.abgebrochen = true;
             break;
         }
-        let Some(daten) = dp_bibliothek::telemetrie_lesen(quelle) else { continue };
+        let Some(daten) = dp_bibliothek::telemetrie_lesen(quelle) else {
+            b.ohne_telemetrie += 1;
+            if let (Some(liste), Some(k)) = (&plan.ohne_telemetrie, crate::plan::merk_schluessel(quelle)) {
+                let _ = liste.parent().map(std::fs::create_dir_all);
+                let _ = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(liste)
+                    .and_then(|mut f| writeln!(f, "{k}"));
+            }
+            continue;
+        };
         let ergebnis = ziel
             .parent()
             .map_or(Ok(()), std::fs::create_dir_all)
@@ -139,6 +152,11 @@ fn eine(k: &Kopie, abbrechen: &AtomicBool, melde: &mut dyn FnMut(u64)) -> Result
             return Err("Prüfsumme der Kopie weicht ab".into());
         }
         std::fs::rename(&teil, &k.ziel).map_err(|e| f("Umbenennen", e))?;
+        if k.schreibschutz {
+            let mut rechte = std::fs::metadata(&k.ziel).map_err(|e| f("Schreibschutz", e))?.permissions();
+            rechte.set_readonly(true);
+            std::fs::set_permissions(&k.ziel, rechte).map_err(|e| f("Schreibschutz", e))?;
+        }
         Ok(true)
     })();
     if !matches!(ergebnis, Ok(true)) {
