@@ -166,8 +166,16 @@ Im Player In-/Out-Punkt setzen (Tasten `I`/`O`), „Zuschnitt …“, Zielordner
 
 ### 3.5 Import von der Speicherkarte
 
-Echte Karte im Kartenleser (oder Kamera per USB als Massenspeicher). **Bibliothek-Ziel unter `/tmp`** wählen.
-Vorher und nachher den Kartenzustand festhalten und vergleichen – es darf sich **nichts** ändern:
+Echte Karte im Kartenleser (oder Kamera per USB als Massenspeicher). Die Karte ist **nur lesend** eingehängt
+(so stellt der Nutzer sie bereit) – **nicht** schreibbar neu einhängen, auch nicht für einen Test. Prüfen:
+
+```bash
+findmnt -no OPTIONS --target /media/$USER/KARTE   # muss „ro“ enthalten
+```
+
+Wird die Karte über `DP_KARTEN` statt über die automatische Erkennung gefunden, im Bericht vermerken.
+**Bibliothek-Ziel unter `/tmp`** wählen. Vorher und nachher den Kartenzustand festhalten und vergleichen – es darf
+sich **nichts** ändern:
 
 ```bash
 find /media/$USER/KARTE -type f -printf '%P %s %T@\n' | sort > /tmp/karte-vorher.txt
