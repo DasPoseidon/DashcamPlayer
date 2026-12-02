@@ -52,6 +52,7 @@ pub struct App {
     filter_tag: Option<i64>,
     nur_gesicherte: bool,
     kartensuche: import::Kartensuche,
+    karte: karte::Karte,
     import: Option<import::Dialog>,
 }
 
@@ -97,6 +98,7 @@ impl App {
             filter_tag: None,
             nur_gesicherte: false,
             kartensuche: import::Kartensuche::neu(),
+            karte: karte::Karte::neu(),
             import: None,
         };
         app.einstellungen_offen = start.fenster.as_deref() == Some("einstellungen");
@@ -105,6 +107,8 @@ impl App {
         {
             app.import_oeffnen(k);
         }
+        app.einstellungen.online_karte |= start.online_karte;
+        app.karte.online(app.einstellungen.online_karte, &cc.egui_ctx);
         let letzter = app.einstellungen.letzter_ordner.clone().filter(|o| o.is_dir());
         if start.demo {
             app.bibliothek_setzen(dp_bibliothek::demo());
@@ -318,6 +322,9 @@ impl App {
                     tr.t("Eingesteckte Speicherkarten erkennen und Import anbieten"),
                 );
                 ui.add_space(8.0);
+                ui.heading(tr.t("Netz"));
+                ui.checkbox(&mut e.online_karte, tr.t("Online-Karte: Kartenkacheln von OpenStreetMap laden"));
+                ui.add_space(8.0);
                 ui.heading(tr.t("Fahrten"));
                 ui.horizontal(|ui| {
                     ui.label(tr.t("Neue Fahrt nach einer Pause von mehr als"));
@@ -337,6 +344,7 @@ impl App {
                 }
             });
         self.einstellungen_offen = offen;
+        self.karte.online(self.einstellungen.online_karte, ctx);
         if self.einstellungen != vorher {
             self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
         }
@@ -648,8 +656,14 @@ impl eframe::App for App {
         egui::Panel::right("seite").default_size(340.0).resizable(true).show(ui, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| {
                 ui.heading(tr.t("Strecke"));
-                if let Some(z) = karte::zeichnen(ui, &fahrt.gps, t, tr.t("Keine GPS-Daten")) {
+                let mut zustimmen = false;
+                if let Some(z) = self.karte.zeichnen(ui, &tr, &fahrt.gps, t, &mut zustimmen) {
                     sprung = Some(z);
+                }
+                if zustimmen {
+                    self.einstellungen.online_karte = true;
+                    self.karte.online(true, ui.ctx());
+                    self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
                 }
                 ui.add_space(8.0);
                 ui.heading(tr.t("Telemetrie"));
@@ -666,8 +680,8 @@ impl eframe::App for App {
                             ui.end_row();
                             ui.label(tr.t("Blinker"));
                             ui.label(match (h.blinker_links, h.blinker_rechts) {
-                                (true, _) => "◀",
-                                (_, true) => "▶",
+                                (true, _) => tr.t("links"),
+                                (_, true) => tr.t("rechts"),
                                 _ => tr.t("aus"),
                             });
                             ui.end_row();

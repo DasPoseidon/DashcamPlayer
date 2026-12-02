@@ -421,3 +421,36 @@ msgstr "Dangerous situation"
 
 msgid "Sehenswert"
 msgstr "Worth watching"
+
+msgid "links"
+msgstr "left"
+
+msgid "rechts"
+msgstr "right"
+
+msgid "Hineinzoomen"
+msgstr "Zoom in"
+
+msgid "Herauszoomen"
+msgstr "Zoom out"
+
+msgid "Folgen"
+msgstr "Follow"
+
+msgid "Aktuelle Position in der Mitte halten"
+msgstr "Keep the current position centred"
+
+msgid "Kartenkacheln nicht erreichbar"
+msgstr "Map tiles unreachable"
+
+msgid "Online-Karte einschalten (OpenStreetMap)"
+msgstr "Enable online map (OpenStreetMap)"
+
+msgid "Lädt Kartenkacheln aus dem Internet; die Strecke selbst bleibt auf diesem Rechner."
+msgstr "Loads map tiles from the internet; the route itself stays on this computer."
+
+msgid "Netz"
+msgstr "Network"
+
+msgid "Online-Karte: Kartenkacheln von OpenStreetMap laden"
+msgstr "Online map: load map tiles from OpenStreetMap"

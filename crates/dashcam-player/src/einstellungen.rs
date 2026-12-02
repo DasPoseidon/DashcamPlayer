@@ -17,6 +17,8 @@ pub struct Einstellungen {
     pub bibliothek_ordner: Option<PathBuf>,
     /// Beim Import nur gesicherte Aufnahmen kopieren (L-2.2).
     pub import_nur_gesicherte: bool,
+    /// Kartenkacheln aus dem Internet laden – nur nach Zustimmung (L-0.4).
+    pub online_karte: bool,
     /// Größte Lücke zwischen Clips, die noch zur selben Fahrt zählt (s).
     pub max_luecke_s: f64,
     pub automatik: Automatik,
@@ -47,6 +49,7 @@ impl Default for Einstellungen {
             zuschnitt_begleitdatei: true,
             bibliothek_ordner: dirs::video_dir().map(|d| d.join("Dashcam")),
             import_nur_gesicherte: true,
+            online_karte: false,
             max_luecke_s: 300.0,
             automatik: Automatik::default(),
         }

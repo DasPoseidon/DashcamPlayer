@@ -25,6 +25,7 @@ dp-wiedergabe.workspace = true
 dp-bibliothek.workspace = true
 dp-l10n.workspace = true
 dp-import.workspace = true
+dp-kacheln.workspace = true
 dp-schnitt = { workspace = true, optional = true }
 dc-begleit.workspace = true
 dc-heuristik.workspace = true

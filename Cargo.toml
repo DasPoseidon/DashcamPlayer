@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/dp-wiedergabe", "crates/dp-schnitt", "crates/dp-import", "crates/dp-messung", "crates/dp-l10n", "crates/dp-bibliothek", "crates/dashcam-player"]
+members = ["crates/dp-wiedergabe", "crates/dp-schnitt", "crates/dp-import", "crates/dp-kacheln", "crates/dp-messung", "crates/dp-l10n", "crates/dp-bibliothek", "crates/dashcam-player"]
 
 [workspace.package]
 version = "0.1.0"
@@ -27,6 +27,7 @@ dp-bibliothek = { path = "crates/dp-bibliothek" }
 dp-l10n = { path = "crates/dp-l10n" }
 dp-schnitt = { path = "crates/dp-schnitt" }
 dp-import = { path = "crates/dp-import" }
+dp-kacheln = { path = "crates/dp-kacheln" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -37,6 +37,20 @@ Telemetrie außerhalb des Videostroms (Novatek `freeGPS`) geht wie bei der Komma
 schreibt der Player auf Wunsch eine Begleitdatei (`.gps.json`, Zeiten ab Anfang des Ergebnisses).
 Offen: Android (MediaMuxer, M8).
 
-## S2, S3, S4, S5, S7
+## S4 – Karte
+
+`walkers` (im Projektplan vorgesehen) ist zum Zeitpunkt des Spikes für egui 0.37 gebaut, der Player nutzt 0.38;
+zwei egui-Versionen nebeneinander gehen nicht. **Entscheidung:** eigene, kleine Kachelkarte
+(`dp-kacheln` + Widget im Player, zusammen rund 500 Zeilen): Web-Mercator, zwei Ladefäden, Zwischenspeicher auf
+der Platte (30 Tage), gröbere Kachel als Platzhalter, Ziehen/Mausrad/„Folgen“, Klick springt. HTTP über `ureq`
+(rustls + Zertifikate des Systems) statt reqwest/tokio – kleiner, auch für Android geeignet (dort muss der
+Plattform-Verifier noch angebunden werden).
+
+- Netz nur nach Zustimmung (Knopf in der Karte bzw. Einstellung), Namensnennung „© OpenStreetMap“ sichtbar,
+  User-Agent nennt die Anwendung, keine Massenabrufe. Für viele Nutzer ist ein eigener Kachelserver bzw.
+  ein Anbieter mit Nutzungsbedingungen nötig – die Vorlage ist dafür austauschbar (`Quelle`).
+- Offen: Offline-Kacheln (PMTiles, M3), Messung mit 10 000-Punkte-Strecke auf dem Desktop.
+
+## S2, S3, S5, S7
 
 Noch nicht begonnen.

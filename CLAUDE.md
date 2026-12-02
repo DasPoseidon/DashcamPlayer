@@ -17,6 +17,7 @@ Desktop-Tests auf echten Rechnern: **`docs/03-Testanleitung-Desktop.md`** (bei e
   ffmpeg-Kommandozeile (Spike S6). Einzige Stelle mit `unsafe` (Modul `roh`).
 - `crates/dp-import` – Speicherkarte erkennen, nur gesicherte Aufnahmen kopieren und prüfen (BLAKE3); schreibt nie
   auf die Karte.
+- `crates/dp-kacheln` – Kartenkacheln (Web-Mercator, Laden, Zwischenspeicher); Netz nur nach Zustimmung.
 - `crates/dp-messung` – Messwerkzeug für Spike S1 (Wiedergabe-Leistung).
 - `crates/dashcam-player` – egui/eframe-Oberfläche.
 
@@ -52,4 +53,7 @@ xvfb-run -a -s "-screen 0 1600x1000x24" ./target/debug/dashcam-player --demo --a
 
 Weitere Schalter für Bildschirmfotos: `--marken IN,OUT`, `--fenster einstellungen|zuschnitt|import` (bei `import`
 ist ORDNER die Karte); `DP_KARTEN=/pfad` lässt die Kartensuche einen Ordner wie eine eingesteckte Karte behandeln. Neue Fenster
-`.order(egui::Order::Foreground)` geben – sonst liegen sie hinter den Perspektiven-Fenstern.
+`.order(egui::Order::Foreground)` geben – sonst liegen sie hinter den Perspektiven-Fenstern. `ui.put` verschiebt in
+egui 0.38 den Layout-Cursor – für Überlagerungen eine Kind-Ebene (`ui.new_child`) nehmen. Die Standardschrift
+hat keine Zeichen wie ●, ▶, ◀, ⚠ – Text oder gezeichnete Formen verwenden. `--online-karte` lädt echte Kacheln
+(nicht in der CI).
