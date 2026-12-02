@@ -15,7 +15,10 @@ pub fn zeichnen(ui: &mut egui::Ui, fahrt: &Fahrt, t: f64) -> Option<f64> {
     let dauer = fahrt.dauer_s.max(0.001);
     let x = |s: f64| rect.left() + (s / dauer).clamp(0.0, 1.0) as f32 * rect.width();
     p.rect_filled(rect, 6.0, Color32::from_rgb(20, 23, 27));
-    p.line_segment([pos2(rect.left(), rect.center().y), pos2(rect.right(), rect.center().y)], Stroke::new(3.0, Color32::from_rgb(58, 69, 82)));
+    p.line_segment(
+        [pos2(rect.left(), rect.center().y), pos2(rect.right(), rect.center().y)],
+        Stroke::new(3.0, Color32::from_rgb(58, 69, 82)),
+    );
     // Videobereiche der ersten Perspektive
     if let Some(s) = fahrt.spuren.first() {
         for teil in &s.teile {
@@ -35,7 +38,12 @@ pub fn zeichnen(ui: &mut egui::Ui, fahrt: &Fahrt, t: f64) -> Option<f64> {
                 p.circle(mitte, 6.0, ORANGE, Stroke::new(2.0, Color32::from_rgb(15, 17, 20)));
             }
             FahrtEreignisArt::GSpitze { .. } | FahrtEreignisArt::StarkesBremsen { .. } => {
-                p.rect_stroke(Rect::from_center_size(mitte, vec2(10.0, 10.0)), 2.0, Stroke::new(2.0, Color32::WHITE), StrokeKind::Inside);
+                p.rect_stroke(
+                    Rect::from_center_size(mitte, vec2(10.0, 10.0)),
+                    2.0,
+                    Stroke::new(2.0, Color32::WHITE),
+                    StrokeKind::Inside,
+                );
             }
         }
     }

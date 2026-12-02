@@ -87,19 +87,19 @@ fn fabriken(o: &Optionen) -> Result<Vec<(String, Fabrik)>, String> {
             }),
         ));
     }
-    for p in &o.dateien {
-        #[cfg(feature = "ffmpeg")]
-        {
-            let (p2, max) = (p.clone(), o.max_breite);
-            aus.push((
-                p.display().to_string(),
-                Box::new(move || {
-                    Ok(Box::new(dp_wiedergabe::ffmpeg::FfmpegDekoder::oeffnen(&p2, max)?) as Box<dyn Dekoder>)
-                }),
-            ));
-        }
-        #[cfg(not(feature = "ffmpeg"))]
+    #[cfg(not(feature = "ffmpeg"))]
+    if let Some(p) = o.dateien.first() {
         return Err(format!("{}: ohne Feature „ffmpeg“ gebaut – nur --testbild möglich", p.display()));
+    }
+    #[cfg(feature = "ffmpeg")]
+    for p in &o.dateien {
+        let (p2, max) = (p.clone(), o.max_breite);
+        aus.push((
+            p.display().to_string(),
+            Box::new(
+                move || Ok(Box::new(dp_wiedergabe::ffmpeg::FfmpegDekoder::oeffnen(&p2, max)?) as Box<dyn Dekoder>),
+            ),
+        ));
     }
     Ok(aus)
 }

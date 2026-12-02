@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  linux:
+    name: Linux (mit FFmpeg, Oberflächentest unter Xvfb)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Systempakete
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config clang \
+            libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev \
+            libavdevice-dev libavfilter-dev \
+            libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libgl1-mesa-dri libegl1 xvfb
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets
+      - run: cargo test --workspace
+      - name: Wiedergabe-Messung mit Testclips
+        run: cargo run --release -p dp-messung -- --sekunden 2 testdaten/tesla_h264.mp4 testdaten/novatek_a119s.mp4
+      - name: Bildschirmfotos (Demo, beide Sprachen, alle Anordnungen)
+        run: |
+          cargo build -p dashcam-player
+          mkdir -p bildschirmfotos
+          for s in de en; do for l in front raster bib; do
+            xvfb-run -a -s "-screen 0 1600x1000x24" ./target/debug/dashcam-player --demo --abspielen \
+              --sprache $s --layout $l --zeit 55 --bildschirmfoto bildschirmfotos/demo_${s}_${l}.png
+          done; done
+          mkdir -p ordner && cp testdaten/*.mp4 ordner/
+          xvfb-run -a -s "-screen 0 1600x1000x24" ./target/debug/dashcam-player ordner --abspielen \
+            --nach-sekunden 5 --bildschirmfoto bildschirmfotos/ordner.png
+          ls -la bildschirmfotos
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bildschirmfotos
+          path: bildschirmfotos/
+
+  andere:
+    name: ${{ matrix.os }} (ohne FFmpeg)
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      # FFmpeg-Anbindung folgt für diese Systeme später (vcpkg bzw. Homebrew); bis dahin nur Testbild-Dekoder.
+      - run: cargo clippy --workspace --all-targets --no-default-features
+      - run: cargo test --workspace --no-default-features
+
+  android:
+    name: Android (plattformfreie Bibliotheken)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo check --target aarch64-linux-android -p dp-wiedergabe -p dp-bibliothek -p dp-l10n

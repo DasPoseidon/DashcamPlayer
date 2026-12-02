@@ -1,0 +1,47 @@
+# DashcamPlayer – Hinweise für Claude Code
+
+Videoplayer für Dashcam-Material (mehrere Perspektiven synchron, GPS-Karte, Telemetrie, Sicherungen).
+Lizenz AGPL-3.0-or-later, öffentlich. Planung: `docs/00-Ideen.md`, `docs/01-Lastenheft.md`, `docs/02-Projektplan.md`.
+Desktop-Tests auf echten Rechnern: **`docs/03-Testanleitung-Desktop.md`** (bei einem Testauftrag zuerst lesen).
+
+## Aufbau
+
+- Auswertung der Dateien (MP4, Telemetrie, GPS-Bereinigung, OCR-Text, Ereignisse, Fahrten, Zuschnitt) liegt im
+  eigenen Repo **`dashcam-core`** (`dc-*`-Crates), eingebunden als Git-Abhängigkeit mit fester `rev` in
+  `Cargo.toml`. Änderungen an der Auswertung gehören dorthin, nicht hierher.
+- `crates/dp-wiedergabe` – Uhr, Dekoder-Schnittstelle, Kette über Dateien, Strom (Dekoder-Thread), FFmpeg-Dekoder
+  (Feature `ffmpeg`).
+- `crates/dp-bibliothek` – Ordner einlesen, Analyse-Zwischenspeicher, Fahrten, Demo-Bibliothek.
+- `crates/dp-l10n` – Übersetzung (gettext-PO, `po/en.po`); Quelltexte sind Deutsch.
+- `crates/dp-messung` – Messwerkzeug für Spike S1 (Wiedergabe-Leistung).
+- `crates/dashcam-player` – egui/eframe-Oberfläche.
+
+## Regeln
+
+- Bezeichner, Kommentare, Commit-Nachrichten und Doku auf **Deutsch**.
+- Jeder sichtbare Text läuft über `tr.t("…")`, `tr.tf(…)` oder `tr.tn(einzahl, mehrzahl, n)` und braucht einen
+  Eintrag in `crates/dp-l10n/po/en.po` – der Test `alle_texte_im_englischen_katalog` prüft das.
+- Jede automatische Funktion muss abschaltbar sein.
+- Nie in eingelesene Ordner oder auf Speicherkarten schreiben; nur in den Zwischenspeicher
+  (`~/.cache/dashcam-player/`) oder in vom Nutzer gewählte Ziele.
+- Keine echten Dashcam-Clips, Koordinaten, Kennzeichen oder persönlichen Daten committen. Testdaten in
+  `testdaten/` sind synthetisch (erzeugt mit den Skripten in `dashcam-core/werkzeuge/testdaten/`).
+- Ändert sich das Format von `DateiAnalyse`, `AUSWERTER_VERSION` in `dp-bibliothek` erhöhen.
+
+## Prüfen vor jedem Commit
+
+```bash
+cargo fmt --all
+RUSTFLAGS="-D warnings" cargo clippy --workspace --all-targets
+RUSTFLAGS="-D warnings" cargo clippy --workspace --all-targets --no-default-features
+cargo test --workspace
+```
+
+Linux braucht für das Feature `ffmpeg` die libav-Entwicklungspakete (siehe CI bzw. Testanleitung).
+
+Oberfläche ohne Bildschirm prüfen (Ergebnis-PNG ansehen):
+
+```bash
+xvfb-run -a -s "-screen 0 1600x1000x24" ./target/debug/dashcam-player --demo --abspielen \
+  --sprache en --layout raster --zeit 55 --bildschirmfoto /tmp/demo.png
+```

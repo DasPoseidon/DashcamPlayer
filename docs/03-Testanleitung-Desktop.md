@@ -1,0 +1,164 @@
+# Testanleitung Desktop (für einen Claude-Code-Agenten)
+
+Diese Anleitung richtet sich an einen Claude-Code-Agenten, der auf einem **echten Desktop-Rechner** testet –
+zuerst **Debian** (Linux), später **Windows**. Die CI prüft Bauen, Tests und Bildschirmfotos unter Xvfb; sie
+kann aber **nicht** prüfen, was nur ein echter Rechner zeigt:
+
+- Wiedergabe-Leistung mit echter CPU/GPU und **echten Dashcam-Clips** (Spike S1, Lastenheft N-1/N-3),
+- Darstellung unter echtem Wayland/X11, HiDPI, Dateidialog (xdg-portal),
+- Einlesen großer echter Ordner (Dauer, Zwischenspeicher, Fahrtenbildung).
+
+Android, iOS und macOS haben keine Testumgebung – dort gilt nur die CI.
+
+---
+
+## 0. Regeln (unbedingt einhalten)
+
+1. **Nie in den eingelesenen Ordner oder auf die Speicherkarte schreiben.** Der Player schreibt nur in
+   `~/.cache/dashcam-player/`. Ausgaben der Kommandozeile gehen nach `/tmp/…`; **`dashcam extract --schreiben`
+   nicht verwenden** (schreibt neben das Video).
+2. **Echte Clips, Bildschirmfotos echter Clips, Koordinaten, Kennzeichen und Pfade mit Benutzernamen gehören
+   nicht ins Repository.** Der Bericht enthält nur Messwerte, Kameramodell, Auflösung, Codec, Bildrate und
+   Dateianzahl. Bildschirmfotos von Demo und Testdaten (`testdaten/`) dürfen in den Bericht.
+3. Ergebnisse auf einen **eigenen Zweig** `test/debian-JJJJ-MM-TT` committen (Ordner `berichte/`) und pushen.
+   **Keinen Pull Request** anlegen, außer der Nutzer bittet darum.
+4. Fehlschläge ehrlich berichten (Befehl, Ausgabe, Erwartung). Nichts „reparieren“, ohne es im Bericht zu nennen.
+
+## 1. Vorbereitung (Debian 12/13)
+
+```bash
+sudo apt-get update
+sudo apt-get install -y build-essential pkg-config clang git curl \
+  libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavdevice-dev libavfilter-dev \
+  libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libgl1-mesa-dev libegl1 \
+  ffmpeg libimage-exiftool-perl xvfb xdotool
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+. "$HOME/.cargo/env"
+```
+
+Die FFmpeg-Anbindung (`ffmpeg-next`) ist mit FFmpeg 6.1 erprobt; Debian 12 bringt 5.1, Debian 13 bringt 7.1.
+Schlägt das Bauen an der FFmpeg-Anbindung fehl, den Fehler im Bericht festhalten und mit
+`--no-default-features` weitermachen (dann nur Testbild-Dekoder).
+
+```bash
+git clone https://github.com/DasPoseidon/dashcam-core
+git clone https://github.com/DasPoseidon/DashcamPlayer
+```
+
+Rechnerdaten für den Bericht sammeln:
+
+```bash
+uname -a; lsb_release -ds; lscpu | grep -E 'Model name|^CPU\(s\)'; free -h; ffmpeg -version | head -1
+echo "$XDG_SESSION_TYPE"; glxinfo -B 2>/dev/null | grep -E 'renderer|version' || true
+```
+
+## 2. Kern (`dashcam-core`)
+
+```bash
+cd dashcam-core
+cargo test --workspace
+cargo build --release -p dc-cli
+```
+
+Mit einem **echten Ordner** (Pfad vom Nutzer erfragen, nur lesen):
+
+```bash
+./target/release/dashcam ordner /pfad/zum/ordner > /tmp/ordner.json
+./target/release/dashcam probe /pfad/zu/einem/clip.mp4
+./target/release/dashcam spur /pfad/zu/einem/clip.mp4 > /tmp/spur.json
+./target/release/dashcam ereignisse /pfad/zu/einem/clip.mp4
+```
+
+Prüfen und berichten: Anzahl Dateien/Aufnahmen/Fahrten, erkannte Rollen (Front/Heck/…), Sicherungsstatus und
+Grund, ob eine GPS-Spur gefunden wurde (Punktezahl, Tempo plausibel?), Laufzeit (`time`). Bei Dateien ohne
+Ergebnis: Kamera, Dateiname-Muster (anonymisiert, z. B. `JJJJ_MMTT_hhmmss_NNNNF.MP4`).
+
+## 3. Player (`DashcamPlayer`)
+
+```bash
+cd DashcamPlayer
+cargo test --workspace
+cargo build --release
+```
+
+### 3.1 Spike S1 – Wiedergabe-Leistung
+
+Für jede Zeile die JSON-Ausgabe speichern (`> /tmp/s1-NAME.json`) und im Bericht `bewertung`, `erstes_bild_ms`,
+`verworfen_anteil`, `haenger_anteil`, `sprung_ms` zusammenfassen.
+
+| Name | Befehl |
+|---|---|
+| Referenz | `./target/release/dp-messung --testbild 4 --sekunden 10` |
+| Tesla 6× | `./target/release/dp-messung --sekunden 20 FRONT.mp4 BACK.mp4 LEFT.mp4 RIGHT.mp4 L_PILLAR.mp4 R_PILLAR.mp4` (eine Tesla-Aufnahme) |
+| 4K einzeln | `./target/release/dp-messung --sekunden 20 --durchsatz FRONT_4K.MP4` |
+| 4K ×2 | `./target/release/dp-messung --sekunden 20 FRONT_4K.MP4 HECK.MP4` |
+| 4K ×2 Proxy | wie oben mit `--max-breite 1280` |
+| Tempo 4× | `--tempo 4` mit der Tesla-Aufnahme |
+
+Erfolgskriterium (Projektplan, Spike S1): `bewertung.fluessig` und `bewertung.sprung_unter_300ms` sind `true`.
+Vergleichswerte aus dem Cloud-Container (nur CPU, 4 Kerne): 1 × 4K HEVC ≈ 0,85 × Echtzeit; 2 × 4K ruckeln; mit
+`--max-breite 1280` flüssig; Sprünge 280–600 ms.
+
+### 3.2 Oberfläche – automatisch
+
+```bash
+mkdir -p /tmp/fotos
+for s in de en; do for l in front raster bib; do
+  ./target/release/dashcam-player --demo --abspielen --sprache $s --layout $l --zeit 55 \
+    --bildschirmfoto /tmp/fotos/demo_${s}_${l}.png
+done; done
+./target/release/dashcam-player /pfad/zum/ordner --abspielen --nach-sekunden 15 --bildschirmfoto /tmp/fotos/echt.png
+```
+
+Die Bilder ansehen (Read-Werkzeug) und prüfen: Texte vollständig und in der richtigen Sprache, nichts
+abgeschnitten, Perspektiven zeigen Bilder (kein „…“, keine Fehlermeldung), HUD auf der Front, Karte mit Strecke,
+Zeitleiste mit Markierungen. Das Foto des echten Ordners **nicht** committen – nur beschreiben.
+
+### 3.3 Oberfläche – Bedienung
+
+Den Player normal starten (`./target/release/dashcam-player --demo`) und – wenn möglich mit `xdotool` bzw. auf
+Wayland mit dem Nutzer zusammen – prüfen:
+
+- [ ] Leertaste startet/stoppt, `,`/`.` ein Bild zurück/vor, Pfeiltasten springen 2 s
+- [ ] Klick in Zeitleiste und Karte springt; Klick auf ein Ereignis springt kurz davor
+- [ ] Perspektiven-Fenster lassen sich verschieben und in der Größe ändern; Layout-Wechsel ordnet neu an
+- [ ] Sprachwechsel oben rechts wirkt sofort
+- [ ] „Ordner öffnen …“ öffnet den Systemdialog; Einlesen zeigt Fortschritt; zweites Öffnen desselben Ordners
+      ist deutlich schneller (Zwischenspeicher)
+- [ ] Tempo 0,25× bis 16× läuft ohne Absturz; Ende der Fahrt hält an
+- [ ] Fenster auf 900 × 600 verkleinern: nichts überlappt unbedienbar
+- [ ] CPU-Last während der Wiedergabe (`top`), Speicher nach 5 min Wiedergabe
+
+## 4. Bericht
+
+Datei `berichte/JJJJ-MM-TT-debian.md` im DashcamPlayer-Repo, Zweig `test/debian-JJJJ-MM-TT`:
+
+```markdown
+# Desktop-Test Debian – JJJJ-MM-TT
+## Rechner
+(OS, Kernel, CPU, RAM, GPU/Treiber, Sitzung Wayland/X11, FFmpeg-Version, Commit-Stände beider Repos)
+## Ergebnisse
+| Schritt | Ergebnis | Bemerkung |
+## Spike S1
+| Name | flüssig | Sprung < 300 ms | verworfen | Hänger | erstes Bild | Sprung median/max |
+## Oberfläche
+(Checkliste mit [x]/[ ], Auffälligkeiten)
+## Fehler
+(Befehl, gekürzte Ausgabe, Erwartung)
+```
+
+Demo-Bildschirmfotos dürfen nach `berichte/JJJJ-MM-TT-debian/` mitkommen.
+
+---
+
+## Später: Windows
+
+Gleicher Ablauf mit diesen Abweichungen:
+
+- Rust über `rustup-init.exe` (MSVC-Toolchain, Visual Studio Build Tools mit „Desktopentwicklung mit C++“).
+- Ohne FFmpeg bauen: `cargo build --release --no-default-features` (nur Testbild-Dekoder; die CI baut so).
+- Mit FFmpeg: FFmpeg-„shared“-Bibliotheken (z. B. von gyan.dev oder BtbN, Version 6 oder 7) entpacken,
+  `FFMPEG_DIR` auf den Ordner setzen, LLVM/Clang installieren (`LIBCLANG_PATH`), die `.dll` aus `bin/` neben die
+  `.exe` legen. Gelingt das nicht, den Fehler berichten – die Windows-Anbindung ist noch nicht festgelegt.
+- Kein `xvfb-run`: `--bildschirmfoto` funktioniert direkt auf dem Desktop.
+- Berichtsname `berichte/JJJJ-MM-TT-windows.md`, Zweig `test/windows-JJJJ-MM-TT`.

@@ -39,9 +39,19 @@ fn start() -> Result<Start, String> {
             "--demo" => s.demo = true,
             "--abspielen" => s.abspielen = true,
             "--sprache" => s.sprache = Some(a.next().ok_or("--sprache braucht de oder en")?),
-            "--bildschirmfoto" => s.bildschirmfoto = Some(PathBuf::from(a.next().ok_or("--bildschirmfoto braucht eine Datei")?)),
-            "--nach-sekunden" => s.nach_sekunden = a.next().and_then(|v| v.parse().ok()).ok_or("--nach-sekunden braucht eine Zahl")?,
-            "--layout" => s.layout = Some(a.next().filter(|l| ["front", "raster", "bib"].contains(&l.as_str())).ok_or("--layout braucht front, raster oder bib")?),
+            "--bildschirmfoto" => {
+                s.bildschirmfoto = Some(PathBuf::from(a.next().ok_or("--bildschirmfoto braucht eine Datei")?))
+            }
+            "--nach-sekunden" => {
+                s.nach_sekunden = a.next().and_then(|v| v.parse().ok()).ok_or("--nach-sekunden braucht eine Zahl")?
+            }
+            "--layout" => {
+                s.layout = Some(
+                    a.next()
+                        .filter(|l| ["front", "raster", "bib"].contains(&l.as_str()))
+                        .ok_or("--layout braucht front, raster oder bib")?,
+                )
+            }
             "--zeit" => s.zeit = Some(a.next().and_then(|v| v.parse().ok()).ok_or("--zeit braucht eine Zahl")?),
             "-h" | "--hilfe" | "--help" => {
                 println!(
@@ -65,7 +75,10 @@ fn main() -> eframe::Result {
         }
     };
     let optionen = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_title("DashcamPlayer").with_inner_size([1440.0, 900.0]).with_min_inner_size([900.0, 600.0]),
+        viewport: egui::ViewportBuilder::default()
+            .with_title("DashcamPlayer")
+            .with_inner_size([1440.0, 900.0])
+            .with_min_inner_size([900.0, 600.0]),
         ..Default::default()
     };
     eframe::run_native("DashcamPlayer", optionen, Box::new(move |cc| Ok(Box::new(app::App::neu(cc, start)))))

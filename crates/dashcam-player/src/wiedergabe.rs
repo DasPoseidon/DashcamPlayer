@@ -6,6 +6,7 @@ use dp_wiedergabe::{Dekoder, Fehler, Kette, Strom, Testbild, Uhr};
 use std::time::Instant;
 
 /// Größte Bildbreite für die Wiedergabe (Proxy-Gedanke: mehrere Perspektiven gleichzeitig flüssig).
+#[cfg(feature = "ffmpeg")]
 pub const MAX_BREITE: u32 = 1280;
 
 pub struct Perspektive {
@@ -25,7 +26,9 @@ pub struct Wiedergabe {
 
 fn oeffnen(q: &Quelle) -> Result<Box<dyn Dekoder>, Fehler> {
     match q {
-        Quelle::Testbild { farbe, breite, hoehe, bilder_je_s } => Ok(Box::new(Testbild::neu(*breite, *hoehe, *bilder_je_s, 1e9, *farbe))),
+        Quelle::Testbild { farbe, breite, hoehe, bilder_je_s } => {
+            Ok(Box::new(Testbild::neu(*breite, *hoehe, *bilder_je_s, 1e9, *farbe)))
+        }
         #[cfg(feature = "ffmpeg")]
         Quelle::Datei(p) => Ok(Box::new(dp_wiedergabe::ffmpeg::FfmpegDekoder::oeffnen(p, Some(MAX_BREITE))?)),
         #[cfg(not(feature = "ffmpeg"))]
@@ -49,7 +52,13 @@ impl Wiedergabe {
                     let k = Kette::neu(&teile, (b, h, fps), Box::new(move |i| oeffnen(&quellen[i])));
                     Ok(Box::new(k) as Box<dyn Dekoder>)
                 });
-                Perspektive { rolle: s.rolle, strom, textur: None, gezeigt: -1.0, seitenverhaeltnis: b as f32 / h as f32 }
+                Perspektive {
+                    rolle: s.rolle,
+                    strom,
+                    textur: None,
+                    gezeigt: -1.0,
+                    seitenverhaeltnis: b as f32 / h as f32,
+                }
             })
             .collect();
         Self { fahrt, uhr: Uhr::neu(f.dauer_s), beginn: Instant::now(), perspektiven }
@@ -87,7 +96,12 @@ impl Wiedergabe {
     pub fn bild(&mut self, schritte: f64) {
         let w = self.wand();
         self.uhr.anhalten(w);
-        let fps = self.perspektiven.iter().filter_map(|p| p.strom.as_ref().ok()).map(|s| s.info().bilder_je_s).fold(30.0, f64::max);
+        let fps = self
+            .perspektiven
+            .iter()
+            .filter_map(|p| p.strom.as_ref().ok())
+            .map(|s| s.info().bilder_je_s)
+            .fold(30.0, f64::max);
         let t = (self.zeit() + schritte / fps).max(0.0);
         self.suchen(t);
     }
@@ -106,7 +120,10 @@ impl Wiedergabe {
             let bild = egui::ColorImage::from_rgba_unmultiplied([b.breite as usize, b.hoehe as usize], &b.rgba);
             match &mut p.textur {
                 Some(tx) => tx.set(bild, egui::TextureOptions::LINEAR),
-                None => p.textur = Some(ctx.load_texture(format!("perspektive-{:?}", p.rolle), bild, egui::TextureOptions::LINEAR)),
+                None => {
+                    p.textur =
+                        Some(ctx.load_texture(format!("perspektive-{:?}", p.rolle), bild, egui::TextureOptions::LINEAR))
+                }
             }
         }
     }

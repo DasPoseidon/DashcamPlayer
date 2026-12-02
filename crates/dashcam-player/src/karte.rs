@@ -33,7 +33,13 @@ pub fn zeichnen(ui: &mut egui::Ui, gps: &[GpsPunkt], t: f64, keine_daten: &str) 
     let p = ui.painter_at(rect);
     p.rect_filled(rect, 8.0, Color32::from_rgb(22, 27, 34));
     if gps.len() < 2 {
-        p.text(rect.center(), egui::Align2::CENTER_CENTER, keine_daten, egui::FontId::proportional(14.0), Color32::GRAY);
+        p.text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            keine_daten,
+            egui::FontId::proportional(14.0),
+            Color32::GRAY,
+        );
         return None;
     }
     let (mut la0, mut la1, mut lo0, mut lo1) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
@@ -46,10 +52,7 @@ pub fn zeichnen(ui: &mut egui::Ui, gps: &[GpsPunkt], t: f64, keine_daten: &str) 
     let s = (f64::from(innen.width()) / bx).min(f64::from(innen.height()) / by);
     let mitte = innen.center();
     let punkt = |lat: f64, lon: f64| {
-        pos2(
-            mitte.x + (((lon - (lo0 + lo1) / 2.0) * k) * s) as f32,
-            mitte.y - ((lat - (la0 + la1) / 2.0) * s) as f32,
-        )
+        pos2(mitte.x + (((lon - (lo0 + lo1) / 2.0) * k) * s) as f32, mitte.y - ((lat - (la0 + la1) / 2.0) * s) as f32)
     };
     for w in gps.windows(2) {
         p.line_segment([punkt(w[0].lat, w[0].lon), punkt(w[1].lat, w[1].lon)], Stroke::new(3.5, farbe(w[0].kmh)));
@@ -60,7 +63,10 @@ pub fn zeichnen(ui: &mut egui::Ui, gps: &[GpsPunkt], t: f64, keine_daten: &str) 
     if antwort.clicked()
         && let Some(z) = antwort.interact_pointer_pos()
     {
-        return gps.iter().min_by(|a, b| punkt(a.lat, a.lon).distance(z).total_cmp(&punkt(b.lat, b.lon).distance(z))).map(|g| g.t_s);
+        return gps
+            .iter()
+            .min_by(|a, b| punkt(a.lat, a.lon).distance(z).total_cmp(&punkt(b.lat, b.lon).distance(z)))
+            .map(|g| g.t_s);
     }
     None
 }
@@ -71,7 +77,10 @@ mod tests {
 
     #[test]
     fn position_interpoliert() {
-        let g = [GpsPunkt { t_s: 0.0, lat: 50.0, lon: 7.0, kmh: None }, GpsPunkt { t_s: 2.0, lat: 51.0, lon: 8.0, kmh: None }];
+        let g = [
+            GpsPunkt { t_s: 0.0, lat: 50.0, lon: 7.0, kmh: None },
+            GpsPunkt { t_s: 2.0, lat: 51.0, lon: 8.0, kmh: None },
+        ];
         assert_eq!(position(&g, 1.0), Some((50.5, 7.5)));
         assert_eq!(position(&g, 5.0), Some((51.0, 8.0)));
         assert_eq!(position(&g, -1.0), Some((50.0, 7.0)));

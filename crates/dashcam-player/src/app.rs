@@ -95,7 +95,8 @@ impl App {
     fn ordner_einlesen(&mut self, ordner: PathBuf, ctx: egui::Context) {
         let (tx, rx) = channel();
         std::thread::spawn(move || {
-            let speicher = dirs::cache_dir().and_then(|d| Speicher::neu(d.join("dashcam-player").join("analysen")).ok());
+            let speicher =
+                dirs::cache_dir().and_then(|d| Speicher::neu(d.join("dashcam-player").join("analysen")).ok());
             let tx2 = tx.clone();
             let ctx2 = ctx.clone();
             let b = dp_bibliothek::einlesen(&ordner, speicher.as_ref(), 300.0, &mut |n, m| {
@@ -203,21 +204,40 @@ fn layout_rects(layout: Layout, n: usize, flaeche: Rect) -> Vec<Rect> {
             let h = (r.height() - abstand * (rest as f32 - 1.0)) / rest as f32;
             let mut v = vec![Rect::from_min_size(r.min, vec2(b - abstand, r.height()))];
             for i in 0..rest {
-                v.push(Rect::from_min_size(pos2(r.left() + b, r.top() + i as f32 * (h + abstand)), vec2(r.width() - b, h)));
+                v.push(Rect::from_min_size(
+                    pos2(r.left() + b, r.top() + i as f32 * (h + abstand)),
+                    vec2(r.width() - b, h),
+                ));
             }
             v
         }
         (Layout::Raster, _) => {
             let spalten = (n as f32).sqrt().ceil() as usize;
             let zeilen = n.div_ceil(spalten);
-            let (b, h) = ((r.width() - abstand * (spalten - 1) as f32) / spalten as f32, (r.height() - abstand * (zeilen - 1) as f32) / zeilen as f32);
+            let (b, h) = (
+                (r.width() - abstand * (spalten - 1) as f32) / spalten as f32,
+                (r.height() - abstand * (zeilen - 1) as f32) / zeilen as f32,
+            );
             (0..n)
-                .map(|i| Rect::from_min_size(pos2(r.left() + (i % spalten) as f32 * (b + abstand), r.top() + (i / spalten) as f32 * (h + abstand)), vec2(b, h)))
+                .map(|i| {
+                    Rect::from_min_size(
+                        pos2(
+                            r.left() + (i % spalten) as f32 * (b + abstand),
+                            r.top() + (i / spalten) as f32 * (h + abstand),
+                        ),
+                        vec2(b, h),
+                    )
+                })
                 .collect()
         }
         (Layout::BildImBild, _) => {
             let klein = vec2(r.width() * 0.26, r.height() * 0.28);
-            let ecken = [pos2(r.right() - klein.x - 10.0, r.top() + 10.0), pos2(r.left() + 10.0, r.top() + 10.0), pos2(r.right() - klein.x - 10.0, r.bottom() - klein.y - 10.0), pos2(r.left() + 10.0, r.bottom() - klein.y - 10.0)];
+            let ecken = [
+                pos2(r.right() - klein.x - 10.0, r.top() + 10.0),
+                pos2(r.left() + 10.0, r.top() + 10.0),
+                pos2(r.right() - klein.x - 10.0, r.bottom() - klein.y - 10.0),
+                pos2(r.left() + 10.0, r.bottom() - klein.y - 10.0),
+            ];
             let mut v = vec![r];
             v.extend((0..n - 1).map(|i| Rect::from_min_size(ecken[i % 4], klein)));
             v
@@ -232,20 +252,39 @@ fn hud_bei(hud: &[HudPunkt], t: f64) -> Option<&HudPunkt> {
 
 fn hud_zeichnen(ui: &egui::Ui, rect: Rect, h: &HudPunkt, tr: &Uebersetzer) {
     let p = ui.painter_at(rect);
-    let kasten = Rect::from_min_size(pos2(rect.left() + 10.0, rect.bottom() - 58.0), vec2((rect.width() - 20.0).min(420.0), 48.0));
+    let kasten = Rect::from_min_size(
+        pos2(rect.left() + 10.0, rect.bottom() - 58.0),
+        vec2((rect.width() - 20.0).min(420.0), 48.0),
+    );
     p.rect_filled(kasten, 10.0, Color32::from_black_alpha(190));
     let mut x = kasten.left() + 12.0;
     if let Some(v) = h.kmh {
-        let g = p.text(pos2(x, kasten.center().y), Align2::LEFT_CENTER, tr.zahl(v, 0), FontId::proportional(28.0), Color32::WHITE);
+        let g = p.text(
+            pos2(x, kasten.center().y),
+            Align2::LEFT_CENTER,
+            tr.zahl(v, 0),
+            FontId::proportional(28.0),
+            Color32::WHITE,
+        );
         x = g.right() + 4.0;
-        let g = p.text(pos2(x, kasten.center().y + 6.0), Align2::LEFT_CENTER, "km/h", FontId::proportional(12.0), Color32::LIGHT_GRAY);
+        let g = p.text(
+            pos2(x, kasten.center().y + 6.0),
+            Align2::LEFT_CENTER,
+            "km/h",
+            FontId::proportional(12.0),
+            Color32::LIGHT_GRAY,
+        );
         x = g.right() + 14.0;
     }
     let pfeil = |x: f32, links: bool, an: bool| {
         let c = if an { Color32::from_rgb(61, 220, 132) } else { Color32::from_rgb(57, 65, 75) };
         let y = kasten.center().y;
         let s = if links { -1.0 } else { 1.0 };
-        p.add(egui::Shape::convex_polygon(vec![pos2(x + 9.0 + s * 9.0, y), pos2(x + 9.0 - s * 3.0, y - 9.0), pos2(x + 9.0 - s * 3.0, y + 9.0)], c, egui::Stroke::NONE));
+        p.add(egui::Shape::convex_polygon(
+            vec![pos2(x + 9.0 + s * 9.0, y), pos2(x + 9.0 - s * 3.0, y - 9.0), pos2(x + 9.0 - s * 3.0, y + 9.0)],
+            c,
+            egui::Stroke::NONE,
+        ));
     };
     if h.gang.is_some() {
         pfeil(x, true, h.blinker_links);
@@ -262,7 +301,13 @@ fn hud_zeichnen(ui: &egui::Ui, rect: Rect, h: &HudPunkt, tr: &Uebersetzer) {
     if h.bremse {
         teile.push(tr.t("Bremse").to_owned());
     }
-    p.text(pos2(x, kasten.center().y), Align2::LEFT_CENTER, teile.join("  ·  "), FontId::proportional(13.0), Color32::LIGHT_GRAY);
+    p.text(
+        pos2(x, kasten.center().y),
+        Align2::LEFT_CENTER,
+        teile.join("  ·  "),
+        FontId::proportional(13.0),
+        Color32::LIGHT_GRAY,
+    );
 }
 
 impl eframe::App for App {
@@ -294,7 +339,11 @@ impl eframe::App for App {
                 }
                 if let Some((_, (n, m))) = &self.einlesen {
                     ui.spinner();
-                    ui.label(format!("{} {}", tr.t("Lese ein …"), tr.tf("{n} von {m} Dateien", &[("n", n.to_string()), ("m", m.to_string())])));
+                    ui.label(format!(
+                        "{} {}",
+                        tr.t("Lese ein …"),
+                        tr.tf("{n} von {m} Dateien", &[("n", n.to_string()), ("m", m.to_string())])
+                    ));
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let mut s = self.tr.sprache;
@@ -328,7 +377,12 @@ impl eframe::App for App {
                 }
                 for (i, f) in b.fahrten.iter().enumerate() {
                     let aktiv = self.wiedergabe.as_ref().is_some_and(|w| w.fahrt == i);
-                    let mut text = format!("{}\n{} · {}", texte::uhrzeit(f.start_s), tr.dauer(f.dauer_s), tr.tn("{n} Perspektive", "{n} Perspektiven", f.spuren.len()));
+                    let mut text = format!(
+                        "{}\n{} · {}",
+                        texte::uhrzeit(f.start_s),
+                        tr.dauer(f.dauer_s),
+                        tr.tn("{n} Perspektive", "{n} Perspektiven", f.spuren.len())
+                    );
                     if f.gesichert() {
                         text.push_str(&format!(" · {}", tr.t("gesichert")));
                     }
@@ -344,7 +398,9 @@ impl eframe::App for App {
 
         let Some(bib) = &self.bibliothek else {
             egui::CentralPanel::default_margins().show(ui, |ui| {
-                ui.centered_and_justified(|ui| ui.label(tr.t("Keine Fahrten. Ordner mit Dashcam-Videos öffnen oder die Demo starten.")));
+                ui.centered_and_justified(|ui| {
+                    ui.label(tr.t("Keine Fahrten. Ordner mit Dashcam-Videos öffnen oder die Demo starten."))
+                });
             });
             return;
         };
@@ -403,7 +459,9 @@ impl eframe::App for App {
                 }
                 for e in &fahrt.ereignisse {
                     let farbe = match e.art {
-                        dp_bibliothek::FahrtEreignisArt::Gesichert(_) | dp_bibliothek::FahrtEreignisArt::Parkmodus => ORANGE,
+                        dp_bibliothek::FahrtEreignisArt::Gesichert(_) | dp_bibliothek::FahrtEreignisArt::Parkmodus => {
+                            ORANGE
+                        }
                         dp_bibliothek::FahrtEreignisArt::StarkesBremsen { .. } => ROT,
                         _ => Color32::WHITE,
                     };
@@ -423,7 +481,10 @@ impl eframe::App for App {
                     w.bild(-1.0);
                 }
                 let spielt = w.uhr.laeuft();
-                let knopf = egui::Button::new(RichText::new(if spielt { tr.t("Pause") } else { tr.t("Abspielen") }).strong()).fill(BLAU).min_size(vec2(96.0, 28.0));
+                let knopf =
+                    egui::Button::new(RichText::new(if spielt { tr.t("Pause") } else { tr.t("Abspielen") }).strong())
+                        .fill(BLAU)
+                        .min_size(vec2(96.0, 28.0));
                 if ui.add(knopf).clicked() {
                     w.umschalten();
                 }
@@ -431,17 +492,28 @@ impl eframe::App for App {
                     w.bild(1.0);
                 }
                 ui.label(tr.t("Tempo"));
-                egui::ComboBox::from_id_salt("tempo").selected_text(format!("{}×", tr.zahl(self.tempo, if self.tempo < 1.0 { 2 } else { 0 }))).show_ui(ui, |ui| {
-                    for x in [0.25, 0.5, 1.0, 2.0, 4.0, 16.0] {
-                        if ui.selectable_label(self.tempo == x, format!("{}×", tr.zahl(x, if x < 1.0 { 2 } else { 0 }))).clicked() {
-                            self.tempo = x;
-                            w.tempo(x);
+                egui::ComboBox::from_id_salt("tempo")
+                    .selected_text(format!("{}×", tr.zahl(self.tempo, if self.tempo < 1.0 { 2 } else { 0 })))
+                    .show_ui(ui, |ui| {
+                        for x in [0.25, 0.5, 1.0, 2.0, 4.0, 16.0] {
+                            if ui
+                                .selectable_label(
+                                    self.tempo == x,
+                                    format!("{}×", tr.zahl(x, if x < 1.0 { 2 } else { 0 })),
+                                )
+                                .clicked()
+                            {
+                                self.tempo = x;
+                                w.tempo(x);
+                            }
                         }
-                    }
-                });
+                    });
                 ui.separator();
                 ui.label(RichText::new(texte::uhrzeit(fahrt.start_s + t)).strong());
-                ui.label(RichText::new(format!("{}  ·  {} / {}", tr.t("Kamerazeit"), tr.dauer(t), tr.dauer(fahrt.dauer_s))).color(Color32::GRAY));
+                ui.label(
+                    RichText::new(format!("{}  ·  {} / {}", tr.t("Kamerazeit"), tr.dauer(t), tr.dauer(fahrt.dauer_s)))
+                        .color(Color32::GRAY),
+                );
                 ui.separator();
                 ui.label(tr.t("Layout"));
                 let vorher = self.layout;
@@ -490,7 +562,12 @@ impl eframe::App for App {
                                     b = h * p.seitenverhaeltnis;
                                 }
                                 let bild = Rect::from_center_size(rect.center(), vec2(b, h));
-                                painter.image(tx.id(), bild, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                                painter.image(
+                                    tx.id(),
+                                    bild,
+                                    Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                                    Color32::WHITE,
+                                );
                                 if p.rolle == Rolle::Front
                                     && let Some(h) = hud_bei(&fahrt.hud, t)
                                 {
@@ -498,10 +575,22 @@ impl eframe::App for App {
                                 }
                             }
                             (None, Err(e)) => {
-                                painter.text(rect.center(), Align2::CENTER_CENTER, format!("{}: {e}", tr.t("Fehler")), FontId::proportional(13.0), ROT);
+                                painter.text(
+                                    rect.center(),
+                                    Align2::CENTER_CENTER,
+                                    format!("{}: {e}", tr.t("Fehler")),
+                                    FontId::proportional(13.0),
+                                    ROT,
+                                );
                             }
                             (None, Ok(_)) => {
-                                painter.text(rect.center(), Align2::CENTER_CENTER, "…", FontId::proportional(20.0), Color32::GRAY);
+                                painter.text(
+                                    rect.center(),
+                                    Align2::CENTER_CENTER,
+                                    "…",
+                                    FontId::proportional(20.0),
+                                    Color32::GRAY,
+                                );
                             }
                         }
                     });
@@ -536,7 +625,8 @@ mod uebersetzung {
     #[test]
     fn alle_texte_im_englischen_katalog() {
         let katalog = dp_l10n::po_lesen(include_str!("../../dp-l10n/po/en.po"));
-        let quellen = [include_str!("app.rs"), include_str!("texte.rs"), include_str!("karte.rs"), include_str!("zeitleiste.rs")];
+        let quellen =
+            [include_str!("app.rs"), include_str!("texte.rs"), include_str!("karte.rs"), include_str!("zeitleiste.rs")];
         let mut fehlend = Vec::new();
         for q in quellen {
             let mut texte = Vec::new();
