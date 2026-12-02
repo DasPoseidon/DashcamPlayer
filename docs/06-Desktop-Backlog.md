@@ -26,7 +26,7 @@ Cloud-Sitzung trägt neue Aufgaben hier ein; der Desktop-Agent arbeitet sie ab.
 | D-3 | offen | Schwellen für Ereignisse an echten Fahrten prüfen |
 | D-4 | offen | Zuschnitt echter Clips gegen die ffmpeg-Kommandozeile |
 | D-5 | offen | Tempolimits (Overpass) mit echten Fahrten |
-| D-6 | offen | Größe der Offline-Karten messen |
+| D-6 | offen | Offline-Karte mit der eigenen Bibliothek laden, Größe und Darstellung prüfen |
 
 ### D-1 Leistung mit echter Hardware
 
@@ -65,7 +65,11 @@ Verbindung zu `overpass-api.de` ab): Stimmen die angezeigten Limits auf den Absc
 Landstraße, Autobahn)? Wie viele Abschnitte haben kein Limit? Ergebnis: Trefferquote grob in %, Auffälligkeiten
 (Kreuzungen, Parallelstraßen). Keine Orte ins Repository.
 
-### D-6 Größe der Offline-Karten
+### D-6 Offline-Karte mit der eigenen Bibliothek
 
-*Wartet auf die Funktion.* Für die Gebiete Deutschland (Zoom 13/14/15), ein Bundesland (Zoom 14) und den Streifen
-um die eigene Bibliothek die tatsächliche Dateigröße und Ladedauer messen.
+Die Größen öffentlicher Gebiete sind gemessen (`docs/04-Spikes.md`, S4). Offen ist der echte Ablauf mit den
+eigenen Fahrten: Bibliothek einlesen (D-2), dann *Einstellungen → Offline-Karte → Streifen ±2 km → Größe ermitteln
+→ Laden*. Notieren: ermittelte und tatsächliche Größe (`ls -l ~/.cache/dashcam-player/karten/`), Ladedauer,
+Darstellung beim Abspielen mehrerer Fahrten (Ortsnamen lesbar? Lücken am Rand des Streifens? Ruckeln beim
+Zoomen?). Danach dieselbe Fahrt mit `--online-karte` und abgeschalteter Offline-Karte vergleichen. **Keine
+Bildschirmfotos mit echten Strecken in den Bericht** – nur Zahlen und Beschreibung.

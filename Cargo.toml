@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/dp-wiedergabe", "crates/dp-schnitt", "crates/dp-import", "crates/dp-kacheln", "crates/dp-tempolimit", "crates/dp-messung", "crates/dp-l10n", "crates/dp-bibliothek", "crates/dashcam-player", "crates/dashcam-player-android"]
+members = ["crates/dp-wiedergabe", "crates/dp-schnitt", "crates/dp-import", "crates/dp-kacheln", "crates/dp-tempolimit", "crates/dp-vektorkarte", "crates/dp-messung", "crates/dp-l10n", "crates/dp-bibliothek", "crates/dashcam-player", "crates/dashcam-player-android"]
 
 [workspace.package]
 version = "0.1.0"
@@ -29,6 +29,7 @@ dp-schnitt = { path = "crates/dp-schnitt" }
 dp-import = { path = "crates/dp-import" }
 dp-kacheln = { path = "crates/dp-kacheln" }
 dp-tempolimit = { path = "crates/dp-tempolimit" }
+dp-vektorkarte = { path = "crates/dp-vektorkarte" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -9,6 +9,7 @@ mod import;
 mod karte;
 mod lesezeichen;
 mod limits;
+mod offline;
 mod texte;
 mod vorschlaege;
 mod wiedergabe;
@@ -40,6 +41,8 @@ pub struct Start {
     pub tempolimits: Option<PathBuf>,
     /// Online-Karte für diesen Lauf einschalten (Zustimmung per Kommandozeile).
     pub online_karte: bool,
+    /// Diese Offline-Karte (PMTiles) statt der im Zwischenspeicher verwenden.
+    pub offline_karte: Option<PathBuf>,
 }
 
 /// Startet die Oberfläche (blockiert bis zum Schließen).

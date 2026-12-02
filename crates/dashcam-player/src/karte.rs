@@ -4,11 +4,16 @@
 
 use dp_bibliothek::GpsPunkt;
 #[cfg(feature = "online-karte")]
+use dp_kacheln::Antwort;
+#[cfg(feature = "online-karte")]
 use dp_kacheln::Lader;
-use dp_kacheln::{Antwort, KACHEL_PX, Kachel, Quelle, geo, welt};
+use dp_kacheln::{KACHEL_PX, Kachel, geo, welt};
 use dp_l10n::Uebersetzer;
+use dp_vektorkarte::zeichnen::Beschriftung;
 use egui::{Color32, Pos2, Rect, Sense, Stroke, TextureHandle, pos2, vec2};
 use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+
 fn farbe(kmh: Option<f64>) -> Color32 {
     match kmh {
         Some(v) if v > 90.0 => Color32::from_rgb(255, 107, 92),
@@ -36,28 +41,45 @@ pub const ONLINE: bool = cfg!(feature = "online-karte");
 
 /// Kennung der Anwendung für den Kachelserver (keine persönlichen Daten).
 #[cfg(feature = "online-karte")]
-const USER_AGENT: &str =
+pub const USER_AGENT: &str =
     concat!("DashcamPlayer/", env!("CARGO_PKG_VERSION"), " (+https://github.com/DasPoseidon/DashcamPlayer)");
+/// Höchstzahl Texturen bei 256 px; bei größeren Kacheln entsprechend weniger.
 const MAX_TEXTUREN: usize = 400;
+/// Namensnennung der Offline-Karte (Protomaps-Build aus OpenStreetMap-Daten).
+const NAMENSNENNUNG_OFFLINE: &str = "© OpenStreetMap · Protomaps";
 
-/// Ohne Online-Karte (z. B. Android vorerst): ein Lader, der nie etwas liefert.
-#[cfg(not(feature = "online-karte"))]
-struct Lader;
-
-#[cfg(not(feature = "online-karte"))]
-impl Lader {
-    fn anfragen(&self, _: Kachel) {}
-    fn ausduennen(&self, _: &HashSet<Kachel>) {}
-    fn abholen(&self) -> Vec<Antwort> {
-        Vec::new()
-    }
+/// Woher die Kacheln kommen.
+enum Lieferant {
+    #[cfg(feature = "online-karte")]
+    Online(Lader),
+    Offline(dp_vektorkarte::zeichner::Zeichner),
 }
 
-/// Geladene Kacheln und der Lader.
+/// Welche Quelle gerade aktiv ist.
+#[derive(Debug, Clone, PartialEq)]
+enum Modus {
+    Online,
+    /// Pfad und Änderungszeit der Datei (eine neu geladene Karte wird neu geöffnet).
+    Offline(PathBuf, Option<std::time::SystemTime>),
+}
+
+/// Eine fertige Kachel: Bild, zuletzt gebraucht (Bildnummer), Ortsnamen.
+struct Textur {
+    tex: TextureHandle,
+    bild: u64,
+    namen: Vec<Beschriftung>,
+}
+
+/// Geladene Kacheln und der Lieferant.
 struct Kacheln {
-    lader: Lader,
-    quelle: Quelle,
-    texturen: HashMap<Kachel, (TextureHandle, u64)>,
+    lader: Lieferant,
+    modus: Modus,
+    namensnennung: String,
+    max_zoom: u8,
+    max_texturen: usize,
+    texturen: HashMap<Kachel, Textur>,
+    /// Kacheln, die es in der Offline-Karte nicht gibt.
+    fehlt: HashSet<Kachel>,
     fehler: usize,
 }
 
@@ -112,26 +134,58 @@ impl Karte {
         }
     }
 
-    /// Kacheln laden (nur nach Zustimmung) oder abschalten.
-    pub fn online(&mut self, an: bool, ctx: &egui::Context) {
-        #[cfg(not(feature = "online-karte"))]
-        let _ = ctx;
-        match (an && ONLINE, self.kacheln.is_some()) {
-            #[cfg(feature = "online-karte")]
-            (true, false) => {
-                let speicher = dirs::cache_dir().map(|d| d.join("dashcam-player").join("kacheln"));
-                let ctx = ctx.clone();
-                let quelle = Quelle::openstreetmap();
-                self.kacheln = Some(Kacheln {
-                    lader: Lader::neu(quelle.clone(), speicher, USER_AGENT, move || ctx.request_repaint()),
-                    quelle,
-                    texturen: HashMap::new(),
-                    fehler: 0,
-                });
-            }
-            (false, true) => self.kacheln = None,
-            _ => {}
+    /// Kachelquelle wählen: die Offline-Karte, wenn eine Datei angegeben ist und sich öffnen lässt, sonst online
+    /// (nur nach Zustimmung), sonst keine.
+    pub fn quelle(&mut self, online: bool, offline: Option<&Path>, ctx: &egui::Context) {
+        let offline = offline
+            .filter(|p| p.is_file())
+            .map(|p| Modus::Offline(p.to_path_buf(), std::fs::metadata(p).and_then(|m| m.modified()).ok()));
+        let gewuenscht = offline.or((online && ONLINE).then_some(Modus::Online));
+        if self.kacheln.as_ref().map(|k| &k.modus) == gewuenscht.as_ref() {
+            return;
         }
+        let ppp = ctx.pixels_per_point().clamp(1.0, 2.0);
+        let max_texturen = (MAX_TEXTUREN as f32 / (ppp * ppp)) as usize;
+        let wecker = {
+            let ctx = ctx.clone();
+            move || ctx.request_repaint()
+        };
+        self.kacheln = match gewuenscht {
+            None => None,
+            #[cfg(feature = "online-karte")]
+            Some(Modus::Online) => {
+                let speicher = dirs::cache_dir().map(|d| d.join("dashcam-player").join("kacheln"));
+                let quelle = dp_kacheln::Quelle::openstreetmap();
+                Some(Kacheln {
+                    namensnennung: quelle.namensnennung.clone(),
+                    lader: Lieferant::Online(Lader::neu(quelle, speicher, USER_AGENT, wecker)),
+                    modus: Modus::Online,
+                    max_zoom: dp_kacheln::MAX_ZOOM,
+                    max_texturen: MAX_TEXTUREN,
+                    texturen: HashMap::new(),
+                    fehlt: HashSet::new(),
+                    fehler: 0,
+                })
+            }
+            #[cfg(not(feature = "online-karte"))]
+            Some(Modus::Online) => None,
+            Some(Modus::Offline(pfad, zeit)) => {
+                let groesse = (KACHEL_PX as f32 * ppp).round() as u32;
+                match dp_vektorkarte::zeichner::Zeichner::neu(&pfad, groesse, wecker) {
+                    Ok(z) => Some(Kacheln {
+                        namensnennung: NAMENSNENNUNG_OFFLINE.into(),
+                        max_zoom: z.max_zoom,
+                        lader: Lieferant::Offline(z),
+                        modus: Modus::Offline(pfad, zeit),
+                        max_texturen,
+                        texturen: HashMap::new(),
+                        fehlt: HashSet::new(),
+                        fehler: 0,
+                    }),
+                    Err(_) => None,
+                }
+            }
+        };
     }
 
     fn einpassen(&mut self, gps: &[GpsPunkt], groesse: egui::Vec2) {
@@ -272,11 +326,8 @@ impl Karte {
         }
         match &self.kacheln {
             Some(k) => {
-                let text = p.layout_no_wrap(
-                    k.quelle.namensnennung.clone(),
-                    egui::FontId::proportional(10.0),
-                    Color32::from_gray(30),
-                );
+                let text =
+                    p.layout_no_wrap(k.namensnennung.clone(), egui::FontId::proportional(10.0), Color32::from_gray(30));
                 let r =
                     egui::Align2::RIGHT_BOTTOM.anchor_size(pos2(rect.right() - 4.0, rect.bottom() - 3.0), text.size());
                 p.rect_filled(r.expand(2.0), 2.0, Color32::from_white_alpha(190));
@@ -341,31 +392,94 @@ impl Karte {
     }
 }
 
+impl Lieferant {
+    fn anfragen(&self, k: Kachel) {
+        match self {
+            #[cfg(feature = "online-karte")]
+            Self::Online(l) => l.anfragen(k),
+            Self::Offline(z) => z.anfragen((k.z, k.x, k.y)),
+        }
+    }
+
+    fn ausduennen(&self, behalten: &HashSet<Kachel>) {
+        match self {
+            #[cfg(feature = "online-karte")]
+            Self::Online(l) => l.ausduennen(behalten),
+            Self::Offline(z) => z.ausduennen(&behalten.iter().map(|k| (k.z, k.x, k.y)).collect()),
+        }
+    }
+}
+
+/// Bild einer Kachel (RGBA, nicht vormultipliziert oder vormultipliziert), ihre Ortsnamen.
+enum Fertig {
+    Bild(Kachel, egui::ColorImage, Vec<Beschriftung>),
+    Fehlt(Kachel),
+    Fehler,
+}
+
 impl Kacheln {
+    fn abholen(&self) -> Vec<Fertig> {
+        match &self.lader {
+            #[cfg(feature = "online-karte")]
+            Lieferant::Online(l) => l
+                .abholen()
+                .into_iter()
+                .map(|a| match a {
+                    Antwort::Fertig(b) => Fertig::Bild(
+                        b.kachel,
+                        egui::ColorImage::from_rgba_unmultiplied([b.breite as usize, b.hoehe as usize], &b.rgba),
+                        Vec::new(),
+                    ),
+                    Antwort::Fehler(..) => Fertig::Fehler,
+                })
+                .collect(),
+            Lieferant::Offline(z) => z
+                .abholen()
+                .into_iter()
+                .map(|a| {
+                    use dp_vektorkarte::zeichner::Antwort as A;
+                    match a {
+                        A::Fertig((z, x, y), g) => {
+                            let n = g.groesse as usize;
+                            Fertig::Bild(
+                                Kachel { z, x, y },
+                                egui::ColorImage::from_rgba_premultiplied([n, n], &g.rgba),
+                                g.beschriftungen,
+                            )
+                        }
+                        A::Fehlt((z, x, y)) => Fertig::Fehlt(Kachel { z, x, y }),
+                        A::Fehler(..) => Fertig::Fehler,
+                    }
+                })
+                .collect(),
+        }
+    }
+
     fn einsammeln(&mut self, ctx: &egui::Context, bild: u64) {
-        for a in self.lader.abholen() {
+        for a in self.abholen() {
             match a {
-                Antwort::Fertig(b) => {
-                    let img = egui::ColorImage::from_rgba_unmultiplied([b.breite as usize, b.hoehe as usize], &b.rgba);
-                    let k = b.kachel;
+                Fertig::Bild(k, img, namen) => {
                     let tex =
                         ctx.load_texture(format!("kachel-{}-{}-{}", k.z, k.x, k.y), img, egui::TextureOptions::LINEAR);
-                    self.texturen.insert(k, (tex, bild));
+                    self.texturen.insert(k, Textur { tex, bild, namen });
                 }
-                Antwort::Fehler(..) => self.fehler += 1,
+                Fertig::Fehlt(k) => {
+                    self.fehlt.insert(k);
+                }
+                Fertig::Fehler => self.fehler += 1,
             }
         }
-        if self.texturen.len() > MAX_TEXTUREN {
-            let mut alle: Vec<(Kachel, u64)> = self.texturen.iter().map(|(k, (_, b))| (*k, *b)).collect();
+        if self.texturen.len() > self.max_texturen {
+            let mut alle: Vec<(Kachel, u64)> = self.texturen.iter().map(|(k, t)| (*k, t.bild)).collect();
             alle.sort_by_key(|(_, b)| *b);
-            for (k, _) in alle.iter().take(self.texturen.len() - MAX_TEXTUREN) {
+            for (k, _) in alle.iter().take(self.texturen.len() - self.max_texturen) {
                 self.texturen.remove(k);
             }
         }
     }
 
     fn zeichnen(&mut self, p: &egui::Painter, rect: Rect, zoom: f64, mitte: (f64, f64), bild: u64) {
-        let z = zoom.floor().clamp(0.0, f64::from(dp_kacheln::MAX_ZOOM)) as u8;
+        let z = zoom.floor().clamp(0.0, f64::from(self.max_zoom)) as u8;
         let skala = 2f64.powf(zoom - f64::from(z));
         let kante = KACHEL_PX * skala;
         let n = 1i64 << z;
@@ -375,6 +489,7 @@ impl Kacheln {
         let ru =
             ((mitte.0 + f64::from(rect.width()) / 2.0) / skala, (mitte.1 + f64::from(rect.height()) / 2.0) / skala);
         let mut sichtbar = HashSet::new();
+        let mut namen: Vec<(Pos2, Beschriftung)> = Vec::new();
         for ty in (lo.1 / KACHEL_PX).floor() as i64..=(ru.1 / KACHEL_PX).floor() as i64 {
             if !(0..n).contains(&ty) {
                 continue;
@@ -386,26 +501,66 @@ impl Kacheln {
                     rect.center().y + (ty as f64 * kante - mitte.1) as f32,
                 );
                 let ziel = Rect::from_min_size(min, vec2(kante as f32, kante as f32));
-                sichtbar.insert(k);
-                if let Some((tex, b)) = self.texturen.get_mut(&k) {
-                    *b = bild;
-                    p.image(tex.id(), ziel, Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), Color32::WHITE);
-                } else {
+                if let Some(t) = self.texturen.get_mut(&k) {
+                    sichtbar.insert(k);
+                    t.bild = bild;
+                    p.image(t.tex.id(), ziel, Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), Color32::WHITE);
+                    namen.extend(t.namen.iter().map(|b| (ziel.min + vec2(b.x, b.y) * ziel.width(), b.clone())));
+                    continue;
+                }
+                if !self.fehlt.contains(&k) {
+                    sichtbar.insert(k);
                     self.lader.anfragen(k);
-                    // Solange gröbere Kachel strecken
-                    if let Some(e) = k.eltern()
-                        && let Some((tex, b)) = self.texturen.get_mut(&e)
-                    {
-                        *b = bild;
-                        let (ux, uy) = ((k.x % 2) as f32 * 0.5, (k.y % 2) as f32 * 0.5);
-                        p.image(tex.id(), ziel, Rect::from_min_size(pos2(ux, uy), vec2(0.5, 0.5)), Color32::WHITE);
+                }
+                // Solange (oder außerhalb des Offline-Gebiets) die nächste gröbere Kachel strecken
+                let (mut e, mut stufe) = (k.eltern(), 1);
+                while let Some(v) = e {
+                    if let Some(t) = self.texturen.get_mut(&v) {
+                        t.bild = bild;
+                        let teil = 1.0 / (1u32 << stufe) as f32;
+                        let (ux, uy) = ((k.x % (1 << stufe)) as f32 * teil, (k.y % (1 << stufe)) as f32 * teil);
+                        p.image(t.tex.id(), ziel, Rect::from_min_size(pos2(ux, uy), vec2(teil, teil)), Color32::WHITE);
+                        break;
                     }
+                    (e, stufe) = (v.eltern(), stufe + 1);
                 }
             }
         }
         self.lader.ausduennen(&sichtbar);
-        // Kacheln etwas abdunkeln, damit die Strecke hervortritt
-        p.rect_filled(rect, 0.0, Color32::from_black_alpha(60));
+        match self.lader {
+            // Rasterkacheln etwas abdunkeln, damit die Strecke hervortritt (die Offline-Karte ist schon dunkel)
+            #[cfg(feature = "online-karte")]
+            Lieferant::Online(_) => {
+                p.rect_filled(rect, 0.0, Color32::from_black_alpha(60));
+            }
+            Lieferant::Offline(_) => ortsnamen(p, &mut namen),
+        }
+    }
+}
+
+/// Ortsnamen ohne Überlappung zeichnen, wichtigere zuerst.
+fn ortsnamen(p: &egui::Painter, namen: &mut [(Pos2, Beschriftung)]) {
+    namen.sort_by_key(|(_, b)| b.rang);
+    let mut belegt: Vec<Rect> = Vec::new();
+    for (ort, b) in namen.iter() {
+        let groesse = match b.rang {
+            0 => 14.0,
+            1 => 13.0,
+            2 => 12.5,
+            _ => 11.0,
+        };
+        let text = p.layout_no_wrap(b.text.clone(), egui::FontId::proportional(groesse), Color32::from_gray(215));
+        let r = Rect::from_center_size(*ort, text.size());
+        if !p.clip_rect().contains_rect(r) || belegt.iter().any(|o| o.expand(4.0).intersects(r)) {
+            continue;
+        }
+        belegt.push(r);
+        let schatten =
+            p.layout_no_wrap(b.text.clone(), egui::FontId::proportional(groesse), Color32::from_black_alpha(200));
+        for d in [vec2(1.0, 1.0), vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(-1.0, 1.0)] {
+            p.galley(r.min + d, schatten.clone(), Color32::BLACK);
+        }
+        p.galley(r.min, text, Color32::WHITE);
     }
 }
 

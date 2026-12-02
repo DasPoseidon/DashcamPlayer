@@ -685,3 +685,48 @@ msgstr "Keep as bookmark"
 
 msgid "Verwerfen"
 msgstr "Dismiss"
+
+msgid "Offline-Karte"
+msgstr "Offline map"
+
+msgid "Offline-Karte verwenden, wenn geladen"
+msgstr "Use the offline map when downloaded"
+
+msgid "Löschen"
+msgstr "Delete"
+
+msgid "Keine Offline-Karte geladen."
+msgstr "No offline map downloaded."
+
+msgid "Laden der Offline-Karte ist in dieser Ausgabe nicht enthalten."
+msgstr "Downloading the offline map is not included in this edition."
+
+msgid "Streifen um die Fahrten"
+msgstr "Corridor around the trips"
+
+msgid "Größe ermitteln …"
+msgstr "Determine size …"
+
+msgid "Keine Fahrten mit GPS in der Bibliothek."
+msgstr "No trips with GPS in the library."
+
+msgid "Größe wird ermittelt …"
+msgstr "Determining size …"
+
+msgid "Laden"
+msgstr "Download"
+
+msgid "Lädt Kartendaten (OpenStreetMap, Protomaps-Build) für die Umgebung der Fahrten von build.protomaps.com. Dabei wird sichtbar, welche Kartenausschnitte gebraucht werden."
+msgstr "Downloads map data (OpenStreetMap, Protomaps build) for the area around the trips from build.protomaps.com. This reveals which map areas are needed."
+
+msgid "Geladen: {mb} MB, Kartenstand {stand}"
+msgstr "Downloaded: {mb} MB, map data from {stand}"
+
+msgid "{n} Kacheln, etwa {mb} MB"
+msgstr "{n} tiles, about {mb} MB"
+
+msgid "±{km} km um {n} Fahrt"
+msgstr "±{km} km around {n} trip"
+
+msgid "±{km} km um {n} Fahrten"
+msgstr "±{km} km around {n} trips"

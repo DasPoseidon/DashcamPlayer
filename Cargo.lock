@@ -765,6 +765,7 @@ dependencies = [
  "dp-l10n",
  "dp-schnitt",
  "dp-tempolimit",
+ "dp-vektorkarte",
  "dp-wiedergabe",
  "eframe",
  "egui",
@@ -975,6 +976,15 @@ version = "0.1.0"
 dependencies = [
  "dp-bibliothek",
  "serde_json",
+ "ureq",
+]
+
+[[package]]
+name = "dp-vektorkarte"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "tiny-skia",
  "ureq",
 ]
 

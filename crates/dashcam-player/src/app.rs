@@ -84,6 +84,11 @@ pub struct App {
     limits: Option<crate::limits::Limits>,
     ereignis_filter: [bool; 5],
     import: Option<import::Dialog>,
+    /// Laden der Offline-Karte (Größe ermitteln, dann laden).
+    #[cfg(feature = "online-karte")]
+    offline_auftrag: Option<crate::offline::Auftrag>,
+    /// Angaben zur geladenen Offline-Karte (neu gelesen, wenn sich die Datei ändert).
+    offline_info: Option<(Option<std::time::SystemTime>, Option<crate::offline::Info>)>,
 }
 
 /// Einstellungen schreiben; Fehlermeldung zurück.
@@ -153,6 +158,9 @@ impl App {
             limits: None,
             ereignis_filter: [true; 5],
             import: None,
+            #[cfg(feature = "online-karte")]
+            offline_auftrag: None,
+            offline_info: None,
         };
         app.einstellungen_offen = start.fenster.as_deref() == Some("einstellungen");
         app.ereignisse_offen = start.fenster.as_deref() == Some("ereignisse");
@@ -162,7 +170,7 @@ impl App {
             app.import_oeffnen(k);
         }
         app.einstellungen.online_karte |= start.online_karte;
-        app.karte.online(app.einstellungen.online_karte, &cc.egui_ctx);
+        app.karte_quelle(&cc.egui_ctx);
         let letzter = app.einstellungen.letzter_ordner.clone().filter(|o| o.is_dir());
         if start.demo {
             let mut d = dp_bibliothek::demo();
@@ -570,6 +578,163 @@ impl App {
         }
     }
 
+    /// Ort der Offline-Karte (Kommandozeile oder Zwischenspeicher).
+    fn offline_pfad(&self) -> Option<PathBuf> {
+        self.start.offline_karte.clone().or_else(crate::offline::pfad)
+    }
+
+    /// Kachelquelle der Karte nach den Einstellungen wählen.
+    fn karte_quelle(&mut self, ctx: &egui::Context) {
+        let p = self.offline_pfad().filter(|_| self.einstellungen.offline_karte);
+        self.karte.quelle(self.einstellungen.online_karte, p.as_deref(), ctx);
+    }
+
+    /// Angaben zur Offline-Karte (zwischengespeichert, solange sich die Datei nicht ändert).
+    fn offline_info(&mut self) -> Option<crate::offline::Info> {
+        let p = self.offline_pfad()?;
+        let zeit = std::fs::metadata(&p).and_then(|m| m.modified()).ok();
+        if self.offline_info.as_ref().is_none_or(|(z, _)| *z != zeit) {
+            self.offline_info = Some((zeit, zeit.and_then(|_| crate::offline::info(&p))));
+        }
+        self.offline_info.as_ref().and_then(|(_, i)| i.clone())
+    }
+
+    /// Abschnitt „Offline-Karte“ der Einstellungen.
+    fn einstellungen_offline(&mut self, ui: &mut egui::Ui) {
+        let tr = self.tr.clone();
+        ui.heading(tr.t("Offline-Karte"));
+        ui.checkbox(&mut self.einstellungen.offline_karte, tr.t("Offline-Karte verwenden, wenn geladen"));
+        let info = self.offline_info();
+        match &info {
+            Some(i) => {
+                let mut text = tr.tf(
+                    "Geladen: {mb} MB, Kartenstand {stand}",
+                    &[
+                        ("mb", tr.zahl(i.bytes as f64 / 1e6, 1)),
+                        ("stand", i.build.clone().unwrap_or_else(|| "?".into())),
+                    ],
+                );
+                if let (Some(n), Some(r)) = (i.fahrten, i.radius_m) {
+                    text.push_str(" · ");
+                    text.push_str(
+                        &tr.tn("±{km} km um {n} Fahrt", "±{km} km um {n} Fahrten", n as usize)
+                            .replace("{km}", &tr.zahl(r / 1000.0, usize::from(r < 1000.0))),
+                    );
+                }
+                ui.horizontal(|ui| {
+                    ui.label(text);
+                    // Nur die eigene Datei im Zwischenspeicher löschen, nie eine per Kommandozeile angegebene
+                    if self.start.offline_karte.is_none()
+                        && ui.small_button(tr.t("Löschen")).clicked()
+                        && let Some(p) = crate::offline::pfad()
+                    {
+                        let _ = std::fs::remove_file(p);
+                    }
+                });
+            }
+            None => {
+                ui.label(RichText::new(tr.t("Keine Offline-Karte geladen.")).color(Color32::GRAY));
+            }
+        }
+        #[cfg(feature = "online-karte")]
+        self.offline_laden_ui(ui);
+        #[cfg(not(feature = "online-karte"))]
+        ui.label(
+            RichText::new(tr.t("Laden der Offline-Karte ist in dieser Ausgabe nicht enthalten."))
+                .color(Color32::GRAY)
+                .small(),
+        );
+    }
+
+    /// Streifen um die Fahrten laden: erst Größe ermitteln, dann nach Bestätigung laden.
+    #[cfg(feature = "online-karte")]
+    fn offline_laden_ui(&mut self, ui: &mut egui::Ui) {
+        use crate::offline::Zustand;
+        let tr = self.tr.clone();
+        let fahrten = self.bibliothek.as_ref().map_or(&[][..], |b| &b.fahrten[..]);
+        let mit_gps = fahrten.iter().filter(|f| f.gps.len() > 1).count();
+        ui.horizontal(|ui| {
+            ui.label(tr.t("Streifen um die Fahrten"));
+            for r in [500.0, 2000.0, 5000.0] {
+                let text = format!("±{} km", tr.zahl(r / 1000.0, usize::from(r < 1000.0)));
+                ui.add_enabled_ui(self.offline_auftrag.is_none(), |ui| {
+                    ui.selectable_value(&mut self.einstellungen.offline_radius_m, r, text);
+                });
+            }
+        });
+        let zustand = self.offline_auftrag.as_ref().map(crate::offline::Auftrag::zustand);
+        let mut verwerfen = false;
+        match zustand {
+            None => {
+                let knopf = ui.add_enabled(mit_gps > 0, egui::Button::new(tr.t("Größe ermitteln …")));
+                if knopf.clicked()
+                    && let Some(ziel) = crate::offline::pfad()
+                {
+                    let punkte = crate::offline::streckenpunkte(fahrten);
+                    self.offline_auftrag = Some(crate::offline::Auftrag::starten(
+                        punkte,
+                        self.einstellungen.offline_radius_m,
+                        mit_gps,
+                        ziel,
+                        ui.ctx(),
+                    ));
+                }
+                if mit_gps == 0 {
+                    ui.label(
+                        RichText::new(tr.t("Keine Fahrten mit GPS in der Bibliothek.")).color(Color32::GRAY).small(),
+                    );
+                }
+            }
+            Some(Zustand::Ermitteln) => {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(tr.t("Größe wird ermittelt …"));
+                    verwerfen = ui.button(tr.t("Abbrechen")).clicked();
+                });
+            }
+            Some(Zustand::Bereit { kacheln, bytes }) => {
+                ui.horizontal(|ui| {
+                    ui.label(tr.tf(
+                        "{n} Kacheln, etwa {mb} MB",
+                        &[("n", kacheln.to_string()), ("mb", tr.zahl(bytes as f64 / 1e6, 1))],
+                    ));
+                    if ui.button(tr.t("Laden")).clicked()
+                        && let Some(a) = &self.offline_auftrag
+                    {
+                        a.bestaetigen();
+                    }
+                    verwerfen = ui.button(tr.t("Abbrechen")).clicked();
+                });
+            }
+            Some(Zustand::Laden { bytes, gesamt }) => {
+                ui.horizontal(|ui| {
+                    let anteil = if gesamt > 0 { bytes as f32 / gesamt as f32 } else { 0.0 };
+                    ui.add(egui::ProgressBar::new(anteil).desired_width(220.0).text(format!(
+                        "{} / {} MB",
+                        tr.zahl(bytes as f64 / 1e6, 1),
+                        tr.zahl(gesamt as f64 / 1e6, 1)
+                    )));
+                    verwerfen = ui.button(tr.t("Abbrechen")).clicked();
+                });
+            }
+            Some(Zustand::Fertig) => verwerfen = true,
+            Some(Zustand::Fehler(f)) => {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(format!("{}: {f}", tr.t("Fehler"))).color(Color32::from_rgb(255, 107, 92)));
+                    verwerfen = ui.button(tr.t("Schließen")).clicked();
+                });
+            }
+        }
+        if verwerfen {
+            self.offline_auftrag = None;
+        }
+        ui.label(
+            RichText::new(tr.t("Lädt Kartendaten (OpenStreetMap, Protomaps-Build) für die Umgebung der Fahrten von build.protomaps.com. Dabei wird sichtbar, welche Kartenausschnitte gebraucht werden."))
+                .color(Color32::GRAY)
+                .small(),
+        );
+    }
+
     fn fenster_einstellungen(&mut self, ctx: &egui::Context) {
         if !self.einstellungen_offen {
             return;
@@ -647,6 +812,9 @@ impl App {
                     });
                 }
                 ui.add_space(8.0);
+                self.einstellungen_offline(ui);
+                let e = &mut self.einstellungen;
+                ui.add_space(8.0);
                 ui.heading(tr.t("Bibliothek"));
                 let mut weg = None;
                 for (i, o) in e.bibliotheksordner.iter().enumerate() {
@@ -693,7 +861,7 @@ impl App {
                 }
             });
         self.einstellungen_offen = offen;
-        self.karte.online(self.einstellungen.online_karte, ctx);
+        self.karte_quelle(ctx);
         if self.einstellungen != vorher {
             self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
         }
@@ -1140,6 +1308,7 @@ impl eframe::App for App {
             self.fahrt_waehlen(i);
         }
 
+        let offline_karte = self.offline_pfad().filter(|_| self.einstellungen.offline_karte);
         let Some(bib) = &self.bibliothek else {
             egui::CentralPanel::default_margins().show(ui, |ui| {
                 ui.centered_and_justified(|ui| {
@@ -1226,7 +1395,7 @@ impl eframe::App for App {
                 });
                 if aktion.zustimmen {
                     self.einstellungen.online_karte = true;
-                    self.karte.online(true, ui.ctx());
+                    self.karte.quelle(true, offline_karte.as_deref(), ui.ctx());
                     self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
                 }
                 ui.add_space(8.0);

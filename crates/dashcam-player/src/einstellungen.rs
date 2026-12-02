@@ -25,6 +25,10 @@ pub struct Einstellungen {
     pub import_telemetrie: bool,
     /// Kartenkacheln aus dem Internet laden – nur nach Zustimmung (L-0.4).
     pub online_karte: bool,
+    /// Geladene Offline-Karte verwenden (statt der Online-Karte).
+    pub offline_karte: bool,
+    /// Breite des Streifens um die Fahrten beim Laden der Offline-Karte (m).
+    pub offline_radius_m: f64,
     /// Tempolimits aus OpenStreetMap abrufen – nur nach Zustimmung (L-11.3).
     pub tempolimits: bool,
     /// Toleranz für Überschreitungen (km/h).
@@ -74,6 +78,8 @@ impl Default for Einstellungen {
             import_nur_gesicherte: true,
             import_telemetrie: true,
             online_karte: false,
+            offline_karte: true,
+            offline_radius_m: 2000.0,
             tempolimits: false,
             toleranz_kmh: 5.0,
             signale: crate::vorschlaege::Signale::default(),

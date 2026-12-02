@@ -10,7 +10,7 @@ Rechnern mit echten Clips steht der Test noch aus (`03-Testanleitung-Desktop.md`
 | L-2 Speicherkarte, Nachsichern | ◐ | Erkennen, nur gesicherte kopieren, Prüfsumme, Fortsetzen, Karte durchsehen, Nachsichern mit Grund, Telemetrie der ungesicherten als Begleitdatei ✔; Vorschläge, Überschreib-Schätzung, Ordnerstruktur wählbar, Karte leeren, Profile |
 | L-3 Mehrperspektiven-Wiedergabe | ◐ | synchron, frei verschiebbar, drei Vorlagen nach Seitenverhältnis, Einzelbild, Tempo, J/K/L, Spiegeln/Drehen, Zoom im Bild, Maximieren ✔; Proxies (nur Verkleinern beim Dekodieren), Ton, Versatz je Perspektive, eigene Layouts |
 | L-4 Zeitleiste | ◐ | durchgehend, Lücken, „nur GPS“-Abschnitte, Ereignisse, Lesezeichen, In/Out, Tempokurve ✔; weitere Diagramme |
-| L-5 GPS & Karte | ◐ | Strecke nach Tempo, Marker, Klick springt, Bereinigung (Kern), Online-Kacheln nach Zustimmung ✔; Offline-Karten, Ortsnamen, Korrektur von Hand, Quellenanzeige |
+| L-5 GPS & Karte | ◐ | Strecke nach Tempo, Marker, Klick springt, Bereinigung (Kern), Online-Kacheln nach Zustimmung ✔, Offline-Karte als Streifen um die Fahrten (Vektorkacheln aus dem Protomaps-Build, eigene Darstellung mit Ortsnamen, auch Android) ✔; Korrektur von Hand, Quellenanzeige, Laden der Offline-Karte unter Android |
 | L-6 Telemetrie | ◐ | Tesla (Tempo, Gang, Lenkung, Blinker, Bremse, Autopilot), Novatek-GPS, HUD, km/h oder mph ✔; OCR-Rückfall in der Oberfläche |
 | L-7 Sicherungen, Ereignisse | ◐ | Ordner/Namen/Tesla-Grund, nachgesichert, G-Spitzen, starkes Bremsen, Liste über alle Fahrten mit Filter ✔; Schwellen einstellbar |
 | L-8 Filtern, Suchen | ◐ | Tag, nur gesicherte ✔; Kalender, Orte, Freitext |
@@ -26,3 +26,4 @@ Rechnern mit echten Clips steht der Test noch aus (`03-Testanleitung-Desktop.md`
 | L-18 Mehrsprachigkeit | ◐ | Deutsch/Englisch, Zahlen/Datum ✔; Zeitzone je Profil |
 | L-19 Profile | – | |
 | Hardware-Dekodierung | ◐ | VA-API/CUDA/D3D11VA/VideoToolbox eingebaut, Rückfall geprüft; Messung auf echter Hardware offen |
+| Android | ◐ | APK (aarch64, x86_64) startet die Demo im Emulator der CI (Bildschirmfoto, kein Absturz) ✔; Layout für Hochformat-Telefone, Videos über den Speicherzugriff des Systems, FFmpeg für Android |

@@ -29,6 +29,9 @@ Lizenz AGPL-3.0-or-later, öffentlich. Planung: `docs/00-Ideen.md`, `docs/01-Las
 - `crates/dp-import` – Speicherkarte erkennen, nur gesicherte Aufnahmen kopieren und prüfen (BLAKE3); schreibt nie
   auf die Karte.
 - `crates/dp-kacheln` – Kartenkacheln (Web-Mercator, Laden, Zwischenspeicher); Netz nur nach Zustimmung.
+- `crates/dp-vektorkarte` – Offline-Karte: PMTiles lesen/schreiben, MVT dekodieren, mit tiny-skia zeichnen, Gebiet
+  (Streifen um Fahrten) aus dem Protomaps-Build per HTTP-Teilabruf übernehmen.
+- `crates/dp-tempolimit` – Tempolimits aus OpenStreetMap (Overpass), Zuordnung zur Spur, Überschreitungen.
 - `crates/dp-messung` – Messwerkzeug für Spike S1 (Wiedergabe-Leistung).
 - `crates/dashcam-player` – egui/eframe-Oberfläche.
 
@@ -67,4 +70,5 @@ Weitere Schalter für Bildschirmfotos: `--marken IN,OUT`, `--fenster einstellung
 `.order(egui::Order::Foreground)` geben – sonst liegen sie hinter den Perspektiven-Fenstern. `ui.put` verschiebt in
 egui 0.38 den Layout-Cursor – für Überlagerungen eine Kind-Ebene (`ui.new_child`) nehmen. Die Standardschrift
 hat keine Zeichen wie ●, ▶, ◀, ⚠ – Text oder gezeichnete Formen verwenden. `--online-karte` lädt echte Kacheln
-(nicht in der CI).
+(nicht in der CI); `--offline-karte DATEI.pmtiles` nimmt eine bestimmte Offline-Karte. Echte Netztests (Protomaps)
+laufen nur mit `DP_NETZTEST=1`; `DP_GEBIET_ZIEL=/pfad.pmtiles` legt dabei den Streifen um die Demo-Runde ab.

@@ -54,7 +54,34 @@ Plattform-Verifier noch angebunden werden).
 - Netz nur nach Zustimmung (Knopf in der Karte bzw. Einstellung), Namensnennung „© OpenStreetMap“ sichtbar,
   User-Agent nennt die Anwendung, keine Massenabrufe. Für viele Nutzer ist ein eigener Kachelserver bzw.
   ein Anbieter mit Nutzungsbedingungen nötig – die Vorlage ist dafür austauschbar (`Quelle`).
-- Offen: Offline-Kacheln (PMTiles, M3), Messung mit 10 000-Punkte-Strecke auf dem Desktop.
+- Offen: Messung mit 10 000-Punkte-Strecke auf dem Desktop.
+
+### Offline-Karte (Vektorkacheln, `dp-vektorkarte`)
+
+Quelle sind die täglichen **Protomaps-Builds** (`https://build.protomaps.com/JJJJMMTT.pmtiles`, ganze Welt, Zoom
+0–15, rund 140 GB, OpenStreetMap-Daten unter ODbL). Der Player lädt daraus per HTTP-Teilabruf (Range) nur die
+Kacheln eines Gebiets und schreibt sie in eine eigene PMTiles-Datei im Zwischenspeicher
+(`~/.cache/dashcam-player/karten/gebiet.pmtiles`). PMTiles lesen/schreiben, MVT-Dekoder und Zeichnen (tiny-skia,
+dunkler Stil, Ortsnamen getrennt geliefert und von egui ohne Überlappung gesetzt) sind eigener Code ohne
+Kartenbibliothek, laufen also auch unter Android. Eine Kachel (512 px) braucht im Release-Build rund 20 ms.
+
+Gemessene Größen (Build 20261202; nur Verzeichnisse gelesen, gleiche Kacheln einmal gezählt):
+
+| Gebiet | Kacheln | Größe |
+|---|---|---|
+| Welt, Zoom 0–6 | 5 461 | 45 MB |
+| Deutschland (Rechteck), Zoom 0–10 | 1 370 | 157 MB |
+| Deutschland (Rechteck), Zoom 0–12 | 20 827 | 889 MB |
+| Deutschland (Rechteck), Zoom 0–13 | 82 171 | 1,8 GB |
+| Stadt 20 × 20 km, Zoom 0–15 | 1 015 | 24 MB |
+| Strecke ~200 km, ±0,5 km, Zoom 0–15 | 1 297 | 26 MB |
+| Strecke ~200 km, ±2 km, Zoom 0–15 | 3 113 | 47 MB |
+| Demo-Runde (~6 km), ±2 km, Zoom 0–15 | 131 | 6,6 MB |
+
+**Entscheidung:** Standard ist ein **Streifen um alle Fahrten** (±2 km, wählbar 0,5/2/5 km): bis Zoom 10 das
+umgebende Rechteck (Übersicht ohne Löcher), darüber nur die Kacheln nahe der Strecke. Ganz Deutschland in voller
+Tiefe (geschätzt 5–8 GB) wird nicht angeboten. Erst „Größe ermitteln“, dann „Laden“ – beides nur auf Knopfdruck.
+Builds werden etwa eine Woche vorgehalten; der Player nimmt den neuesten der letzten 14 Tage.
 
 ## S2, S3, S5, S7
 
