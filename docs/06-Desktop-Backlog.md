@@ -27,8 +27,8 @@ Cloud-Sitzung trägt neue Aufgaben hier ein; der Desktop-Agent arbeitet sie ab.
 | D-4 | erledigt (nur Viofo) | Zuschnitt echter Clips gegen die ffmpeg-Kommandozeile |
 | D-5 | erledigt (2 von 4 Fahrten, Overpass 502) | Tempolimits (Overpass) mit echten Fahrten |
 | D-6 | erledigt | Offline-Karte mit der eigenen Bibliothek laden, Größe und Darstellung prüfen |
-| D-7 | offen | Erscheinungsbild folgt dem Systemthema (hell/dunkel) |
-| D-8 | offen | Nachtest nach den Korrekturen aus dem Bericht 2026-12-02 |
+| D-7 | erledigt (folgt dem System nicht, s. Nachtest) | Erscheinungsbild folgt dem Systemthema (hell/dunkel) |
+| D-8 | erledigt (Bericht 2026-12-02-ubuntu-nachtest) | Nachtest nach den Korrekturen aus dem Bericht 2026-12-02 |
 
 ### D-1 Leistung mit echter Hardware
 
