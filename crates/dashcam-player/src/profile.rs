@@ -204,6 +204,7 @@ pub struct Fensterdaten {
 pub fn art_text(tr: &Uebersetzer, art: &str) -> String {
     match art {
         "tesla" => "Tesla".into(),
+        "blackvue" => "BlackVue".into(),
         "novatek" => tr.t("Novatek (Viofo u. a.)").to_owned(),
         "" => tr.t("nicht automatisch").to_owned(),
         dp_bibliothek::filter::ANDERE => tr.t("andere Kameras").to_owned(),
@@ -511,5 +512,11 @@ mod tests {
         }
         b.clips[0].einordnung.merkmal = "tesla:SavedClips".into();
         assert_eq!(kameraart(&b), Some("novatek"));
+        // BlackVue am Dateinamen
+        let mut b = dp_bibliothek::demo();
+        for (i, c) in b.clips.iter_mut().enumerate() {
+            c.quelle = dp_bibliothek::Quelle::Datei(format!("/karte/Record/20261127_16141{i}_NF.mp4").into());
+        }
+        assert_eq!(kameraart(&b), Some("blackvue"));
     }
 }

@@ -44,11 +44,12 @@ pub struct Filter {
 }
 
 /// Kameraarten, die an den Aufnahmen erkannt werden (L-8.4, L-19).
-pub const KAMERAARTEN: [&str; 2] = ["tesla", "novatek"];
+pub const KAMERAARTEN: [&str; 3] = ["tesla", "novatek", "blackvue"];
 /// Für den Filter: keine erkannte Kameraart.
 pub const ANDERE: &str = "andere";
 
-/// Kameraart eines Clips: Tesla (Telemetrie, Merkmal oder Ordner „TeslaCam“), Novatek (eingebettetes GPS).
+/// Kameraart eines Clips: Tesla (Telemetrie, Merkmal oder Ordner „TeslaCam“), Novatek (eingebettetes GPS), BlackVue
+/// (Dateiname `JJJJMMTT_hhmmss_<Art><Perspektive>`).
 pub fn kameraart_clip(c: &Clip) -> Option<&'static str> {
     let pfad = match &c.quelle {
         Quelle::Datei(p) | Quelle::NurTelemetrie(p) => Some(p.as_path()),
@@ -61,6 +62,11 @@ pub fn kameraart_clip(c: &Clip) -> Option<&'static str> {
         Some(KAMERAARTEN[0])
     } else if c.analyse.telemetrie_quelle.as_deref() == Some("novatek") {
         Some(KAMERAARTEN[1])
+    } else if pfad
+        .and_then(|p| p.file_stem())
+        .is_some_and(|n| dc_format::ereignis::blackvue_art(&n.to_string_lossy()).is_some())
+    {
+        Some(KAMERAARTEN[2])
     } else {
         None
     }
