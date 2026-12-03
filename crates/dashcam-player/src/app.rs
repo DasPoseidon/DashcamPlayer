@@ -116,6 +116,10 @@ pub struct App {
     /// Fahrten von Hand getrennt/zusammengeführt (L-8.1).
     eingriffe: crate::eingriffe::Gespeichert,
     notiz_entwurf: Option<(f64, String)>,
+    /// Notizen zu Aufnahmen (Gruppen der Dateien aller Perspektiven, L-15.1).
+    aufnahmenotizen: crate::notizen::Fahrtnotizen,
+    /// Entwurf der Notiz zur Aufnahme: Beginn der Aufnahme (Kamerazeit), Text.
+    aufnahme_entwurf: Option<(f64, String)>,
     verworfen: crate::vorschlaege::Verworfen,
     /// Notiz für das nächste Lesezeichen.
     lesezeichen_notiz: String,
@@ -284,6 +288,12 @@ impl App {
                 crate::notizen::Fahrtnotizen::pfad()
             }),
             notiz_entwurf: None,
+            aufnahmenotizen: crate::notizen::Fahrtnotizen::laden(if start.ohne_einstellungen {
+                None
+            } else {
+                crate::notizen::Fahrtnotizen::pfad_aufnahmen()
+            }),
+            aufnahme_entwurf: None,
             verworfen: crate::vorschlaege::Verworfen::laden(if start.ohne_einstellungen {
                 None
             } else {
@@ -1455,6 +1465,7 @@ impl App {
         let mut t = vec![texte::uhrzeit(f.start_s), self.fahrtnotizen.bei(f.start_s).to_owned()];
         t.extend(self.ortsnamen.von_nach(f));
         t.extend(self.lesezeichen.zwischen(f.start_s, f.start_s + f.dauer_s).map(|l| l.notiz.clone()));
+        t.extend(self.aufnahmenotizen.zwischen(f.start_s, f.start_s + f.dauer_s).map(|n| n.notiz.clone()));
         t.extend(self.orte.alle.iter().filter(|o| dp_bibliothek::filter::durch_ort(f, o)).map(|o| o.name.clone()));
         t.extend(f.ereignisse.iter().map(|e| texte::ereignis(&self.tr, &e.art)));
         t
@@ -1510,6 +1521,7 @@ impl App {
             .alle
             .iter()
             .map(|n| n.notiz.as_str())
+            .chain(self.aufnahmenotizen.alle.iter().map(|n| n.notiz.as_str()))
             .chain(self.lesezeichen.alle.iter().map(|l| l.notiz.as_str()))
             .flat_map(dp_bibliothek::filter::schlagwoerter)
             .collect();
@@ -3045,6 +3057,46 @@ impl eframe::App for App {
                                     });
                                 }
                             }
+                            // Notiz zur Aufnahme (Gruppe der Dateien aller Perspektiven, L-15.1) an der Wiedergabezeit
+                            if let Some((von, bis)) = fahrt.aufnahme_bei(t) {
+                                let start = fahrt.start_s + von;
+                                let id = egui::Id::unique("aufnahme_notiz");
+                                let fokus = ui.memory(|m| m.has_focus(id));
+                                // beim Weiterspielen in die nächste Aufnahme erst den alten Entwurf sichern, beim
+                                // Tippen bleibt die Aufnahme stehen
+                                if !fokus && self.aufnahme_entwurf.as_ref().is_none_or(|(s, _)| *s != start) {
+                                    if let Some((alt, text)) = self.aufnahme_entwurf.take()
+                                        && text.trim() != self.aufnahmenotizen.bei(alt)
+                                        && let Err(e) = self.aufnahmenotizen.setzen(alt, &text)
+                                    {
+                                        self.meldung = Some(e);
+                                    }
+                                    self.aufnahme_entwurf = Some((start, self.aufnahmenotizen.bei(start).to_owned()));
+                                }
+                                ui.add_space(8.0);
+                                ui.horizontal(|ui| {
+                                    ui.heading(tr.t("Notiz zur Aufnahme"));
+                                    ui.label(
+                                        RichText::new(format!("{} – {}", tr.dauer(von), tr.dauer(bis))).weak(),
+                                    )
+                                    .on_hover_text(tr.t("Alle Perspektiven dieses Abschnitts der Fahrt"));
+                                });
+                                if let Some((start, entwurf)) = &mut self.aufnahme_entwurf {
+                                    let r = ui.add(
+                                        egui::TextEdit::multiline(entwurf)
+                                            .id(id)
+                                            .desired_rows(1)
+                                            .desired_width(f32::INFINITY)
+                                            .hint_text(tr.t("Notiz, #Schlagwörter")),
+                                    );
+                                    if r.lost_focus()
+                                        && entwurf.trim() != self.aufnahmenotizen.bei(*start)
+                                        && let Err(e) = self.aufnahmenotizen.setzen(*start, entwurf)
+                                    {
+                                        self.meldung = Some(e);
+                                    }
+                                }
+                            }
                             ui.add_space(8.0);
                             ui.heading(tr.t("Lesezeichen"));
                             let mut weg = None;
@@ -3072,7 +3124,10 @@ impl eframe::App for App {
                             if leer {
                                 ui.label(RichText::new(tr.t("Keine Lesezeichen – Taste B setzt eins.")).weak());
                             }
-                            if (!self.lesezeichen.alle.is_empty() || !self.fahrtnotizen.alle.is_empty())
+                            if (!self.lesezeichen.alle.is_empty()
+                                || !self.fahrtnotizen.alle.is_empty()
+                                || !self.aufnahmenotizen.alle.is_empty()
+                                || !self.markierungen.alle.is_empty())
                                 && ui
                                     .small_button(tr.t("Alle Notizen und Lesezeichen als CSV …"))
                                     .on_hover_text(tr.t("Über alle Fahrten, mit Schlagwörtern"))
@@ -3081,7 +3136,12 @@ impl eframe::App for App {
                                     crate::dialog::speichern("CSV", "csv", "DashcamPlayer-Notizen.csv")
                                 && let Err(e) = std::fs::write(
                                     &ziel,
-                                    crate::notizen::csv(&self.fahrtnotizen.alle, &self.lesezeichen.alle, &self.markierungen.alle),
+                                    crate::notizen::csv(
+                                        &self.fahrtnotizen.alle,
+                                        &self.aufnahmenotizen.alle,
+                                        &self.lesezeichen.alle,
+                                        &self.markierungen.alle,
+                                    ),
                                 )
                             {
                                 self.meldung = Some(format!("{}: {e}", ziel.display()));

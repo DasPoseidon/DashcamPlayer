@@ -109,6 +109,20 @@ fn demo_hat_eine_fahrt() {
 }
 
 #[test]
+fn aufnahme_zur_zeit() {
+    let mut f = demo().fahrten.remove(0);
+    // Front in zwei Minuten-Dateien, Heck um eine Sekunde versetzt, dazwischen bei 120–130 s eine Lücke
+    let teil = |start_s, dauer_s| Teil { clip: 0, start_s, dauer_s, nur_telemetrie: false };
+    f.spuren[0].teile = vec![teil(0.0, 60.0), teil(60.0, 60.0)];
+    f.spuren[1].teile = vec![teil(1.0, 60.0), teil(61.0, 59.0), teil(130.0, 10.0)];
+    f.spuren.truncate(2);
+    assert_eq!(f.aufnahme_bei(30.0), Some((0.0, 61.0)));
+    assert_eq!(f.aufnahme_bei(60.5), Some((1.0, 120.0)));
+    assert_eq!(f.aufnahme_bei(125.0), None);
+    assert_eq!(f.aufnahme_bei(135.0), Some((130.0, 140.0)));
+}
+
+#[test]
 fn mehrere_ordner_und_stand() {
     let k = std::env::temp_dir().join(format!("dp-mehrere-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&k);

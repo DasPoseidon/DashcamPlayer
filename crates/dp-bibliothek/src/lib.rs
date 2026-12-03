@@ -84,6 +84,17 @@ impl Fahrt {
     pub fn gesichert(&self) -> bool {
         self.ereignisse.iter().any(|e| matches!(e.art, FahrtEreignisArt::Gesichert(_)))
     }
+
+    /// Die Aufnahme (Gruppe der Dateien aller Perspektiven, L-1.2) zur Zeit `t_s` ab Fahrtbeginn: Beginn und Ende
+    /// ab Fahrtbeginn – vom frühesten Beginn bis zum spätesten Ende der Dateien, die `t_s` zeigen. `None` in Lücken.
+    pub fn aufnahme_bei(&self, t_s: f64) -> Option<(f64, f64)> {
+        self.spuren
+            .iter()
+            .flat_map(|s| &s.teile)
+            .filter(|t| t_s >= t.start_s && t_s < t.start_s + t.dauer_s)
+            .map(|t| (t.start_s, t.start_s + t.dauer_s))
+            .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+    }
 }
 
 /// Zähler des Einlesens.

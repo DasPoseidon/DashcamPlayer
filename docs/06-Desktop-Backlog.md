@@ -217,3 +217,6 @@ Ohne echte Clips mit der Demo möglich (Zuschnitt braucht echte Clips).
     ein Kennzeichen ziehen, Notiz eingeben, „Speichern“. Ist der Kreis etwa zwei Sekunden vor und nach der Stelle zu
     sehen, auch nach Zoomen, Verschieben und anderer Fenstergröße an derselben Stelle im Bild? Nach Neustart noch
     da? Erscheint sie in „Alle Notizen und Lesezeichen als CSV …“? „Markierungen hier entfernen“.
+15. Notiz zur Aufnahme an echten Minuten-Dateien: rechts „Notiz zur Aufnahme“ – stimmt der Zeitraum mit den Dateien
+    überein (alle Perspektiven)? Notiz eingeben und weiterspielen: Wechselt das Feld bei der nächsten Datei, und ist
+    die Notiz beim Zurückspulen wieder da? Findet die Suche sie, steht sie in der CSV?

@@ -1589,3 +1589,9 @@ msgstr "Pauses; then drag a circle into the picture (centre, then size). The not
 
 msgid "Markierungen hier entfernen"
 msgstr "Remove markings here"
+
+msgid "Notiz zur Aufnahme"
+msgstr "Recording note"
+
+msgid "Alle Perspektiven dieses Abschnitts der Fahrt"
+msgstr "All perspectives of this part of the drive"
