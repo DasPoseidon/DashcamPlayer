@@ -38,7 +38,7 @@ in der Tabelle mit „(Windows)“ ergänzen, z. B. „erledigt (Windows)“.
 | D-8 | offen | Nachtest nach den Korrekturen aus dem Bericht 2026-12-02 |
 | D-9 | offen | Portable Ausgaben (AppImage, Windows-ZIP, Einzel-EXE) ausprobieren |
 | D-10 | offen | OCR-Rückfall mit echten Clips ohne eingebettete Telemetrie |
-| D-11 | offen | Ton echter Clips: hörbar, synchron zum Bild, über Dateigrenzen |
+| D-11 | offen | Ton echter Clips: hörbar, synchron zum Bild, über Dateigrenzen; Zeitversatz je Perspektive |
 
 ### D-1 Leistung mit echter Hardware
 
@@ -160,5 +160,7 @@ hörbare Ausgabe nur Punkt 4 und „Ohr nicht geprüft“ vermerken.
    schätzen (gleich / < 0,1 s / mehr). Über eine Dateigrenze (z. B. Minute 1 → 2) weiterlaufen lassen: Lücke, Doppler?
 3. Springen (Zeitleiste, Pfeiltasten), Pause, Tempo 2× (Ton schweigt), zurück auf 1× (Ton setzt wieder ein).
    Mehrere Perspektiven mit Ton: rechts neben dem Regler die Perspektive wechseln.
+   Zeitversatz (Rechtsklick ins Bild einer Perspektive, „Zeitversatz“ in ms): Lässt sich ein Versatz zwischen Front
+   und Heck damit ausgleichen? Welcher Wert passt bei der eigenen Kamera (bleibt er über mehrere Fahrten gleich)?
 4. Ohne Ausgabegerät (z. B. VM ohne Ton): erscheint im Hinweis am Schalter „Keine Tonausgabe: …“, läuft das Bild
    weiter? Meldungen auf der Konsole notieren.

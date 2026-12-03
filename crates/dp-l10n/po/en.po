@@ -1117,3 +1117,12 @@ msgstr "Sound on/off (key M)"
 
 msgid "Ton dieser Perspektive"
 msgstr "Sound from this view"
+
+msgid "Zeitversatz"
+msgstr "Time offset"
+
+msgid "Zurücksetzen"
+msgstr "Reset"
+
+msgid "Verschiebt Bild und Ton dieser Perspektive gegen die anderen (positiv: später). Gilt für alle Fahrten mit dieser Perspektive."
+msgstr "Shifts picture and sound of this view against the others (positive: later). Applies to all trips with this view."

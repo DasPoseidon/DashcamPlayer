@@ -1574,6 +1574,8 @@ enum PerspektivAktion {
     ZoomZurueck,
     Spiegeln(bool),
     Drehen,
+    /// Zeitversatz in ms; `true` = fertig eingestellt (speichern).
+    Versatz(i32, bool),
     Standbild,
     Gesamtbild,
 }
@@ -1798,6 +1800,7 @@ impl eframe::App for App {
         }
         self.tasten(&ctx);
         if let Some(w) = &mut self.wiedergabe {
+            w.zeitversatz_setzen(&self.einstellungen.ausrichtung);
             w.aktualisieren(&ctx);
             w.ton_aktualisieren(self.einstellungen.ton, self.einstellungen.lautstaerke);
             if w.uhr.laeuft() {
@@ -2445,6 +2448,27 @@ impl eframe::App for App {
                                     aktionen.push((i, PerspektivAktion::Drehen));
                                     ui.close();
                                 }
+                                ui.horizontal(|ui| {
+                                    ui.label(tr.t("Zeitversatz"));
+                                    let mut ms = a.versatz_ms;
+                                    let r = ui
+                                        .add(
+                                            egui::DragValue::new(&mut ms)
+                                                .range(-10_000..=10_000)
+                                                .speed(5)
+                                                .suffix(" ms"),
+                                        )
+                                        .on_hover_text(tr.t(
+                                            "Verschiebt Bild und Ton dieser Perspektive gegen die anderen (positiv: später). Gilt für alle Fahrten mit dieser Perspektive.",
+                                        ));
+                                    if r.changed() || r.drag_stopped() || r.lost_focus() {
+                                        let fertig = !r.dragged();
+                                        aktionen.push((i, PerspektivAktion::Versatz(ms, fertig)));
+                                    }
+                                    if a.versatz_ms != 0 && ui.small_button(tr.t("Zurücksetzen")).clicked() {
+                                        aktionen.push((i, PerspektivAktion::Versatz(0, true)));
+                                    }
+                                });
                                 if ui.add_enabled(p.zoom > 1.0, egui::Button::new(tr.t("Zoom zurücksetzen"))).clicked()
                                 {
                                     aktionen.push((i, PerspektivAktion::ZoomZurueck));
@@ -2552,6 +2576,14 @@ impl eframe::App for App {
                         }
                         PerspektivAktion::Spiegeln(sp) => a.spiegeln = sp,
                         PerspektivAktion::Drehen => a.drehung = (a.drehung + 1) % 4,
+                        PerspektivAktion::Versatz(ms, fertig) => {
+                            a.versatz_ms = ms;
+                            self.einstellungen.ausrichtung.insert(name, a);
+                            if fertig {
+                                self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
+                            }
+                            continue;
+                        }
                         PerspektivAktion::Standbild => {
                             if let Some(b) = &p.letztes
                                 && let Some(ziel) = crate::dialog::speichern(

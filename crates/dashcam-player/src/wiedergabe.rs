@@ -21,6 +21,8 @@ pub struct Perspektive {
     /// Zoom im Bild (1 = ganz) und Verschiebung des Bildmittelpunkts in Bildschirmpunkten.
     pub zoom: f32,
     pub versatz: egui::Vec2,
+    /// Zeitversatz (s, L-3.9): gezeigt wird das Bild zur Uhrzeit minus diesem Wert.
+    pub zeitversatz: f64,
 }
 
 pub struct Wiedergabe {
@@ -107,6 +109,7 @@ impl Wiedergabe {
                     letztes: None,
                     zoom: 1.0,
                     versatz: egui::Vec2::ZERO,
+                    zeitversatz: 0.0,
                 })
             })
             .collect();
@@ -162,7 +165,10 @@ impl Wiedergabe {
                     Err(e) => Ton::Fehler(e.0),
                 };
             }
-            let (t, laeuft, tempo) = (self.zeit(), self.uhr.laeuft(), self.uhr.tempo());
+            // Zeitversatz der Perspektive, deren Ton läuft
+            let rolle = self.ton_quellen[self.ton_wahl].0;
+            let zv = self.perspektiven.iter().find(|p| p.rolle == rolle).map_or(0.0, |p| p.zeitversatz);
+            let (t, laeuft, tempo) = (self.zeit() - zv, self.uhr.laeuft(), self.uhr.tempo());
             if let Ton::An(ton) = &mut self.ton {
                 ton.lautstaerke_setzen(lautstaerke, false);
                 ton.aktualisieren(t, laeuft, tempo);
@@ -190,8 +196,27 @@ impl Wiedergabe {
         self.uhr.suchen(t, w);
         for p in &mut self.perspektiven {
             if let Ok(s) = &mut p.strom {
-                s.suchen(t);
+                s.suchen((t - p.zeitversatz).max(0.0));
             }
+        }
+    }
+
+    /// Zeitversatz je Perspektive aus den Einstellungen (je Rolle); bei Änderung neu ansetzen.
+    pub fn zeitversatz_setzen(
+        &mut self,
+        ausrichtung: &std::collections::BTreeMap<String, crate::ansicht::Ausrichtung>,
+    ) {
+        let mut geaendert = false;
+        for p in &mut self.perspektiven {
+            let v = ausrichtung.get(p.rolle.name()).map_or(0.0, |a| f64::from(a.versatz_ms) / 1000.0);
+            if (v - p.zeitversatz).abs() > 1e-9 {
+                p.zeitversatz = v;
+                geaendert = true;
+            }
+        }
+        if geaendert {
+            let t = self.zeit();
+            self.suchen(t);
         }
     }
 
@@ -224,7 +249,7 @@ impl Wiedergabe {
     pub fn aktualisieren_bei(&mut self, ctx: &egui::Context, t: f64) {
         for p in &mut self.perspektiven {
             let Ok(s) = &mut p.strom else { continue };
-            let Some(b) = s.bild_fuer(t) else { continue };
+            let Some(b) = s.bild_fuer(t - p.zeitversatz) else { continue };
             if (b.zeit_s - p.gezeigt).abs() < 1e-9 {
                 continue;
             }
@@ -240,5 +265,53 @@ impl Wiedergabe {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ansicht::Ausrichtung;
+    use std::collections::BTreeMap;
+
+    /// Bis der Dekoder-Faden das Bild zu `t` geliefert hat, aktualisieren.
+    fn warten(w: &mut Wiedergabe, ctx: &egui::Context, t: f64) {
+        let beginn = Instant::now();
+        while beginn.elapsed().as_secs() < 5 {
+            w.aktualisieren_bei(ctx, t);
+            // erst fertig, wenn jede Perspektive das Bild zu ihrer Zeit zeigt (vorher steht noch das alte)
+            if w.perspektiven.iter().all(|p| (p.gezeigt - (t - p.zeitversatz)).abs() < 0.1) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn zeitversatz_je_perspektive() {
+        let bib = dp_bibliothek::demo();
+        let fahrt =
+            (0..bib.fahrten.len()).find(|i| bib.fahrten[*i].spuren.len() > 1).expect("Demo mit mehreren Perspektiven");
+        let mut w = Wiedergabe::neu(&bib, fahrt, false);
+        let ctx = egui::Context::default();
+        let rolle = w.perspektiven[0].rolle;
+        let mut a = BTreeMap::new();
+        a.insert(rolle.name().to_owned(), Ausrichtung { versatz_ms: 2000, ..Default::default() });
+        w.zeitversatz_setzen(&a);
+        w.suchen(10.0);
+        warten(&mut w, &ctx, 10.0);
+        // erste Perspektive zeigt das Bild von 8 s, die übrigen das von 10 s
+        assert!((w.perspektiven[0].gezeigt - 8.0).abs() < 0.1, "{}", w.perspektiven[0].gezeigt);
+        for p in &w.perspektiven[1..] {
+            assert!((p.gezeigt - 10.0).abs() < 0.1, "{:?}: {}", p.rolle, p.gezeigt);
+        }
+        // zurück auf 0: wieder gleichauf (setzt neu an)
+        w.zeitversatz_setzen(&BTreeMap::new());
+        let t = w.zeit();
+        warten(&mut w, &ctx, t);
+        let (a0, a1) = (w.perspektiven[0].gezeigt, w.perspektiven[1].gezeigt);
+        assert!((a0 - a1).abs() < 0.1, "{a0} {a1} t={t}");
+        // Texturen des Tests verwerfen (egui verlangt, dass die Änderungen abgeholt werden)
+        ctx.run_ui(egui::RawInput::default(), |_| {}).textures_delta.clear();
     }
 }

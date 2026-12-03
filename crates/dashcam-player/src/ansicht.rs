@@ -1,4 +1,4 @@
-//! Darstellung einer Perspektive: Spiegeln und Drehen (Lastenheft L-3.4), je Rolle gemerkt.
+//! Darstellung einer Perspektive: Spiegeln und Drehen (Lastenheft L-3.4) und Zeitversatz (L-3.9), je Rolle gemerkt.
 
 use egui::{Color32, Pos2, Rect, TextureId, pos2};
 use serde::{Deserialize, Serialize};
@@ -12,6 +12,9 @@ pub struct Ausrichtung {
     /// Drehung im Uhrzeigersinn in Vierteln (0–3).
     #[serde(default)]
     pub drehung: u8,
+    /// Zeitversatz gegenüber der Uhr in Millisekunden (L-3.9): positiv = Bild und Ton kommen später.
+    #[serde(default)]
+    pub versatz_ms: i32,
 }
 
 impl Ausrichtung {
@@ -75,15 +78,18 @@ mod tests {
     fn unveraendert_gespiegelt_gedreht() {
         let id = Ausrichtung::default();
         assert_eq!(id.anwenden(2, 1, &BILD), (2, 1, BILD.to_vec()));
-        let sp = Ausrichtung { spiegeln: true, drehung: 0 };
+        let sp = Ausrichtung { spiegeln: true, drehung: 0, versatz_ms: 0 };
         assert_eq!(sp.anwenden(2, 1, &BILD).2, [0, 0, 255, 255, 255, 0, 0, 255]);
         // 90° im Uhrzeigersinn: links (rot) wandert nach oben
-        let d = Ausrichtung { spiegeln: false, drehung: 1 };
+        let d = Ausrichtung { spiegeln: false, drehung: 1, versatz_ms: 0 };
         let (b, h, px) = d.anwenden(2, 1, &BILD);
         assert_eq!((b, h), (1, 2));
         assert_eq!(&px[..4], &[255, 0, 0, 255]);
         assert_eq!(d.aspekt(16.0 / 9.0), 9.0 / 16.0);
         // 180° = links und rechts getauscht wie Spiegeln (bei einer Zeile)
-        assert_eq!(Ausrichtung { spiegeln: false, drehung: 2 }.anwenden(2, 1, &BILD).2, sp.anwenden(2, 1, &BILD).2);
+        assert_eq!(
+            Ausrichtung { spiegeln: false, drehung: 2, versatz_ms: 0 }.anwenden(2, 1, &BILD).2,
+            sp.anwenden(2, 1, &BILD).2
+        );
     }
 }
