@@ -42,6 +42,9 @@ fn viofo_karte_mit_speicher() {
     assert!(f.gesichert());
     assert!(!f.gps.is_empty());
     assert!(!f.hud.is_empty());
+    // GPS-Zeit gegen die Kamerauhr (Dateiname 09:26:50, die Testdatei hat dieselbe Zeit als UTC)
+    let u = zeit::uhrvergleich(&b).unwrap();
+    assert_eq!(u.zeitzone_min, 0);
     // in den eingelesenen Ordner wurde nichts geschrieben
     let mut alle = Vec::new();
     for e in walk(&k) {

@@ -49,6 +49,39 @@ pub fn dateiname(s: f64) -> String {
     format!("{j:04}-{mo:02}-{t:02}_{h:02}-{mi:02}-{se:02}")
 }
 
+/// Kamerauhr gegenüber der GPS-Zeit (L-19): Zeitzone und Abweichung.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Uhrvergleich {
+    /// Zeitzone der Kamerauhr in Minuten zu UTC (Viertelstunden).
+    pub zeitzone_min: i32,
+    /// Rest nach der Zeitzone (s, Median): positiv = Kamerauhr geht vor.
+    pub abweichung_s: f64,
+    /// Zahl der verglichenen Dateien.
+    pub dateien: usize,
+}
+
+/// Zeitzone und Gang der Kamerauhr aus Dateien mit GPS-Zeit: Kamerazeit (Dateiname) minus GPS-Zeit, auf
+/// Viertelstunden gerundet; gewählt wird die häufigste Zeitzone. `None` ohne Dateien mit GPS-Zeit.
+pub fn uhrvergleich(bib: &crate::Bibliothek) -> Option<Uhrvergleich> {
+    let unterschiede: Vec<f64> = bib
+        .clips
+        .iter()
+        .filter(|c| c.duplikat_von.is_none())
+        .filter_map(|c| Some(c.start_s? - c.analyse.gps_utc_s?))
+        .filter(|d| d.abs() <= 15.0 * 3600.0)
+        .collect();
+    let zone = |d: f64| ((d / 900.0).round() * 15.0) as i32;
+    let mut zahl: std::collections::BTreeMap<i32, usize> = std::collections::BTreeMap::new();
+    for d in &unterschiede {
+        *zahl.entry(zone(*d)).or_default() += 1;
+    }
+    let (&zeitzone_min, _) = zahl.iter().max_by_key(|(_, n)| **n)?;
+    let mut rest: Vec<f64> =
+        unterschiede.iter().filter(|d| zone(**d) == zeitzone_min).map(|d| d - f64::from(zeitzone_min) * 60.0).collect();
+    rest.sort_by(f64::total_cmp);
+    Some(Uhrvergleich { zeitzone_min, abweichung_s: rest[rest.len() / 2], dateien: rest.len() })
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -65,5 +98,18 @@ mod tests {
         assert_eq!(super::wochentag(super::tag_aus_datum(2026, 12, 2)), 2, "2.12.2026 ist ein Mittwoch");
         assert_eq!(super::tage_im_monat(2024, 2), 29);
         assert_eq!(super::tage_im_monat(2026, 12), 31);
+    }
+
+    #[test]
+    fn uhr_gegen_gps() {
+        let mut b = crate::demo();
+        assert_eq!(super::uhrvergleich(&b), None);
+        // Kamera in MEZ, geht 40 s vor; eine Datei mit Unsinn (12 h daneben) zählt weniger
+        for (i, c) in b.clips.iter_mut().enumerate() {
+            let start = c.start_s.unwrap();
+            c.analyse.gps_utc_s = Some(start - 3600.0 - 40.0 + if i == 2 { 43_200.0 } else { 0.0 });
+        }
+        let u = super::uhrvergleich(&b).unwrap();
+        assert_eq!((u.zeitzone_min, u.abweichung_s, u.dateien), (60, 40.0, 2));
     }
 }

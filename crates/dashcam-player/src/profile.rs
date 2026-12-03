@@ -38,6 +38,9 @@ pub struct Profil {
     pub meilen: bool,
 }
 
+/// Ab dieser Abweichung der Kamerauhr von der GPS-Zeit (nach der Zeitzone) gibt es einen Hinweis (s).
+const GANG_HINWEIS_S: f64 = 30.0;
+
 /// Kameraarten, an denen ein Profil erkannt werden kann.
 pub use dp_bibliothek::filter::KAMERAARTEN;
 
@@ -194,6 +197,8 @@ pub struct Fensterdaten {
     pub rollen: Vec<Rolle>,
     /// Kameraart der eingelesenen Aufnahmen.
     pub art: Option<&'static str>,
+    /// Kamerauhr der eingelesenen Aufnahmen gegenüber der GPS-Zeit.
+    pub uhr: Option<dp_bibliothek::zeit::Uhrvergleich>,
 }
 
 pub fn art_text(tr: &Uebersetzer, art: &str) -> String {
@@ -325,8 +330,37 @@ pub fn fenster(
                     } else {
                         ui.label(RichText::new(tr.t("unbekannt")).weak());
                     }
+                    // Vorschlag aus der GPS-Zeit der eingelesenen Aufnahmen (L-19)
+                    if let Some(u) = d.uhr {
+                        let hinweis = tr.tn(
+                            "Kamerazeit der eingelesenen Aufnahmen verglichen mit der GPS-Zeit ({n} Datei)",
+                            "Kamerazeit der eingelesenen Aufnahmen verglichen mit der GPS-Zeit ({n} Dateien)",
+                            u.dateien,
+                        );
+                        ui.label(
+                            RichText::new(tr.tf("laut GPS: {z}", &[("z", zeitzone_text(u.zeitzone_min))])).weak(),
+                        )
+                        .on_hover_text(&hinweis);
+                        if p.zeitzone_min != Some(u.zeitzone_min)
+                            && ui.small_button(tr.t("Zeitzone übernehmen")).on_hover_text(hinweis).clicked()
+                        {
+                            p.zeitzone_min = Some(u.zeitzone_min);
+                        }
+                    }
                 });
                 ui.end_row();
+                if let Some(u) = d.uhr.filter(|u| u.abweichung_s.abs() >= GANG_HINWEIS_S) {
+                    ui.label("");
+                    let s = u.abweichung_s.abs().round().to_string();
+                    let text = if u.abweichung_s > 0.0 {
+                        tr.tf("Die Kamerauhr geht etwa {s} s vor.", &[("s", s)])
+                    } else {
+                        tr.tf("Die Kamerauhr geht etwa {s} s nach.", &[("s", s)])
+                    };
+                    ui.label(RichText::new(text).weak().small())
+                        .on_hover_text(tr.t("Am besten in der Kamera stellen oder die GPS-Zeit übernehmen lassen."));
+                    ui.end_row();
+                }
                 ui.label(tr.t("Tempo in"));
                 ui.horizontal(|ui| {
                     ui.selectable_value(&mut e.meilen, false, "km/h");

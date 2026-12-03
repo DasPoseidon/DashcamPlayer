@@ -222,3 +222,6 @@ Ohne echte Clips mit der Demo möglich (Zuschnitt braucht echte Clips).
     die Notiz beim Zurückspulen wieder da? Findet die Suche sie, steht sie in der CSV?
 16. Filter „Kamera“ mit Aufnahmen zweier Kameras (z. B. Tesla und Viofo) in der Bibliothek: unter „Weitere Filter“
     „Alle Kameras“ – stimmen die Arten und die Profile in Klammern, zeigt die Auswahl nur die passenden Fahrten?
+17. Zeitzone aus GPS (echte Novatek/Viofo-Aufnahmen): unter „Profile“ beim Profil „laut GPS: UTC+…“ – stimmt die
+    Zeitzone der Kamera (Sommer-/Winterzeit)? Stimmt der Hinweis „Die Kamerauhr geht etwa … s vor/nach“ ungefähr mit
+    der Uhr im Bild gegenüber einer Funkuhr? Hat die Kamera Ortszeit statt UTC im GPS (dann fehlt der Vorschlag)?

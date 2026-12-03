@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 /// Steigt, wenn sich die Auswertung verbessert – ältere Einträge im Zwischenspeicher werden dann neu gerechnet.
-pub const AUSWERTER_VERSION: u32 = 6;
+pub const AUSWERTER_VERSION: u32 = 7;
 
 /// Werte für die Einblendung über dem Video (HUD), höchstens 5 je Sekunde.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -46,6 +46,9 @@ pub struct DateiAnalyse {
     /// G-Spitzen, starkes Bremsen (Zeiten ab Clipanfang).
     pub ereignisse: Vec<Ereignis>,
     pub fehler: Option<String>,
+    /// Uhrzeit laut GPS (UTC, s seit 1970) am Anfang der Datei – zum Vergleich mit der Kamerauhr (L-19).
+    #[serde(default)]
+    pub gps_utc_s: Option<f64>,
 }
 
 /// Datei auswerten. `telemetrie = false` liest nur die Medieninfo (Nebenperspektiven einer Aufnahme).
@@ -151,6 +154,7 @@ fn g_betraege(werte: &[[f64; 3]]) -> Vec<f64> {
 
 /// Begleitdatei → bereinigte Spur, HUD (falls noch leer) und Ereignisse aus dem Tempo.
 fn aus_begleitung(a: &mut DateiAnalyse, b: &dc_begleit::Begleitdatei) {
+    a.gps_utc_s = gps_utc(b);
     let Some(mut s) = dc_spur::aus_begleitdatei(b, 0, false) else { return };
     dc_spur::position::im_meer_verwerfen(&mut s);
     dc_spur::position::spruenge_verwerfen(&mut s, 2);
@@ -171,6 +175,19 @@ fn aus_begleitung(a: &mut DateiAnalyse, b: &dc_begleit::Begleitdatei) {
     };
     a.ereignisse.extend(ereignisse::ausweichen(&quer, ERFASSEN_AB_G.2, 2.0));
     a.spur = Some(s);
+}
+
+/// UTC-Zeit des ersten Punkts mit echter Uhrzeit (mit „Z“) – die Spur beginnt bei ihm, also etwa am Dateianfang.
+/// `None` bei Zeiten ab Clipanfang oder Ortszeit.
+fn gps_utc(b: &dc_begleit::Begleitdatei) -> Option<f64> {
+    if b.zeitbezug.as_deref() == Some("clip") {
+        return None;
+    }
+    let t = b.points.iter().filter_map(|p| p.time.as_deref()).find(|t| !t.is_empty())?;
+    if !t.trim_end().ends_with('Z') {
+        return None;
+    }
+    dc_spur::spur::zeit_s(t).filter(|s| *s > 946_684_800.0) // nach 2000: kein leerer GPS-Zeitstempel
 }
 
 /// Ab dieser Stärke (g) werden Ereignisse erfasst und zwischengespeichert: (G-Spitze, Bremsen, Ausweichen). Welche

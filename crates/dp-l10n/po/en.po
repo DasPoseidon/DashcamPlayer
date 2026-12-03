@@ -1604,3 +1604,24 @@ msgstr "All cameras"
 
 msgid "Kameraart, an den Aufnahmen erkannt; in Klammern die Profile dazu"
 msgstr "Camera type, recognized from the recordings; profiles for it in brackets"
+
+msgid "Kamerazeit der eingelesenen Aufnahmen verglichen mit der GPS-Zeit ({n} Datei)"
+msgstr "Camera time of the loaded recordings compared with GPS time ({n} file)"
+
+msgid "Kamerazeit der eingelesenen Aufnahmen verglichen mit der GPS-Zeit ({n} Dateien)"
+msgstr "Camera time of the loaded recordings compared with GPS time ({n} files)"
+
+msgid "laut GPS: {z}"
+msgstr "GPS says: {z}"
+
+msgid "Die Kamerauhr geht etwa {s} s vor."
+msgstr "The camera clock is about {s} s fast."
+
+msgid "Die Kamerauhr geht etwa {s} s nach."
+msgstr "The camera clock is about {s} s slow."
+
+msgid "Am besten in der Kamera stellen oder die GPS-Zeit übernehmen lassen."
+msgstr "Best set it in the camera or let it take the GPS time."
+
+msgid "Zeitzone übernehmen"
+msgstr "Use this time zone"

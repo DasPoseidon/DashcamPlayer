@@ -1839,6 +1839,7 @@ impl App {
                 .map(|w| w.perspektiven.iter().map(|p| p.rolle).collect())
                 .unwrap_or_default(),
             art: self.bibliothek.as_ref().and_then(crate::profile::kameraart),
+            uhr: self.bibliothek.as_ref().and_then(dp_bibliothek::zeit::uhrvergleich),
         };
         // das aktive Profil zeigt die wirksamen Werte
         crate::profile::aktiv_sichern(&mut self.einstellungen);
