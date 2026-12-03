@@ -39,6 +39,9 @@ pub struct Einstellungen {
     pub signale: crate::vorschlaege::Signale,
     /// Videos über die Grafikhardware dekodieren (Rückfall auf Software).
     pub hardware_dekodierung: bool,
+    /// Ton der Hauptperspektive abspielen (L-3) und Lautstärke 0–1.
+    pub ton: bool,
+    pub lautstaerke: f32,
     /// Hell, dunkel oder wie das System (Standard).
     pub erscheinungsbild: crate::farben::Erscheinungsbild,
     /// Tempo in Meilen je Stunde statt km/h (unabhängig von der Sprache, L-6.4).
@@ -93,6 +96,8 @@ impl Default for Einstellungen {
             toleranz_kmh: 5.0,
             signale: crate::vorschlaege::Signale::default(),
             hardware_dekodierung: true,
+            ton: true,
+            lautstaerke: 0.8,
             erscheinungsbild: Default::default(),
             meilen: false,
             ausrichtung: BTreeMap::new(),

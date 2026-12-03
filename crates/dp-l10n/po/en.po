@@ -1102,3 +1102,18 @@ msgstr "Too large: {g} MB (at most {m} MB)"
 
 msgid "Format .{e} wird nicht angenommen (erlaubt: {l})"
 msgstr "Format .{e} is not accepted (allowed: {l})"
+
+msgid "Ton"
+msgstr "Sound"
+
+msgid "Lautstärke"
+msgstr "Volume"
+
+msgid "Keine Tonausgabe"
+msgstr "No audio output"
+
+msgid "Ton an/aus (Taste M)"
+msgstr "Sound on/off (key M)"
+
+msgid "Ton dieser Perspektive"
+msgstr "Sound from this view"

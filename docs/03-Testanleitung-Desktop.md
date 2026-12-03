@@ -45,7 +45,7 @@ Dauer: etwa 1–2 Stunden, je nach Kartengröße. Was sich nicht prüfen lässt 
 ```bash
 sudo apt-get update
 sudo apt-get install -y build-essential pkg-config clang git curl \
-  libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavdevice-dev libavfilter-dev \
+  libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavdevice-dev libavfilter-dev libasound2-dev \
   libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libgl1-mesa-dev libegl1 \
   ffmpeg libimage-exiftool-perl xvfb xdotool
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y

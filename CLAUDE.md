@@ -22,7 +22,8 @@ Lizenz AGPL-3.0-or-later, öffentlich. Planung: `docs/00-Ideen.md`, `docs/01-Las
   eigenen Repo **`dashcam-core`** (`dc-*`-Crates), eingebunden als Git-Abhängigkeit mit fester `rev` in
   `Cargo.toml`. Änderungen an der Auswertung gehören dorthin, nicht hierher.
 - `crates/dp-wiedergabe` – Uhr, Dekoder-Schnittstelle, Kette über Dateien, Strom (Dekoder-Thread), FFmpeg-Dekoder
-  (Feature `ffmpeg`) mit optionaler Hardware-Dekodierung (`unsafe` nur im Modul `roh`).
+  (Feature `ffmpeg`) mit optionaler Hardware-Dekodierung (`unsafe` nur im Modul `roh`); Ton über cpal (Feature
+  `ton`, unter Linux mit `libasound2-dev`; ohne Gerät läuft der Player stumm).
 - `crates/dp-bibliothek` – Ordner einlesen, Analyse-Zwischenspeicher, Fahrten, Demo-Bibliothek.
 - `crates/dp-l10n` – Übersetzung (gettext-PO, `po/en.po`); Quelltexte sind Deutsch.
 - `crates/dp-schnitt` – verlustfreier Zuschnitt über libav; Test `vergleich` prüft paketgenau gegen die

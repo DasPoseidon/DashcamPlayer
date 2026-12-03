@@ -9,9 +9,11 @@ repository.workspace = true
 publish.workspace = true
 
 [features]
-default = ["ffmpeg", "online-karte"]
+default = ["ffmpeg", "online-karte", "ton"]
 # Videodateien über FFmpeg dekodieren (ohne: nur Demo mit Testbild)
 ffmpeg = ["dp-wiedergabe/ffmpeg", "dep:dp-schnitt"]
+# Ton der Hauptperspektive ausgeben (unter Linux mit ALSA)
+ton = ["ffmpeg", "dp-wiedergabe/ton"]
 # FFmpeg statisch einbinden – die portable Windows-EXE aus einem Stück (siehe docs/07-Release.md)
 ffmpeg-statisch = ["ffmpeg", "dp-wiedergabe/statisch", "dp-schnitt/statisch"]
 # Kartenkacheln aus dem Netz laden (Online-Karte)

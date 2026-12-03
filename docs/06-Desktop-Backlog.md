@@ -20,7 +20,7 @@ Cloud-Sitzung trägt neue Aufgaben hier ein; der Desktop-Agent arbeitet sie ab.
 ## Welche Aufgaben unter Windows?
 
 Unter **Windows**: erst Testanleitung Abschnitt „Windows“ (W.1–W.5), dann **D-9** (Windows-Teil), **D-1**
-(W.3: Leistung mit D3D11VA), **D-8** Punkte 1, 6, 7 und 8 (Speicher, Zuschnitte, Dateigrenze, Karte/Liste/Einstellungen), **D-10** (OCR, falls Clips ohne Telemetrie da sind), **D-7**
+(W.3: Leistung mit D3D11VA), **D-8** Punkte 1, 6, 7 und 8 (Speicher, Zuschnitte, Dateigrenze, Karte/Liste/Einstellungen), **D-10** (OCR, falls Clips ohne Telemetrie da sind), **D-11** (Ton über WASAPI), **D-7**
 (Erscheinungsbild: Windows-Einstellungen → Personalisierung → Farben). Die übrigen Aufgaben gelten für Linux. Status
 in der Tabelle mit „(Windows)“ ergänzen, z. B. „erledigt (Windows)“.
 
@@ -38,6 +38,7 @@ in der Tabelle mit „(Windows)“ ergänzen, z. B. „erledigt (Windows)“.
 | D-8 | offen | Nachtest nach den Korrekturen aus dem Bericht 2026-12-02 |
 | D-9 | offen | Portable Ausgaben (AppImage, Windows-ZIP, Einzel-EXE) ausprobieren |
 | D-10 | offen | OCR-Rückfall mit echten Clips ohne eingebettete Telemetrie |
+| D-11 | offen | Ton echter Clips: hörbar, synchron zum Bild, über Dateigrenzen |
 
 ### D-1 Leistung mit echter Hardware
 
@@ -148,3 +149,16 @@ Fahrtenliste fehlt die Karte). Ohne solche Clips: „blockiert: keine Clips ohne
 3. „Ganze Fahrt lesen“: Dauer je Minute Video, Anteil Sekunden mit Werten, danach Karte/HUD prüfen (Ausreißer?).
 4. Kamera, Auflösung, Schriftfarbe notieren. **Keine Bildausschnitte, Koordinaten oder Kennzeichen ins Repository** –
    nur Zählungen und Beschreibung.
+
+### D-11 Ton (Linux oder Windows)
+
+Braucht Clips mit Tonspur (Viofo/Novatek fast immer; Tesla meist ohne) und Lautsprecher oder Kopfhörer – ohne
+hörbare Ausgabe nur Punkt 4 und „Ohr nicht geprüft“ vermerken.
+1. Fahrt mit Ton abspielen: In der Leiste unten „Ton“ an, Lautstärke-Regler. Ist der Ton zu hören, ohne Knacken
+   oder Aussetzer? Taste **M** schaltet ihn aus und wieder an.
+2. Synchron? An einer Stelle mit deutlichem Geräusch (Tür, Blinker, Schlagloch) Bild und Ton vergleichen – Versatz
+   schätzen (gleich / < 0,1 s / mehr). Über eine Dateigrenze (z. B. Minute 1 → 2) weiterlaufen lassen: Lücke, Doppler?
+3. Springen (Zeitleiste, Pfeiltasten), Pause, Tempo 2× (Ton schweigt), zurück auf 1× (Ton setzt wieder ein).
+   Mehrere Perspektiven mit Ton: rechts neben dem Regler die Perspektive wechseln.
+4. Ohne Ausgabegerät (z. B. VM ohne Ton): erscheint im Hinweis am Schalter „Keine Tonausgabe: …“, läuft das Bild
+   weiter? Meldungen auf der Konsole notieren.

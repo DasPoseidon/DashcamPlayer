@@ -18,6 +18,8 @@ mod uhr;
 pub mod ffmpeg;
 #[cfg(feature = "ffmpeg")]
 mod roh;
+#[cfg(feature = "ton")]
+pub mod ton;
 
 pub use dekoder::{Bild, Dekoder, Fehler, StromInfo, Testbild};
 pub use kette::Kette;

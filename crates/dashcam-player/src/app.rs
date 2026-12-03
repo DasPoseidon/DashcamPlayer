@@ -516,6 +516,11 @@ impl App {
                 self.meldung = Some(e);
             }
         }
+        // M: Ton an/aus
+        if ctx.input(|i| i.key_pressed(egui::Key::M)) {
+            self.einstellungen.ton = !self.einstellungen.ton;
+            self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
+        }
         let (j, k, l) =
             ctx.input(|i| (i.key_pressed(egui::Key::J), i.key_pressed(egui::Key::K), i.key_pressed(egui::Key::L)));
         if k {
@@ -1495,6 +1500,38 @@ fn png_speichern(ziel: &std::path::Path, bild: &egui::ColorImage) -> Result<(), 
     w.write_image_data(bild.as_raw()).map_err(|e| e.to_string())
 }
 
+/// Ton an/aus und Lautstärke (L-3); `true`, wenn sich die Einstellung geändert hat.
+fn ton_regler(ui: &mut egui::Ui, tr: &Uebersetzer, w: &mut Wiedergabe, e: &mut Einstellungen) -> bool {
+    if !w.ton_moeglich() {
+        return false;
+    }
+    let mut hinweis = tr.t("Ton an/aus (Taste M)").to_string();
+    if let Some(f) = w.ton_fehler() {
+        hinweis = format!("{hinweis}\n{}: {f}", tr.t("Keine Tonausgabe"));
+    }
+    let mut geaendert = ui.toggle_value(&mut e.ton, tr.t("Ton")).on_hover_text(hinweis).changed();
+    let r = ui
+        .add_enabled(e.ton, egui::Slider::new(&mut e.lautstaerke, 0.0..=1.0).show_value(false))
+        .on_hover_text(tr.t("Lautstärke"));
+    geaendert |= r.drag_stopped() || (r.changed() && !r.dragged());
+    // Perspektive mit Ton (L-3.7), nur wenn es eine Wahl gibt
+    let (rollen, wahl) = w.ton_rollen();
+    if rollen.len() > 1 && e.ton {
+        let mut neu = wahl;
+        egui::ComboBox::from_id_salt("ton-perspektive")
+            .selected_text(texte::rolle(tr, rollen[wahl]))
+            .show_ui(ui, |ui| {
+                for (i, r) in rollen.iter().enumerate() {
+                    ui.selectable_value(&mut neu, i, texte::rolle(tr, *r));
+                }
+            })
+            .response
+            .on_hover_text(tr.t("Ton dieser Perspektive"));
+        w.ton_waehlen(neu);
+    }
+    geaendert
+}
+
 fn layout_name(tr: &Uebersetzer, l: Layout) -> String {
     match l {
         Layout::FrontGross => tr.t("Front groß").to_owned(),
@@ -1762,6 +1799,7 @@ impl eframe::App for App {
         self.tasten(&ctx);
         if let Some(w) = &mut self.wiedergabe {
             w.aktualisieren(&ctx);
+            w.ton_aktualisieren(self.einstellungen.ton, self.einstellungen.lautstaerke);
             if w.uhr.laeuft() {
                 ctx.request_repaint();
             }
@@ -2193,6 +2231,9 @@ impl eframe::App for App {
                                     }
                                 }
                             });
+                        if ton_regler(ui, &tr, w, &mut self.einstellungen) {
+                            self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
+                        }
                         ui.separator();
                         ui.label(RichText::new(texte::uhrzeit(fahrt.start_s + t)).strong());
                         ui.label(

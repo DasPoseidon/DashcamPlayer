@@ -36,7 +36,7 @@ Linux (Debian/Ubuntu):
 
 ```bash
 sudo apt-get install -y build-essential pkg-config clang libavcodec-dev libavformat-dev libavutil-dev \
-  libswscale-dev libswresample-dev libavdevice-dev libavfilter-dev libxkbcommon-dev libwayland-dev
+  libswscale-dev libswresample-dev libavdevice-dev libavfilter-dev libxkbcommon-dev libwayland-dev libasound2-dev
 cargo run --release -p dashcam-player -- --demo
 ```
 
