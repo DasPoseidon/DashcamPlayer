@@ -33,11 +33,19 @@ impl Speicher {
 
 /// Schlüssel aus dem Dateiinhalt: Größe, Änderungszeit, erste und letzte 64 KiB (FNV-1a, 64 Bit).
 pub fn schluessel(pfad: &Path) -> Option<u64> {
+    fingerabdruck(pfad, true)
+}
+
+/// Fingerabdruck nur aus dem Inhalt (Größe, erste und letzte 64 KiB), ohne Änderungszeit – erkennt Kopien derselben
+/// Aufnahme (L-1.4), die beim Kopieren eine neue Änderungszeit bekommen haben.
+pub fn inhalt(pfad: &Path) -> Option<u64> {
+    fingerabdruck(pfad, false)
+}
+
+fn fingerabdruck(pfad: &Path, mit_zeit: bool) -> Option<u64> {
     let mut f = File::open(pfad).ok()?;
     let m = f.metadata().ok()?;
     let groesse = m.len();
-    let geaendert =
-        m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     let mut mischen = |b: &[u8]| {
         for &x in b {
@@ -46,7 +54,11 @@ pub fn schluessel(pfad: &Path) -> Option<u64> {
         }
     };
     mischen(&groesse.to_le_bytes());
-    mischen(&geaendert.to_le_bytes());
+    if mit_zeit {
+        let geaendert =
+            m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
+        mischen(&geaendert.to_le_bytes());
+    }
     let mut puffer = vec![0u8; 65_536];
     let n = f.read(&mut puffer).ok()?;
     mischen(&puffer[..n]);

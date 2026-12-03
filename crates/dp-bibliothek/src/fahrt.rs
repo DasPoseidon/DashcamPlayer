@@ -73,6 +73,8 @@ pub(crate) fn bilden(
     let eingabe: Vec<fahrten::Clip<usize>> = clips
         .iter()
         .enumerate()
+        // Duplikate (dieselbe Aufnahme an anderem Ort) nicht doppelt in die Fahrten
+        .filter(|(_, c)| c.duplikat_von.is_none())
         .filter_map(|(i, c)| {
             Some(fahrten::Clip { id: i, start_s: c.start_s?, dauer_s: c.analyse.dauer_s.unwrap_or(0.0) })
         })

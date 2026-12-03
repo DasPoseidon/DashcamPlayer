@@ -22,7 +22,7 @@ pub use analyse::{
 };
 pub use demo::demo;
 pub use fahrt::{FahrtEreignis, FahrtEreignisArt, GpsPunkt, PerspektivenSpur, Teil};
-pub use speicher::{Speicher, schluessel};
+pub use speicher::{Speicher, inhalt, schluessel};
 
 use dc_format::ereignis::{self, Einordnung, Sicherung};
 use dc_heuristik::{Rolle, aufnahme_schluessel, aufnahme_zeit, erkenne_rolle};
@@ -55,6 +55,9 @@ pub struct Clip {
     pub start_s: Option<f64>,
     pub einordnung: Einordnung,
     pub analyse: DateiAnalyse,
+    /// Gleicher Inhalt wie dieser Clip (Index) – eine Kopie derselben Aufnahme an anderem Ort (L-1.4). Duplikate
+    /// zählen nicht zu den Fahrten.
+    pub duplikat_von: Option<usize>,
 }
 
 /// Eine Fahrt.
@@ -85,6 +88,8 @@ pub struct Einlesestatistik {
     pub dateien: usize,
     pub neu_ausgewertet: usize,
     pub aus_speicher: usize,
+    /// Dateien, deren Inhalt schon unter einem anderen Pfad eingelesen ist.
+    pub duplikate: usize,
 }
 
 /// Inhalt einer Bibliothek.
@@ -259,7 +264,8 @@ pub fn einlesen_ordner(
         })
         .collect();
     // 2) Auswerten auf allen Kernen – jede Datei für sich
-    let mut analysen: Vec<Option<(DateiAnalyse, bool)>> = (0..pfade.len()).map(|_| None).collect();
+    type Ergebnis = ((DateiAnalyse, bool), Option<u64>);
+    let mut analysen: Vec<Option<Ergebnis>> = (0..pfade.len()).map(|_| None).collect();
     let faeden = std::thread::available_parallelism().map_or(4, |n| n.get()).min(pfade.len().max(1));
     let naechste = std::sync::atomic::AtomicUsize::new(0);
     std::thread::scope(|bereich| {
@@ -273,7 +279,8 @@ pub fn einlesen_ordner(
                         break;
                     }
                     let a = speicher::auswerten(speicher, &pfade[i], mit_telemetrie[i]);
-                    if tx.send((i, a)).is_err() {
+                    let inhalt = speicher::inhalt(&pfade[i]);
+                    if tx.send((i, (a, inhalt))).is_err() {
                         break;
                     }
                 }
@@ -288,10 +295,21 @@ pub fn einlesen_ordner(
     // 3) Einordnen und zusammensetzen
     let mut tesla_events: HashMap<PathBuf, Option<ereignis::TeslaEreignis>> = HashMap::new();
     let mut bib = Bibliothek::default();
+    // (Name, Inhalt) → erster Clip damit: eine Kopie derselben Aufnahme behält ihren Namen, bekommt aber oft eine
+    // neue Änderungszeit
+    let mut erster: HashMap<(&str, u64), usize> = HashMap::new();
     for ((pfad, name), a) in pfade.iter().zip(&namen).zip(analysen) {
         let schluessel = aufnahme_schluessel(name);
         let rolle = erkenne_rolle(name).unwrap_or(Rolle::Front);
-        let (mut analyse, aus_speicher) = a.expect("jede Datei ausgewertet");
+        let ((mut analyse, aus_speicher), inhalt) = a.expect("jede Datei ausgewertet");
+        let duplikat_von = inhalt.and_then(|k| match erster.entry((name.as_str(), k)) {
+            std::collections::hash_map::Entry::Occupied(e) => Some(*e.get()),
+            std::collections::hash_map::Entry::Vacant(e) => {
+                e.insert(bib.clips.len());
+                None
+            }
+        });
+        bib.statistik.duplikate += usize::from(duplikat_von.is_some());
         if optionen.telemetrie {
             begleitdatei_ergaenzen(&mut analyse, pfad, optionen.ocr_ordner.as_deref());
         }
@@ -333,6 +351,7 @@ pub fn einlesen_ordner(
             start_s,
             einordnung,
             analyse,
+            duplikat_von,
         });
     }
     // Begleitdateien ohne Video: Telemetrie ungesicherter Aufnahmen (L-2.3)
@@ -353,6 +372,7 @@ pub fn einlesen_ordner(
             einordnung: Einordnung { sicherung: Sicherung::Ungesichert, grund: None, merkmal: "nur-telemetrie".into() },
             analyse,
             name,
+            duplikat_von: None,
         });
     }
     bib.statistik.dateien = bib.clips.len();
@@ -367,7 +387,10 @@ impl Bibliothek {
     /// markieren – sie werden **nicht** mit Fahrten derselben Zeit zusammengelegt.
     pub fn anhaengen(&mut self, andere: Bibliothek, zuschnitt: bool) {
         let versatz = self.clips.len();
-        self.clips.extend(andere.clips);
+        self.clips.extend(andere.clips.into_iter().map(|mut c| {
+            c.duplikat_von = c.duplikat_von.map(|d| d + versatz);
+            c
+        }));
         for mut f in andere.fahrten {
             for s in &mut f.spuren {
                 for t in &mut s.teile {

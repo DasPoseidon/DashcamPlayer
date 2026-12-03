@@ -8,7 +8,7 @@ use crate::wiedergabe::Wiedergabe;
 use crate::zeitleiste::{BLAU, GRUEN, ORANGE, ROT};
 use crate::{Start, import, karte, texte, zeitleiste, zuschnitt};
 use dc_heuristik::Rolle;
-use dp_bibliothek::{Bibliothek, HudPunkt, Optionen, Speicher, zeit};
+use dp_bibliothek::{Bibliothek, HudPunkt, Optionen, Quelle, Speicher, zeit};
 use dp_l10n::{Sprache, Uebersetzer};
 use dp_tempolimit::Limit;
 use egui::{Align2, Color32, FontId, Id, Rect, RichText, pos2, vec2};
@@ -815,7 +815,9 @@ impl App {
             (0..b.fahrten.len())
                 .filter(|&i| {
                     let f = &b.fahrten[i];
-                    let texte = if filter.text.trim().is_empty() { Vec::new() } else { self.fahrt_texte(f) };
+                    // Texte nur sammeln, wenn Suche oder Schlagwort sie brauchen
+                    let brauchen = !filter.text.trim().is_empty() || filter.schlagwort.is_some();
+                    let texte = if brauchen { self.fahrt_texte(f) } else { Vec::new() };
                     filter.passt(f, &texte)
                 })
                 .collect()
@@ -828,6 +830,35 @@ impl App {
             })
             .weak(),
         );
+        // Duplikate (L-1.4): dieselbe Aufnahme an mehreren Orten – zählt nur einmal, Pfade beim Überfahren
+        if let Some(b) = &self.bibliothek
+            && b.statistik.duplikate > 0
+        {
+            let liste: Vec<String> = b
+                .clips
+                .iter()
+                .filter_map(|c| {
+                    let erst = b.clips.get(c.duplikat_von?)?;
+                    match (&c.quelle, &erst.quelle) {
+                        (Quelle::Datei(p), Quelle::Datei(q)) => Some(format!("{}\n  = {}", p.display(), q.display())),
+                        _ => None,
+                    }
+                })
+                .take(20)
+                .collect();
+            let mut hinweis = tr
+                .t("Gleicher Inhalt und Name wie eine schon eingelesene Datei – nur einmal in den Fahrten:")
+                .to_string();
+            for z in &liste {
+                hinweis.push('\n');
+                hinweis.push_str(z);
+            }
+            if b.statistik.duplikate > liste.len() {
+                hinweis.push_str("\n…");
+            }
+            ui.label(RichText::new(tr.tn("{n} Duplikat", "{n} Duplikate", b.statistik.duplikate)).weak())
+                .on_hover_text(hinweis);
+        }
         if self.bibliothek.is_some() {
             self.filter_ui(ui);
         }

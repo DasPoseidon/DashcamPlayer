@@ -1195,3 +1195,12 @@ msgstr "Save the current arrangement of the views as a custom layout"
 
 msgid "Dieses eigene Layout löschen"
 msgstr "Delete this custom layout"
+
+msgid "Gleicher Inhalt und Name wie eine schon eingelesene Datei – nur einmal in den Fahrten:"
+msgstr "Same content and name as a file already read – counted only once in the trips:"
+
+msgid "{n} Duplikat"
+msgstr "{n} duplicate"
+
+msgid "{n} Duplikate"
+msgstr "{n} duplicates"

@@ -17,6 +17,7 @@ pub fn demo() -> Bibliothek {
             aufnahme: Some("20261128174103".into()),
             start_s: Some(1_795_887_663.0),
             einordnung: Einordnung { sicherung: Sicherung::Ungesichert, grund: None, merkmal: String::new() },
+            duplikat_von: None,
             analyse: DateiAnalyse {
                 dauer_s: Some(dauer),
                 breite: 640,

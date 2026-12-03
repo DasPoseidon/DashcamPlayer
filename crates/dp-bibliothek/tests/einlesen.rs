@@ -164,3 +164,28 @@ fn zuschnitte_als_eigene_fahrten() {
     assert!(a.spur.as_ref().is_some_and(|s| s.punkte.len() > 50), "Spur aus der Begleitdatei");
     std::fs::remove_dir_all(k).unwrap();
 }
+
+/// Duplikate (L-1.4): dieselbe Aufnahme in zwei Ordnern (Kopie mit neuer Änderungszeit) zählt nur einmal.
+#[test]
+fn duplikate_erkennen() {
+    let k = ordner("duplikate");
+    let (a, b) = (k.join("karte"), k.join("sicherung"));
+    std::fs::create_dir_all(&a).unwrap();
+    std::fs::create_dir_all(&b).unwrap();
+    let name = "2026-11-28_17-42-06-front.mp4";
+    std::fs::copy(testdatei("tesla_h264.mp4"), a.join(name)).unwrap();
+    std::fs::copy(testdatei("tesla_h264.mp4"), b.join(name)).unwrap();
+    let alt = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+    std::fs::File::options().write(true).open(b.join(name)).unwrap().set_modified(alt).unwrap();
+    assert_ne!(schluessel(&a.join(name)), schluessel(&b.join(name)));
+    assert_eq!(inhalt(&a.join(name)), inhalt(&b.join(name)));
+    let opt = Optionen { telemetrie: false, ..Optionen::default() };
+    let bib = einlesen_ordner(&[a, b], None, &opt, &mut |_, _| {});
+    assert_eq!(bib.clips.len(), 2);
+    assert_eq!(bib.statistik.duplikate, 1);
+    assert_eq!(bib.clips[1].duplikat_von, Some(0));
+    assert_eq!(bib.fahrten.len(), 1);
+    assert_eq!(bib.fahrten[0].spuren.len(), 1);
+    assert_eq!(bib.fahrten[0].spuren[0].teile.len(), 1, "Kopie nicht als zweiter Teil");
+    std::fs::remove_dir_all(k).unwrap();
+}

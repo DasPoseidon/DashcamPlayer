@@ -6,7 +6,7 @@ Rechnern mit echten Clips steht der Test noch aus (`03-Testanleitung-Desktop.md`
 
 | Bereich | Stand | Was fehlt |
 |---|---|---|
-| L-1 Bibliothek, einmaliges Einlesen | ◐ | Bibliotheksordner, Beobachten, Zwischenspeicher nach Inhalt, paralleles Einlesen ✔; Katalog (SQLite), Duplikat-Anzeige, Abbrechen/Fortsetzen des Einlesens, Begleitdateien neben Clips schreiben |
+| L-1 Bibliothek, einmaliges Einlesen | ◐ | Bibliotheksordner, Beobachten, Zwischenspeicher nach Inhalt, paralleles Einlesen, Duplikate (gleicher Name und Inhalt, auch mit neuer Änderungszeit; zählen nur einmal, Anzeige mit Pfaden) ✔; Katalog (SQLite), Abbrechen/Fortsetzen des Einlesens, Begleitdateien neben Clips schreiben |
 | L-2 Speicherkarte, Nachsichern | ◐ | Erkennen (auch direkt unter /mnt), nur gesicherte kopieren (Schreibschutz bleibt erhalten), Prüfsumme, Fortsetzen, Karte durchsehen, Nachsichern mit Grund, Telemetrie der ungesicherten als Begleitdatei ✔; Vorschläge, Überschreib-Schätzung, Ordnerstruktur wählbar, Karte leeren, Profile |
 | L-3 Mehrperspektiven-Wiedergabe | ◐ | synchron, frei verschiebbar, drei Vorlagen nach Seitenverhältnis, Einzelbild, Tempo, J/K/L, Spiegeln/Drehen, Zoom im Bild, Maximieren ✔; Ton (Perspektive wählbar, Lautstärke, stumm, Taste M; richtet sich selbst an der Uhr aus), Zeitversatz je Perspektive (Kontextmenü, je Rolle gemerkt, gilt auch für den Ton), eigene Layouts speichern/wählen/löschen (relativ zur Fläche, je Rolle) ✔; Proxies (nur Verkleinern beim Dekodieren), Einrasten am Raster, Standardlayout je Profil |
 | L-4 Zeitleiste | ◐ | durchgehend, Lücken, „nur GPS“-Abschnitte, Ereignisse, Lesezeichen, In/Out, Tempokurve ✔; weitere Diagramme |
