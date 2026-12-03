@@ -152,6 +152,12 @@ pub struct App {
     #[cfg(feature = "ffmpeg")]
     ocr_auto: Option<(crate::ocr::Lauf, usize)>,
     ocr_pruefen: bool,
+    /// Tempolimits für alle Fahrten vorab laden (L-11.3): Abruf mit Stand, und wie viele Gebiete schon gespeichert
+    /// sind (GPS-Punkte der Bibliothek, gespeichert, alle).
+    #[cfg(feature = "online-karte")]
+    limits_vorab: Option<(dp_tempolimit::Abruf, (usize, usize))>,
+    #[cfg(feature = "online-karte")]
+    limits_stand: Option<(usize, usize, usize)>,
     /// Im nächsten Bild zu dieser Fahrt und Stelle (s ab Fahrtbeginn) wechseln.
     zur_stelle: Option<(usize, f64)>,
     /// Im nächsten Bild neu einlesen und auffrischen (neue Zuschnitte, OCR-Spur, GPS-Korrektur).
@@ -317,6 +323,10 @@ impl App {
             #[cfg(feature = "ffmpeg")]
             ocr_auto: None,
             ocr_pruefen: false,
+            #[cfg(feature = "online-karte")]
+            limits_vorab: None,
+            #[cfg(feature = "online-karte")]
+            limits_stand: None,
             neu_einlesen: false,
             zur_stelle: None,
             einsenden: (start.fenster.as_deref() == Some("einsenden")).then(crate::einsenden::Dialog::neu),
@@ -454,6 +464,83 @@ impl App {
         } else if !leer {
             self.fahrt_waehlen(0);
         }
+    }
+
+    /// Rückmeldungen des Vorab-Ladens der Tempolimits abholen.
+    #[cfg(feature = "online-karte")]
+    fn limits_vorab_pruefen(&mut self) {
+        let Some((a, stand)) = &mut self.limits_vorab else { return };
+        let mut ende = None;
+        while let Ok(m) = a.rx.try_recv() {
+            match m {
+                dp_tempolimit::Meldung::Fortschritt(n, g) => *stand = (n, g),
+                dp_tempolimit::Meldung::Fertig(_, 0) => {
+                    ende = Some(self.tr.t("Tempolimits für alle Fahrten gespeichert").to_owned())
+                }
+                dp_tempolimit::Meldung::Fertig(_, fehlend) => {
+                    ende = Some(self.tr.tn(
+                        "{n} Gebiet konnte nicht geladen werden",
+                        "{n} Gebiete konnten nicht geladen werden",
+                        fehlend,
+                    ))
+                }
+                dp_tempolimit::Meldung::Fehler(e) => ende = Some(e),
+            }
+        }
+        if let Some(m) = ende {
+            self.meldung = Some(m);
+            self.limits_vorab = None;
+            self.limits_stand = None;
+        }
+    }
+
+    /// Einstellungen: Tempolimits für alle Fahrten der Bibliothek vorab laden (L-11.3), danach auch ohne Netz.
+    #[cfg(feature = "online-karte")]
+    fn tempolimits_vorab(&mut self, ui: &mut egui::Ui) {
+        let tr = self.tr.clone();
+        let (Some(b), Some(speicher)) = (&self.bibliothek, crate::pfade::cache().map(|d| d.join("tempolimits"))) else {
+            return;
+        };
+        if !self.einstellungen.tempolimits {
+            return;
+        }
+        let gps: Vec<dp_bibliothek::GpsPunkt> =
+            b.fahrten.iter().filter(|f| !f.zuschnitt).flat_map(|f| f.gps.iter().copied()).collect();
+        if gps.is_empty() {
+            return;
+        }
+        // nur neu zählen, wenn sich die Bibliothek geändert hat (sonst je Bild viele Dateizugriffe)
+        if self.limits_stand.is_none_or(|(n, _, _)| n != gps.len()) {
+            let (da, alle) = dp_tempolimit::speicherstand(&gps, &speicher);
+            self.limits_stand = Some((gps.len(), da, alle));
+        }
+        let Some((_, da, alle)) = self.limits_stand else { return };
+        ui.horizontal_wrapped(|ui| {
+            ui.label(
+                RichText::new(tr.tf(
+                    "Bibliothek: {n} von {m} Gebieten gespeichert",
+                    &[("n", da.to_string()), ("m", alle.to_string())],
+                ))
+                .weak()
+                .small(),
+            );
+            if self.limits_vorab.is_none()
+                && da < alle
+                && ui
+                    .small_button(tr.t("Vorab laden"))
+                    .on_hover_text(tr.t("Tempolimits für alle Fahrten jetzt laden – danach auch ohne Netz."))
+                    .clicked()
+            {
+                let ctx = ui.ctx().clone();
+                let ua = concat!(
+                    "DashcamPlayer/",
+                    env!("CARGO_PKG_VERSION"),
+                    " (+https://github.com/DasPoseidon/DashcamPlayer)"
+                );
+                let a = dp_tempolimit::Abruf::starten(&gps, Some(speicher), ua, move || ctx.request_repaint());
+                self.limits_vorab = Some((a, (0, alle)));
+            }
+        });
     }
 
     /// Automatischer OCR-Lauf nach dem Einlesen (L-6, Standard aus): liest im Hintergrund die Einblendung neuer
@@ -1420,6 +1507,10 @@ impl App {
                 let n = l.stand().dateien;
                 arbeit(ui, tr.tf("Einblendung lesen {n} von {m}", &[("n", n.to_string()), ("m", m.to_string())]));
             }
+            #[cfg(feature = "online-karte")]
+            if let Some((_, (n, m))) = &self.limits_vorab {
+                arbeit(ui, tr.tf("Tempolimits vorab {n} von {m}", &[("n", n.to_string()), ("m", m.to_string())]));
+            }
             if self.ortsnamen.laeuft() {
                 arbeit(
                     ui,
@@ -2037,6 +2128,8 @@ impl App {
                         ui.add(egui::DragValue::new(&mut e.toleranz_kmh).range(0.0..=30.0).speed(1.0).suffix(" km/h"));
                     });
                 }
+                #[cfg(feature = "online-karte")]
+                self.tempolimits_vorab(ui);
                 ui.add_space(8.0);
                 self.einstellungen_offline(ui);
                 let e = &mut self.einstellungen;
@@ -2704,6 +2797,8 @@ impl eframe::App for App {
         }
         #[cfg(feature = "ffmpeg")]
         self.ocr_automatisch(&ctx);
+        #[cfg(feature = "online-karte")]
+        self.limits_vorab_pruefen();
         self.tasten(&ctx);
         if let Some(w) = &mut self.wiedergabe {
             w.zeitversatz_setzen(&self.einstellungen.ausrichtung);

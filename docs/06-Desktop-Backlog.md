@@ -231,3 +231,6 @@ Ohne echte Clips mit der Demo möglich (Zuschnitt braucht echte Clips).
     Einblendung als Beginn? Einstellungen → „Einblendung neuer Aufnahmen per OCR lesen“ an, neue Aufnahmen derselben
     Kamera einlesen: läuft „Einblendung lesen n von m“ in der Statusleiste, erscheint danach die Spur, und wird beim
     nächsten Start nicht noch einmal gelesen? Wie lange dauert es je Minute Video?
+19. Tempolimits vorab laden (mit Netz, eigene Bibliothek): Einstellungen → Netz → „Vorab laden“. Läuft „Tempolimits
+    vorab n von m“ in der Statusleiste, steht danach „m von m Gebieten gespeichert“? Dann ohne Netz (WLAN aus) eine
+    Fahrt öffnen: erscheinen Schild und Überschreitungen sofort, ohne lange Wartezeit?

@@ -1649,3 +1649,24 @@ msgstr "Reading overlay {n} of {m}"
 
 msgid "Einblendung neuer Aufnahmen per OCR lesen (wenn die Schrift der Kamera gelernt ist)"
 msgstr "Read the overlay of new recordings via OCR (once the camera's font is learned)"
+
+msgid "Tempolimits für alle Fahrten gespeichert"
+msgstr "Speed limits saved for all trips"
+
+msgid "{n} Gebiet konnte nicht geladen werden"
+msgstr "{n} area could not be loaded"
+
+msgid "{n} Gebiete konnten nicht geladen werden"
+msgstr "{n} areas could not be loaded"
+
+msgid "Bibliothek: {n} von {m} Gebieten gespeichert"
+msgstr "Library: {n} of {m} areas saved"
+
+msgid "Vorab laden"
+msgstr "Preload"
+
+msgid "Tempolimits für alle Fahrten jetzt laden – danach auch ohne Netz."
+msgstr "Load speed limits for all trips now – then they also work offline."
+
+msgid "Tempolimits vorab {n} von {m}"
+msgstr "Preloading speed limits {n} of {m}"

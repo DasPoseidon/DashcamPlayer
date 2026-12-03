@@ -3,7 +3,7 @@
 use crate::{Strasse, aus_overpass};
 use dp_bibliothek::GpsPunkt;
 use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, SystemTime};
 
@@ -32,6 +32,25 @@ pub struct Abruf {
 /// Zellen, die die Spur berührt.
 fn zellen(gps: &[GpsPunkt]) -> BTreeSet<(i64, i64)> {
     gps.iter().map(|p| ((p.lat / ZELLE).floor() as i64, (p.lon / ZELLE).floor() as i64)).collect()
+}
+
+fn datei(speicher: &Path, z: (i64, i64)) -> PathBuf {
+    speicher.join(format!("{}_{}.json", z.0, z.1))
+}
+
+/// Inhalt einer zwischengespeicherten Zelle und ob sie noch frisch ist (jünger als [`MAX_ALTER`]).
+fn gespeichert(d: &Path) -> Option<(String, bool)> {
+    let alt = std::fs::metadata(d).ok()?.modified().ok()?;
+    let frisch = SystemTime::now().duration_since(alt).is_ok_and(|a| a < MAX_ALTER);
+    Some((std::fs::read_to_string(d).ok()?, frisch))
+}
+
+/// Wie viele Zellen der Spuren schon frisch im Zwischenspeicher liegen: (gespeichert, alle) – für „offline vorab
+/// laden“ (L-11.3).
+pub fn speicherstand(gps: &[GpsPunkt], speicher: &Path) -> (usize, usize) {
+    let z = zellen(gps);
+    let da = z.iter().filter(|z| gespeichert(&datei(speicher, **z)).is_some_and(|(_, frisch)| frisch)).count();
+    (da, z.len())
 }
 
 fn abfrage(z: (i64, i64)) -> String {
@@ -67,26 +86,22 @@ impl Abruf {
             let _ = tx.send(Meldung::Fortschritt(0, zellen.len()));
             nachricht();
             for (k, z) in zellen.iter().enumerate() {
-                let datei = speicher.as_ref().map(|s| s.join(format!("{}_{}.json", z.0, z.1)));
-                let frisch = datei.as_ref().and_then(|d| {
-                    let alt = std::fs::metadata(d).ok()?.modified().ok()?;
-                    (SystemTime::now().duration_since(alt).ok()? < MAX_ALTER)
-                        .then(|| std::fs::read_to_string(d).ok())
-                        .flatten()
-                });
-                let text = match frisch {
-                    Some(t) => t,
-                    None => {
+                let datei = speicher.as_ref().map(|s| datei(s, *z));
+                let alt = datei.as_deref().and_then(gespeichert);
+                let text = match alt {
+                    Some((t, true)) => t,
+                    alt => {
                         let laden = || {
                             agent
                                 .post(DIENST)
                                 .send_form([("data", abfrage(*z).as_str())])
                                 .and_then(|mut a| a.body_mut().with_config().limit(50_000_000).read_to_string())
                         };
-                        // Einzelne Fehler nicht gleich aufgeben: bis zu dreimal mit wachsender Pause wiederholen
+                        // Einzelne Fehler nicht gleich aufgeben: bis zu dreimal mit wachsender Pause wiederholen – außer
+                        // es gibt eine ältere Fassung (z. B. offline): dann gleich diese nehmen
                         let mut antwort = laden();
                         for pause in WIEDERHOLEN_NACH {
-                            if antwort.is_ok() {
+                            if antwort.is_ok() || alt.is_some() {
                                 break;
                             }
                             std::thread::sleep(pause);
@@ -102,6 +117,7 @@ impl Abruf {
                                 }
                                 t
                             }
+                            Err(_) if alt.is_some() => alt.map(|(t, _)| t).unwrap_or_default(),
                             Err(e) => {
                                 // diese Zelle auslassen, mit den übrigen weitermachen
                                 (fehlend, letzter_fehler) = (fehlend + 1, e.to_string());
@@ -144,5 +160,24 @@ mod tests {
         let q = abfrage(*z.iter().next().unwrap());
         assert!(q.contains("(51.4500,7.4500,51.5000,7.5000)"), "{q}");
         assert!(q.starts_with("[out:json]") && q.ends_with("out tags geom;"));
+    }
+
+    #[test]
+    fn speicherstand_und_alte_zellen() {
+        let d = std::env::temp_dir().join(format!("dp-tempolimit-speicher-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let g: Vec<GpsPunkt> = (0..100)
+            .map(|i| GpsPunkt { t_s: i as f64, lat: 51.49 + i as f64 * 0.0003, lon: 7.48, kmh: None, kurs: None })
+            .collect();
+        assert_eq!(speicherstand(&g, &d), (0, 2));
+        let z = *zellen(&g).iter().next().unwrap();
+        std::fs::write(datei(&d, z), "{}").unwrap();
+        assert_eq!(speicherstand(&g, &d), (1, 2));
+        // zu alt: zählt nicht als gespeichert, wird aber noch gelesen
+        let f = std::fs::File::options().write(true).open(datei(&d, z)).unwrap();
+        f.set_modified(SystemTime::now() - MAX_ALTER - Duration::from_secs(60)).unwrap();
+        assert_eq!(speicherstand(&g, &d), (0, 2));
+        assert_eq!(gespeichert(&datei(&d, z)), Some(("{}".into(), false)));
+        std::fs::remove_dir_all(d).unwrap();
     }
 }

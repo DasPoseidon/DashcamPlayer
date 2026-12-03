@@ -16,7 +16,7 @@ use std::collections::HashMap;
 #[cfg(feature = "netz")]
 mod abruf;
 #[cfg(feature = "netz")]
-pub use abruf::{Abruf, Meldung};
+pub use abruf::{Abruf, Meldung, speicherstand};
 
 /// Ein Tempolimit.
 #[derive(Debug, Clone, Copy, PartialEq)]
