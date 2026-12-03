@@ -93,6 +93,10 @@ pub struct App {
     limits: Option<crate::limits::Limits>,
     ereignis_filter: [bool; 5],
     import: Option<import::Dialog>,
+    /// Einsendung an Kanäle (L-14): Dialog, gemerkte Angaben, Historie.
+    einsenden: Option<crate::einsenden::Dialog>,
+    gemerkt: dp_einsendung::gemerkt::Gemerkt,
+    historie: dp_einsendung::Historie,
     /// OCR-Rückfall (L-6.5): Dialog und gelernte Schriften.
     ocr: Option<crate::ocr::Dialog>,
     schriften: crate::ocr::Schriften,
@@ -196,6 +200,13 @@ impl App {
             import: None,
             nach_zuschnitt_auffrischen: false,
             zur_stelle: None,
+            einsenden: (start.fenster.as_deref() == Some("einsenden")).then(crate::einsenden::Dialog::neu),
+            gemerkt: dp_einsendung::gemerkt::Gemerkt::laden(
+                crate::pfade::daten().filter(|_| !start.ohne_einstellungen).map(|d| d.join("einsendung-angaben.json")),
+            ),
+            historie: dp_einsendung::Historie::laden(
+                crate::pfade::daten().filter(|_| !start.ohne_einstellungen).map(|d| d.join("einsendungen.json")),
+            ),
             ocr: (start.fenster.as_deref() == Some("ocr")).then(crate::ocr::Dialog::neu),
             schriften: crate::ocr::Schriften::laden(if start.ohne_einstellungen {
                 None
@@ -242,6 +253,9 @@ impl App {
         let letzter = app.einstellungen.letzter_ordner.clone().filter(|o| o.is_dir());
         if start.demo {
             let mut d = dp_bibliothek::demo();
+            if start.fenster.as_deref() == Some("einsenden") {
+                d.fahrten[0].zuschnitt = true;
+            }
             if start.fenster.as_deref() == Some("kalender") {
                 // ein Zuschnitt der Demo-Fahrt (Bildschirmfotos der Fahrtenliste mit Zuschnitten)
                 let mut z = d.fahrten[0].clone();
@@ -1881,6 +1895,9 @@ impl eframe::App for App {
                                     {
                                         self.zur_stelle = Some((j, fahrt.start_s - bib.fahrten[j].start_s + t));
                                     }
+                                    if ui.small_button(tr.t("Einsenden …")).on_hover_text(tr.t("An einen Kanal senden")).clicked() {
+                                        self.einsenden = Some(crate::einsenden::Dialog::neu());
+                                    }
                                 });
                             }
                             ui.heading(tr.t("Strecke"));
@@ -2279,6 +2296,13 @@ impl eframe::App for App {
                     }
                     ui.add_space(6.0);
                 });
+            }
+        }
+        if let Some(d) = &mut self.einsenden {
+            let ort = self.ortsnamen.von_nach(fahrt);
+            d.zeigen(&ctx, &tr, fahrt, bib, ort, &mut self.gemerkt, &mut self.historie);
+            if !d.offen {
+                self.einsenden = None;
             }
         }
         if let Some(d) = &mut self.ocr {
@@ -2773,6 +2797,7 @@ mod uebersetzung {
             include_str!("offline.rs"),
             include_str!("ortsnamen.rs"),
             include_str!("ocr.rs"),
+            include_str!("einsenden.rs"),
             include_str!("vorschlaege.rs"),
             include_str!("limits.rs"),
         ];
@@ -2820,6 +2845,7 @@ mod uebersetzung {
             include_str!("offline.rs"),
             include_str!("ortsnamen.rs"),
             include_str!("ocr.rs"),
+            include_str!("einsenden.rs"),
             include_str!("farben.rs"),
         ];
         for q in quellen {

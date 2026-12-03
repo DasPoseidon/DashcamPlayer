@@ -56,6 +56,8 @@ jobs:
               --sprache $s --thema hell --zeit 57 --bildschirmfoto bildschirmfotos/hell_${s}.png
             xvfb-run -a -s "-screen 0 1600x1000x24" ./target/debug/dashcam-player --demo --ohne-einstellungen \
               --sprache $s --fenster ocr --bildschirmfoto bildschirmfotos/ocr_${s}.png
+            xvfb-run -a -s "-screen 0 1600x1000x24" ./target/debug/dashcam-player --demo --ohne-einstellungen \
+              --sprache $s --fenster einsenden --bildschirmfoto bildschirmfotos/einsenden_${s}.png
             # schmale Ansicht (Telefon im Hochformat)
             for b in fahrten video karte; do
               xvfb-run -a -s "-screen 0 1600x1000x24" ./target/debug/dashcam-player --demo --abspielen --ohne-einstellungen \

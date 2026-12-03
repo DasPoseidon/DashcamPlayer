@@ -1003,3 +1003,102 @@ msgstr "coloured text"
 
 msgid "grau"
 msgstr "grey"
+
+msgid "Einsenden …"
+msgstr "Submit …"
+
+msgid "An einen Kanal senden"
+msgstr "Send to a channel"
+
+msgid "Bedingungen noch nicht bestätigt"
+msgstr "Terms not yet accepted"
+
+msgid "Einsenden"
+msgstr "Submit"
+
+msgid "Noch keine Kanäle eingerichtet. Ein Kanal ist eine Beschreibungsdatei (JSON) in diesem Ordner:"
+msgstr "No channels set up yet. A channel is a description file (JSON) in this folder:"
+
+msgid "Beispiel anlegen"
+msgstr "Create example"
+
+msgid "Neu laden"
+msgstr "Reload"
+
+msgid "Kanal"
+msgstr "Channel"
+
+msgid "Perspektive"
+msgstr "Perspective"
+
+msgid "Bedingungen des Kanals"
+msgstr "Channel terms"
+
+msgid "Vollständige Bedingungen"
+msgstr "Full terms"
+
+msgid "Diese Perspektive hat keine Videodatei."
+msgstr "This perspective has no video file."
+
+msgid "Telemetrie (Begleitdatei) wird mitgesendet."
+msgstr "Telemetry (sidecar file) is sent along."
+
+msgid "Schon einmal an diesen Kanal gesendet."
+msgstr "Already sent to this channel."
+
+msgid "E-Mail-Programm öffnen"
+msgstr "Open e-mail program"
+
+msgid "Bitte das Video im E-Mail-Programm anhängen:"
+msgstr "Please attach the video in the e-mail program:"
+
+msgid "Bisherige Einsendungen"
+msgstr "Previous submissions"
+
+msgid "Noch keine."
+msgstr "None yet."
+
+msgid "gesendet"
+msgstr "sent"
+
+msgid "abgebrochen"
+msgstr "cancelled"
+
+msgid "E-Mail geöffnet"
+msgstr "e-mail opened"
+
+msgid "Senden"
+msgstr "Send"
+
+msgid "Gesendet."
+msgstr "Sent."
+
+msgid "Abgebrochen – erneut senden ist jederzeit möglich."
+msgstr "Cancelled – you can send again at any time."
+
+msgid "Senden ist in dieser Ausgabe nicht enthalten."
+msgstr "Sending is not included in this edition."
+
+msgid "Angabe fehlt: {a}"
+msgstr "Missing: {a}"
+
+msgid "Keine gültige E-Mail-Adresse: {a}"
+msgstr "Not a valid e-mail address: {a}"
+
+msgid "Datei fehlt: {p}"
+msgstr "File missing: {p}"
+
+msgid "Gelesen und einverstanden (Fassung {v})"
+msgstr "Read and accepted (version {v})"
+
+msgid "Zu lang: {d} (höchstens {m})"
+msgstr "Too long: {d} (at most {m})"
+
+msgid "Zu kurz: {d} (mindestens {m})"
+msgstr "Too short: {d} (at least {m})"
+
+msgid "Zu groß: {g} MB (höchstens {m} MB)"
+msgstr "Too large: {g} MB (at most {m} MB)"
+
+msgid "Format .{e} wird nicht angenommen (erlaubt: {l})"
+msgstr "Format .{e} is not accepted (allowed: {l})"

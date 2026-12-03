@@ -33,6 +33,8 @@ Lizenz AGPL-3.0-or-later, öffentlich. Planung: `docs/00-Ideen.md`, `docs/01-Las
 - `crates/dp-vektorkarte` – Offline-Karte: PMTiles lesen/schreiben, MVT dekodieren, mit tiny-skia zeichnen, Gebiet
   (Streifen um Fahrten) aus dem Protomaps-Build per HTTP-Teilabruf übernehmen.
 - `crates/dp-tempolimit` – Tempolimits aus OpenStreetMap (Overpass), Zuordnung zur Spur, Überschreitungen.
+- `crates/dp-einsendung` – Einsendung an Kanäle: Kanalbeschreibung (JSON, `docs/08-Einsendung.md`), Prüfen,
+  HTTP-Upload, Historie. Private Kanäle nur als Datei beim Nutzer, nie im Repository.
 - `crates/dp-messung` – Messwerkzeug für Spike S1 (Wiedergabe-Leistung).
 - `crates/dashcam-player` – egui/eframe-Oberfläche.
 
@@ -67,7 +69,7 @@ xvfb-run -a -s "-screen 0 1600x1000x24" ./target/debug/dashcam-player --demo --a
 ```
 
 Weitere Schalter für Bildschirmfotos: `--marken IN,OUT`, `--thema hell|dunkel|system`, `--fenstergroesse 400x800 --bereich fahrten|video|karte`
-(schmale Ansicht unter 720 Punkten Breite), `--fenster einstellungen|zuschnitt|import|hier|ereignisse|vergleich|kalender|ocr` (bei
+(schmale Ansicht unter 720 Punkten Breite), `--fenster einstellungen|zuschnitt|import|hier|ereignisse|vergleich|kalender|ocr|einsenden` (bei
 `import` ist ORDNER die Karte); `DP_KARTEN=/pfad` lässt die Kartensuche einen Ordner wie eine eingesteckte Karte behandeln. Neue Fenster
 `.order(egui::Order::Foreground)` geben – sonst liegen sie hinter den Perspektiven-Fenstern. `ui.put` verschiebt in
 egui 0.38 den Layout-Cursor – für Überlagerungen eine Kind-Ebene (`ui.new_child`) nehmen. Die Standardschrift

@@ -776,6 +776,7 @@ dependencies = [
  "dc-ocr",
  "dirs",
  "dp-bibliothek",
+ "dp-einsendung",
  "dp-import",
  "dp-kacheln",
  "dp-l10n",
@@ -956,6 +957,15 @@ dependencies = [
  "dc-spur",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "dp-einsendung"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "ureq",
 ]
 
 [[package]]

@@ -15,7 +15,7 @@ ffmpeg = ["dp-wiedergabe/ffmpeg", "dep:dp-schnitt"]
 # FFmpeg statisch einbinden – die portable Windows-EXE aus einem Stück (siehe docs/07-Release.md)
 ffmpeg-statisch = ["ffmpeg", "dp-wiedergabe/statisch", "dp-schnitt/statisch"]
 # Kartenkacheln aus dem Netz laden (Online-Karte)
-online-karte = ["dp-kacheln/netz", "dp-tempolimit/netz", "dp-vektorkarte/netz"]
+online-karte = ["dp-kacheln/netz", "dp-tempolimit/netz", "dp-vektorkarte/netz", "dp-einsendung/netz"]
 # Android (NativeActivity) – genutzt von crates/dashcam-player-android
 android = ["eframe/android-native-activity"]
 
@@ -33,6 +33,7 @@ dp-import.workspace = true
 dp-kacheln = { workspace = true, default-features = false }
 dp-tempolimit = { workspace = true, default-features = false }
 dp-vektorkarte = { workspace = true, default-features = false }
+dp-einsendung = { workspace = true, default-features = false }
 dp-schnitt = { workspace = true, optional = true }
 dc-begleit.workspace = true
 dc-heuristik.workspace = true

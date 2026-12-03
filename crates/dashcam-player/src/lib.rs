@@ -5,6 +5,7 @@ mod ansicht;
 mod app;
 mod benannte_orte;
 mod dialog;
+mod einsenden;
 mod einstellungen;
 mod farben;
 mod import;
