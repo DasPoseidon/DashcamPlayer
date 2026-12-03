@@ -42,6 +42,7 @@ in der Tabelle mit „(Windows)“ ergänzen, z. B. „erledigt (Windows)“.
 | D-11 | offen | Ton echter Clips: hörbar, synchron zum Bild, über Dateigrenzen; Zeitversatz je Perspektive; laute Stellen/Hupen |
 | D-12 | offen | Bedienung neuer Funktionen: eigene Layouts, Notizen/Schlagwörter, Namensvorlage für Zuschnitte, Duplikate, Einlesen abbrechen, Vergleich vorgemerkter Fahrten, GPS-Korrektur, Fahrten trennen/zusammenführen, Einrasten, Überschreib-Schätzung und Import-Ordnerstruktur, Profile, Vorschläge zum Nachsichern, Diagramme, Markierungen im Bild, Videoexport, Proxies |
 | D-13 | offen | **Zuerst (Sitzung mit der neuen Speicherkarte):** Karte einlesen/importieren, OCR mit Tesseract und gelernter Schrift an Kameras ohne eingebettetes GPS (VANTRUE, Pixelschrift), Nachtest der OCR-Korrekturen |
+| D-14 | offen | Nur mit Zustimmung des Nutzers: OCR-Vergleich Tesseract gegen ocrs (Rust-OCR) an echten Einblendungen |
 
 ### D-13 Neue Speicherkarte und OCR (vor allen anderen offenen Aufgaben)
 
@@ -67,6 +68,14 @@ Stand: Zweig `claude/sharp-cannon-pkzaun` ab Commit „OCR: Tesseract als zweite
 7. Laufzeiten, Erkennungsraten (z. B. „52 von 60 Sekunden mit Position“) und Fehlermeldungen in
    `berichte/<Datum>-D-13.md`; **keine Koordinaten, Kennzeichen, Namen aus der Einblendung oder Bildschirmfotos
    echter Aufnahmen** – nur Zahlen und Beschreibungen. Danach mit D-10, D-8, D-11, D-12 weitermachen.
+
+### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
+
+`ocrs` (github.com/robertknight/ocrs) ist eine OCR in reinem Rust; sie bräuchte unter Windows keine
+Tesseract-Installation. Die Cloud-Sitzung durfte sie nicht bauen. **Erst den Nutzer fragen**, dann
+`cargo install ocrs-cli` (lädt beim ersten Lauf zwei Modelle, ~12 MB). Je Kamera 5 Bildausschnitte der Einblendung
+(lokal, nicht ins Repository) mit `ocrs BILD` und `tesseract BILD stdout --psm 7` lesen. Im Bericht nur: Zeichen
+richtig/falsch je Werkzeug und Kamera, Laufzeit je Bild. Keine Texte mit Koordinaten.
 
 ### D-1 Leistung mit echter Hardware
 
