@@ -6,7 +6,7 @@
 //! Sekunde, und legt das Ergebnis als Begleitdatei in den Zwischenspeicher (`ocr/`) – nie neben die Videos. Beim
 //! nächsten Einlesen erscheint es wie eingebettete Telemetrie.
 
-use dc_ocr::schrift::{Schrift, Zeile, einblendung_in};
+use dc_ocr::schrift::{Kasten, Schrift, Zeile, einblendung_in};
 use dc_ocr::{Aufbereitung, Bereich, Lesung, Region};
 use dp_l10n::Uebersetzer;
 use egui::RichText;
@@ -357,12 +357,60 @@ pub struct Dialog {
     /// Bild, aus dem gelesen wurde (RGBA, Breite, Höhe).
     bild: Option<(std::sync::Arc<Vec<u8>>, u32, u32)>,
     eingaben: Vec<String>,
+    /// Je Zeile: welche Kästen zu welchen Zeichen werden (für die aktuelle Eingabe).
+    zuordnungen: Vec<Option<Zuordnung>>,
     texturen: Vec<Option<egui::TextureHandle>>,
     /// Ganzes Bild verkleinert, zum Aufziehen des Lesebereichs.
     vorschau: Option<egui::TextureHandle>,
     meldung: Option<(String, bool)>,
     #[cfg(feature = "ffmpeg")]
     lauf: Option<Lauf>,
+}
+
+/// Vorschau für eine Zeile: Kästen (im Bild) mit dem Zeichen, das ihnen zugeordnet wird – aus der Eingabe `text`,
+/// ohne Eingabe aus der Erkennung. `passt = false`: Die Eingabe lässt sich den Kästen nicht zuordnen.
+#[derive(Clone)]
+struct Zuordnung {
+    text: String,
+    kaesten: Vec<(Kasten, char)>,
+    passt: bool,
+}
+
+impl Zuordnung {
+    fn neu(schrift: &Schrift, zeile: &Zeile, text: &str) -> Self {
+        let (z, zeichen, passt) = if text.trim().is_empty() {
+            let (t, laeufe) = schrift.lesen(zeile);
+            (zeile.vereint(&laeufe), t, true)
+        } else {
+            match schrift.zuordnen(zeile, text).and_then(|l| zeile.vereint(&l)) {
+                Some(z) => (Some(z), text.to_string(), true),
+                None => (None, String::new(), false),
+            }
+        };
+        let kaesten = match z {
+            Some(z) => z.zeichen.into_iter().zip(zeichen.chars().filter(|c| !c.is_whitespace())).collect(),
+            None => zeile.zeichen.iter().map(|k| (*k, ' ')).collect(),
+        };
+        Self { text: text.to_string(), kaesten, passt }
+    }
+}
+
+/// Meldung, wenn die Eingabe nicht zu den Kästen einer Zeile passt.
+fn passt_nicht(tr: &Uebersetzer, eingabe: &str, zeile: &Zeile) -> String {
+    let t = eingabe.chars().filter(|c| !c.is_whitespace()).count();
+    let b = zeile.glyphen.len();
+    let werte = [("t", t.to_string()), ("b", b.to_string())];
+    if t > b {
+        tr.tf("{t} Zeichen eingegeben, aber nur {b} Kästen im Bild – hier laufen Zeichen zusammen. Eine andere Schrift-Art wählen oder ein anderes Bild lesen.", &werte)
+    } else {
+        tr.tf("{t} Zeichen eingegeben, {b} Kästen im Bild – das geht nicht auf. Fehlt ein Zeichen? Ist ein Kasten kein Zeichen (Störung), dafür „?“ eingeben.", &werte)
+    }
+}
+
+/// Linke obere Ecke des Ausschnitts, den der Dialog von einer Zeile zeigt (Kasten mit etwas Rand).
+const RAND: usize = 4;
+fn ursprung(k: &Kasten) -> (usize, usize) {
+    (k.x0.saturating_sub(RAND), k.y0.saturating_sub(RAND))
 }
 
 /// Name einer Aufbereitung für die Oberfläche (deutscher Quelltext, übersetzt über den Katalog).
@@ -385,6 +433,7 @@ impl Dialog {
             gelesen: None,
             bild: None,
             eingaben: Vec::new(),
+            zuordnungen: Vec::new(),
             texturen: Vec::new(),
             vorschau: None,
             meldung: None,
@@ -416,6 +465,19 @@ impl Dialog {
             }
         }
         self.gelesen = Some(g);
+        self.zuordnungen.clear();
+    }
+
+    /// Vorschau der Zuordnung für Zeile `i` (neu berechnet, wenn sich die Eingabe geändert hat).
+    fn zuordnung(&mut self, i: usize, schriften: &Schriften) -> Option<Zuordnung> {
+        let (Some(g), Some((_, b, h))) = (&self.gelesen, &self.bild) else { return None };
+        let (zeile, _) = g.zeilen.get(i)?;
+        let eingabe = self.eingaben.get(i)?;
+        self.zuordnungen.resize(g.zeilen.len(), None);
+        if self.zuordnungen[i].as_ref().is_none_or(|z| z.text != *eingabe) {
+            self.zuordnungen[i] = Some(Zuordnung::neu(&schriften.fuer(*b, *h), zeile, eingabe));
+        }
+        self.zuordnungen[i].clone()
     }
 
     /// Ausschnitt einer Zeile als Textur (mit etwas Rand).
@@ -426,9 +488,8 @@ impl Dialog {
         let (rgba, b, h) = self.bild.as_ref()?;
         let k = self.gelesen.as_ref()?.zeilen.get(i)?.0.kasten;
         let (b, h) = (*b as usize, *h as usize);
-        let rand = 4;
-        let (x0, y0) = (k.x0.saturating_sub(rand), k.y0.saturating_sub(rand));
-        let (x1, y1) = ((k.x1 + rand).min(b), (k.y1 + rand).min(h));
+        let (x0, y0) = ursprung(&k);
+        let (x1, y1) = ((k.x1 + RAND).min(b), (k.y1 + RAND).min(h));
         let mut px = Vec::with_capacity((x1 - x0) * (y1 - y0) * 4);
         for y in y0..y1 {
             px.extend_from_slice(&rgba[(y * b + x0) * 4..(y * b + x1) * 4]);
@@ -578,13 +639,7 @@ impl Dialog {
             .vscroll(true)
             .max_height((ctx.content_rect().height() - 80.0).max(200.0))
             .show(ctx, |ui| {
-                ui.label(
-                    RichText::new(tr.t(
-                        "Der Player lernt die Schrift der Kamera: Eine Zeile einmal richtig eintippen und „Lernen“ \
-                         drücken – für Zeichen, die nicht dazugehören, „?“ eingeben. Danach die ganze Fahrt lesen.",
-                    ))
-                    .weak(),
-                );
+                ui.label(RichText::new(tr.t("Manche Kameras speichern Position und Tempo nur als Text im Bild. Der Player lernt dafür die Schrift der Kamera: Eine Zeile genau so abtippen, wie sie im Bild steht (Leerzeichen sind egal), und „Lernen“ drücken. Die Zeichen unter den Kästen zeigen vorher, was wohin gehört; ist ein Kasten kein Zeichen, dafür „?“ tippen. Sobald Tempo oder Position erkannt werden, „Ganze Fahrt lesen“ – daraus wird die GPS-Spur.")).weak());
                 ui.horizontal(|ui| {
                     if ui.add_enabled(bild.is_some(), egui::Button::new(tr.t("Aktuelles Bild lesen"))).clicked()
                         && let Some(b) = bild
@@ -627,28 +682,35 @@ impl Dialog {
                 neuer_bereich = self.vorschau_zeigen(ui, tr, &g, bereich);
                 for (i, (zeile, erkannt)) in g.zeilen.iter().enumerate() {
                     ui.separator();
+                    let zuordnung = self.zuordnung(i, schriften);
                     if let Some(t) = self.textur(ui.ctx(), i) {
-                        let groesse = egui::vec2(t.resolution()[0] as f32, t.resolution()[1] as f32);
-                        let f = (ui.available_width() / groesse.x).min(2.0);
-                        ui.image((t.id(), groesse * f));
+                        zeile_zeichnen(ui, &t, zeile, zuordnung.as_ref());
                     }
-                    ui.label(
-                        RichText::new(format!(
-                            "{}: {erkannt}   ({})",
-                            tr.t("Erkannt"),
-                            tr.tn("{n} Zeichen", "{n} Zeichen", zeile.glyphen.len())
-                        ))
-                        .monospace(),
-                    );
+                    ui.label(RichText::new(format!("{}: {erkannt}", tr.t("Erkannt"))).monospace());
                     ui.horizontal(|ui| {
                         let eingabe = &mut self.eingaben[i];
                         ui.add(
-                            egui::TextEdit::singleline(eingabe).font(egui::TextStyle::Monospace).desired_width(420.0),
+                            egui::TextEdit::singleline(eingabe)
+                                .font(egui::TextStyle::Monospace)
+                                .hint_text(tr.t("Text der Zeile eintippen"))
+                                .desired_width((ui.available_width() - 90.0).max(200.0)),
                         );
                         if ui.button(tr.t("Lernen")).clicked() {
                             lernen = Some(i);
                         }
                     });
+                    match zuordnung {
+                        Some(z) if !z.passt => {
+                            ui.label(
+                                RichText::new(passt_nicht(tr, &z.text, zeile))
+                                    .color(crate::farben::fb(ui, crate::zeitleiste::ORANGE)),
+                            );
+                        }
+                        Some(z) if !z.text.trim().is_empty() => {
+                            ui.label(RichText::new(tr.t("Passt – die Zeichen unter den Kästen zeigen, was „Lernen“ übernimmt.")).weak());
+                        }
+                        _ => {}
+                    }
                 }
                 if let Some((m, fehler)) = &self.meldung {
                     let farbe = if *fehler { crate::zeitleiste::ROT } else { crate::zeitleiste::GRUEN };
@@ -753,26 +815,57 @@ impl Dialog {
             return;
         };
         let Some((zeile, _)) = g.zeilen.get(i) else { return };
-        let n_text = eingabe.chars().filter(|c| !c.is_whitespace()).count();
-        if n_text != zeile.glyphen.len() {
-            self.meldung = Some((
-                tr.tf(
-                    "{t} Zeichen eingegeben, {b} im Bild – für Zeichen, die nicht dazugehören, „?“ eingeben.",
-                    &[("t", n_text.to_string()), ("b", zeile.glyphen.len().to_string())],
-                ),
-                true,
-            ));
-            return;
-        }
         let (b, h) = (*b, *h);
         let mut s = schriften.fuer(b, h);
-        let neu = s.lernen(zeile, eingabe).unwrap_or(0);
+        let neu = match s.lernen(zeile, eingabe) {
+            Ok(n) => n,
+            Err(_) => {
+                self.meldung = Some((passt_nicht(tr, eingabe, zeile), true));
+                return;
+            }
+        };
         schriften.setzen(b, h, s);
         self.meldung = Some(match schriften.speichern() {
             Ok(()) => (tr.tn("{n} Muster gelernt", "{n} Muster gelernt", neu), false),
             Err(e) => (e, true),
         });
         self.lesen(schriften, region);
+    }
+}
+
+/// Ausschnitt einer Zeile zeigen, darüber die Kästen der Zeichen (abwechselnd gefärbt, damit man Nachbarn
+/// unterscheidet) und darunter das zugeordnete Zeichen.
+fn zeile_zeichnen(ui: &mut egui::Ui, t: &egui::TextureHandle, zeile: &Zeile, zuordnung: Option<&Zuordnung>) {
+    let groesse = egui::vec2(t.resolution()[0] as f32, t.resolution()[1] as f32);
+    let f = (ui.available_width() / groesse.x).min(3.0);
+    let schrift = egui::FontId::monospace(12.0);
+    let unten = ui.fonts_mut(|fo| fo.row_height(&schrift)) + 2.0;
+    let (rect, _) = ui.allocate_exact_size(groesse * f + egui::vec2(0.0, unten), egui::Sense::hover());
+    let bild = egui::Rect::from_min_size(rect.min, groesse * f);
+    let p = ui.painter_at(rect);
+    p.image(t.id(), bild, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+    let Some(z) = zuordnung else { return };
+    let (x0, y0) = ursprung(&zeile.kasten);
+    let punkt = |x: usize, y: usize| bild.min + egui::vec2((x - x0) as f32 * f, (y - y0) as f32 * f);
+    // auf dem Videobild: kräftige Farben; darunter die Zeichen in der Farbe des Kastens, passend zum Thema
+    let farben = if z.passt {
+        [crate::zeitleiste::GRUEN, egui::Color32::from_rgb(80, 170, 255)]
+    } else {
+        [crate::zeitleiste::ORANGE; 2]
+    };
+    for (n, (k, c)) in z.kaesten.iter().enumerate() {
+        let farbe = farben[n % 2];
+        let r = egui::Rect::from_min_max(punkt(k.x0, k.y0), punkt(k.x1, k.y1));
+        p.rect_stroke(r, 0.0, egui::Stroke::new(1.0, farbe), egui::StrokeKind::Outside);
+        if *c != ' ' {
+            p.text(
+                egui::pos2(r.center().x, bild.bottom() + 1.0),
+                egui::Align2::CENTER_TOP,
+                c,
+                schrift.clone(),
+                crate::farben::fb(ui, farbe),
+            );
+        }
     }
 }
 
@@ -811,6 +904,28 @@ mod tests {
         assert_eq!(g2.lesung.kmh, Some(120.0));
         assert!((g2.lesung.lat.unwrap() - (51.0 + 23.4567 / 60.0)).abs() < 1e-4, "{:?}", g2.lesung);
         assert!((g2.lesung.lon.unwrap() - (7.0 + 35.4321 / 60.0)).abs() < 1e-4, "{:?}", g2.lesung);
+    }
+
+    #[test]
+    fn zuordnung_fuer_die_vorschau() {
+        let (b, h) = (1280, 720);
+        let bild = beispiel::bild(&["08/01/2022 16:38:13"], b, h, 1);
+        let g = bild_lesen(&bild, b, h, &Schrift::default(), None, &dc_ocr::OCR_REGION, None);
+        let zeile = &g.zeilen[0].0;
+        let s = Schrift::default();
+        // passender Text: je Kasten ein Zeichen
+        let z = Zuordnung::neu(&s, zeile, "08/01/2022 16:38:13");
+        assert!(z.passt);
+        let zeichen: String = z.kaesten.iter().map(|(_, c)| *c).collect();
+        assert_eq!(zeichen, "08/01/202216:38:13");
+        // ein Zeichen zu viel: passt nicht, die Kästen bleiben ohne Zeichen
+        let z = Zuordnung::neu(&s, zeile, "08/01/2022 16:38:134");
+        assert!(!z.passt && z.kaesten.len() == 18 && z.kaesten.iter().all(|(_, c)| *c == ' '));
+        let tr = Uebersetzer::neu(dp_l10n::Sprache::De);
+        assert!(passt_nicht(&tr, "08/01/2022 16:38:134", zeile).contains("nur 18 Kästen"));
+        // ohne Eingabe: die Erkennung (noch nichts gelernt → „?“)
+        let z = Zuordnung::neu(&s, zeile, "");
+        assert!(z.passt && z.kaesten.iter().all(|(_, c)| *c == '?'));
     }
 
     #[test]

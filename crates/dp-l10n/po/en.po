@@ -926,8 +926,14 @@ msgstr "Read GPS from the overlay"
 msgid "Für Kameras, die Tempo und Position nur ins Bild schreiben: liest die Einblendung (OCR)."
 msgstr "For cameras that only write speed and position into the picture: reads the overlay (OCR)."
 
-msgid "Der Player lernt die Schrift der Kamera: Eine Zeile einmal richtig eintippen und „Lernen“ drücken – für Zeichen, die nicht dazugehören, „?“ eingeben. Danach die ganze Fahrt lesen."
-msgstr "The player learns the camera's font: type one line correctly once and press “Learn” – enter “?” for characters that do not belong. Then read the whole trip."
+msgid "Manche Kameras speichern Position und Tempo nur als Text im Bild. Der Player lernt dafür die Schrift der Kamera: Eine Zeile genau so abtippen, wie sie im Bild steht (Leerzeichen sind egal), und „Lernen“ drücken. Die Zeichen unter den Kästen zeigen vorher, was wohin gehört; ist ein Kasten kein Zeichen, dafür „?“ tippen. Sobald Tempo oder Position erkannt werden, „Ganze Fahrt lesen“ – daraus wird die GPS-Spur."
+msgstr "Some cameras store position and speed only as text in the picture. For this, the player learns the camera's font: type one line exactly as it appears in the picture (spaces don't matter) and press “Learn”. The characters below the boxes show beforehand what goes where; if a box is not a character, type “?” for it. As soon as speed or position are recognised, use “Read whole trip” – this becomes the GPS track."
+
+msgid "Text der Zeile eintippen"
+msgstr "Type the text of the line"
+
+msgid "Passt – die Zeichen unter den Kästen zeigen, was „Lernen“ übernimmt."
+msgstr "Fits – the characters below the boxes show what “Learn” will take over."
 
 msgid "Aktuelles Bild lesen"
 msgstr "Read current frame"
@@ -953,9 +959,6 @@ msgstr "No values recognised yet."
 msgid "Das Lesen ganzer Fahrten braucht FFmpeg."
 msgstr "Reading whole trips needs FFmpeg."
 
-msgid "{n} Zeichen"
-msgstr "{n} characters"
-
 msgid "{n} Sekunde mit Werten gelesen"
 msgstr "{n} second with values read"
 
@@ -965,8 +968,11 @@ msgstr "{n} seconds with values read"
 msgid "{n} Muster gelernt"
 msgstr "{n} patterns learnt"
 
-msgid "{t} Zeichen eingegeben, {b} im Bild – für Zeichen, die nicht dazugehören, „?“ eingeben."
-msgstr "{t} characters entered, {b} in the picture – enter “?” for characters that do not belong."
+msgid "{t} Zeichen eingegeben, aber nur {b} Kästen im Bild – hier laufen Zeichen zusammen. Eine andere Schrift-Art wählen oder ein anderes Bild lesen."
+msgstr "{t} characters entered but only {b} boxes in the picture – characters run together here. Choose a different font type or read a different frame."
+
+msgid "{t} Zeichen eingegeben, {b} Kästen im Bild – das geht nicht auf. Fehlt ein Zeichen? Ist ein Kasten kein Zeichen (Störung), dafür „?“ eingeben."
+msgstr "{t} characters entered, {b} boxes in the picture – that does not add up. Is a character missing? If a box is not a character (noise), enter “?” for it."
 
 msgid "Ganze Fahrt lesen ({n} Datei, 1 Bild je Sekunde)"
 msgstr "Read whole trip ({n} file, 1 frame per second)"

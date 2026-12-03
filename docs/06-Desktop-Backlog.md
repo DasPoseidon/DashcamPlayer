@@ -260,3 +260,9 @@ Ohne echte Clips mit der Demo möglich (Zuschnitt braucht echte Clips).
     stimmt die Zahl in der Rückfrage, verschwinden nur gesicherte Dateien, bleiben ungesicherte und Fotos? Unter
     Windows: werden schreibgeschützte (RO) Dateien gelöscht? Kamera danach: nimmt sie normal auf, fehlen keine
     Ordner? „Begleitdateien schreiben“: liegen `.gps.json` neben den Front-Videos, stört das die Kamera?
+25. OCR lernen mit einer Kamera, die GPS nur einblendet (Clip, an dem das Lernen bisher an „58 im Bild“
+    scheiterte): „GPS aus der Einblendung lesen“. Sitzen die Kästen über der Zeile um die Zeichen (je Zeichen ein
+    Kasten, Nachbarn abwechselnd grün/blau)? Zeile abtippen – steht „Passt“ und stehen die Zeichen unter den
+    richtigen Kästen (besonders „:“, „/“, „.“ und schmale Zeichen wie „1“ und „I“)? Nach „Lernen“ ein anderes Bild
+    lesen: Wird die Zeile richtig erkannt? Wenn nicht: Bildschirmfoto des Dialogs in den Bericht, aber ohne echte
+    Koordinaten zu veröffentlichen (Bericht nur lokal bzw. Koordinaten schwärzen).
