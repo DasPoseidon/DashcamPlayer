@@ -605,17 +605,11 @@ msgstr "{n} event"
 msgid "{n} Ereignisse"
 msgstr "{n} events"
 
-
 msgid "Vergleichen"
 msgstr "Compare"
 
-
 msgid "Durchfahrten vergleichen"
 msgstr "Compare passes"
-
-
-
-
 
 msgid "Erlaubt"
 msgstr "Limit"
@@ -926,14 +920,44 @@ msgstr "Read GPS from the overlay"
 msgid "Für Kameras, die Tempo und Position nur ins Bild schreiben: liest die Einblendung (OCR)."
 msgstr "For cameras that only write speed and position into the picture: reads the overlay (OCR)."
 
-msgid "Manche Kameras speichern Position und Tempo nur als Text im Bild. Der Player lernt dafür die Schrift der Kamera: Eine Zeile genau so abtippen, wie sie im Bild steht (Leerzeichen sind egal), und „Lernen“ drücken. Die Zeichen unter den Kästen zeigen vorher, was wohin gehört; ist ein Kasten kein Zeichen, dafür „?“ tippen. Sobald Tempo oder Position erkannt werden, „Ganze Fahrt lesen“ – daraus wird die GPS-Spur."
-msgstr "Some cameras store position and speed only as text in the picture. For this, the player learns the camera's font: type one line exactly as it appears in the picture (spaces don't matter) and press “Learn”. The characters below the boxes show beforehand what goes where; if a box is not a character, type “?” for it. As soon as speed or position are recognised, use “Read whole trip” – this becomes the GPS track."
+msgid "Manche Kameras speichern Position und Tempo nur als Text im Bild. Der Player lernt dafür die Schrift der Kamera: Unter der Zeile steht für jedes Zeichen, das er noch nicht kennt, ein „?“ – einfach lostippen. Jedes getippte Zeichen ersetzt das ausgewählte (darunter groß zu sehen) und springt weiter; gleich aussehende Stellen füllt der Player dabei selbst aus (grün). Dann „Lernen“. Sobald Tempo oder Position erkannt werden, die Fahrt oder alle Fahrten lesen – daraus wird die GPS-Spur."
+msgstr "Some cameras store position and speed only as text in the picture. For this, the player learns the camera's font: below the line there is a “?” for every character it does not know yet – just start typing. Each typed character replaces the selected one (shown large below) and moves on; the player fills in places that look the same by itself (green). Then “Learn”. As soon as speed or position are recognised, read the trip or all trips – this becomes the GPS track."
 
-msgid "Text der Zeile eintippen"
-msgstr "Type the text of the line"
+msgid "Alle Fahrten lesen ({n} Datei ohne GPS)"
+msgstr "Read all trips ({n} file without GPS)"
 
-msgid "Passt – die Zeichen unter den Kästen zeigen, was „Lernen“ übernimmt."
-msgstr "Fits – the characters below the boxes show what “Learn” will take over."
+msgid "Alle Fahrten lesen ({n} Dateien ohne GPS)"
+msgstr "Read all trips ({n} files without GPS)"
+
+msgid "Alle Aufnahmen der Bibliothek ohne GPS, für deren Bildgröße eine Schrift gelernt ist; schon gelesene werden übersprungen."
+msgstr "All recordings in the library without GPS whose picture size has a learned font; those already read are skipped."
+
+msgid "Noch nichts eingetippt – erst die Zeichen der Zeile eintippen."
+msgstr "Nothing typed yet – type the characters of the line first."
+
+msgid "Zeichen {n} von {m}"
+msgstr "Character {n} of {m}"
+
+msgid "Zurück"
+msgstr "Back"
+
+msgid "Weiter"
+msgstr "Next"
+
+msgid "Kein Zeichen"
+msgstr "Not a character"
+
+msgid "Dieser Teil ist kein Zeichen (Störung) und wird nicht gelernt."
+msgstr "This part is not a character (noise) and will not be learned."
+
+msgid "Gehört zum Zeichen davor"
+msgstr "Belongs to previous character"
+
+msgid "Ein Zeichen ist in mehrere Teile zerfallen (z. B. ein „:“): diesen Teil mit dem Zeichen davor verbinden."
+msgstr "A character has broken into several parts (e.g. a “:”): join this part with the character before it."
+
+msgid "Tippen ersetzt das ausgewählte Zeichen, Pfeiltasten wählen, Rücktaste löscht."
+msgstr "Typing replaces the selected character, arrow keys select, backspace deletes."
 
 msgid "Aktuelles Bild lesen"
 msgstr "Read current frame"
@@ -943,9 +967,6 @@ msgstr "No frame – play a trip first."
 
 msgid "Keine Einblendung gefunden. Eine andere Schrift-Art wählen oder ein anderes Bild."
 msgstr "No overlay found. Choose another text style or another frame."
-
-msgid "Erkannt"
-msgstr "Recognised"
 
 msgid "Lernen"
 msgstr "Learn"
@@ -967,12 +988,6 @@ msgstr "{n} seconds with values read"
 
 msgid "{n} Muster gelernt"
 msgstr "{n} patterns learnt"
-
-msgid "{t} Zeichen eingegeben, aber nur {b} Kästen im Bild – hier laufen Zeichen zusammen. Eine andere Schrift-Art wählen oder ein anderes Bild lesen."
-msgstr "{t} characters entered but only {b} boxes in the picture – characters run together here. Choose a different font type or read a different frame."
-
-msgid "{t} Zeichen eingegeben, {b} Kästen im Bild – das geht nicht auf. Fehlt ein Zeichen? Ist ein Kasten kein Zeichen (Störung), dafür „?“ eingeben."
-msgstr "{t} characters entered, {b} boxes in the picture – that does not add up. Is a character missing? If a box is not a character (noise), enter “?” for it."
 
 msgid "Ganze Fahrt lesen ({n} Datei, 1 Bild je Sekunde)"
 msgstr "Read whole trip ({n} file, 1 frame per second)"
@@ -1868,14 +1883,11 @@ msgstr "Telemetry as .gps.json next to the videos, only where none exists yet."
 msgid "Prüft, was schon in der Bibliothek liegt …"
 msgstr "Checking what is already in the library …"
 
-
 msgid "Endgültig löschen"
 msgstr "Delete permanently"
 
 msgid "Nichts zu löschen – keine gesicherte Aufnahme liegt schon in der Bibliothek."
 msgstr "Nothing to delete – no protected recording is in the library yet."
-
-
 
 msgid "{n} Datei ({g}) von der Karte löschen?"
 msgstr "Delete {n} file ({g}) from the card?"

@@ -3865,6 +3865,11 @@ impl eframe::App for App {
                         .collect()
                 })
                 .unwrap_or_default();
+            if d.alle.is_none() {
+                d.alle = Some(
+                    crate::ocr::ordner().map(|o| crate::ocr::kandidaten(bib, &self.schriften, &o)).unwrap_or_default(),
+                );
+            }
             let region = crate::ocr::region(&bib.fahrten);
             if let Some(crate::ocr::Wunsch::Auffrischen) =
                 d.zeigen(&ctx, &tr, bild, &mut self.schriften, &region, &clips)

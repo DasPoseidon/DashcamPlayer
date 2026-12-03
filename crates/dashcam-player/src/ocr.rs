@@ -356,54 +356,168 @@ pub struct Dialog {
     gelesen: Option<Gelesen>,
     /// Bild, aus dem gelesen wurde (RGBA, Breite, Höhe).
     bild: Option<(std::sync::Arc<Vec<u8>>, u32, u32)>,
-    eingaben: Vec<String>,
-    /// Je Zeile: welche Kästen zu welchen Zeichen werden (für die aktuelle Eingabe).
-    zuordnungen: Vec<Option<Zuordnung>>,
+    /// Je Zeile die Eingabe Zeichen für Zeichen.
+    eingaben: Vec<Eingabe>,
     texturen: Vec<Option<egui::TextureHandle>>,
     /// Ganzes Bild verkleinert, zum Aufziehen des Lesebereichs.
     vorschau: Option<egui::TextureHandle>,
     meldung: Option<(String, bool)>,
+    /// Laufender Lauf und Zahl seiner Dateien.
     #[cfg(feature = "ffmpeg")]
-    lauf: Option<Lauf>,
+    lauf: Option<(Lauf, usize)>,
+    /// Dateien aller Fahrten, die sich lesen lassen ([`kandidaten`]); `None` = neu bestimmen (das Hauptfenster
+    /// füllt es).
+    pub alle: Option<Vec<OcrClip>>,
 }
 
-/// Vorschau für eine Zeile: Kästen (im Bild) mit dem Zeichen, das ihnen zugeordnet wird – aus der Eingabe `text`,
-/// ohne Eingabe aus der Erkennung. `passt = false`: Die Eingabe lässt sich den Kästen nicht zuordnen.
-#[derive(Clone)]
-struct Zuordnung {
-    text: String,
-    kaesten: Vec<(Kasten, char)>,
-    passt: bool,
+/// Ein Teil der Zeile in der Eingabe.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Zelle {
+    /// Noch unbekannt („?“).
+    Offen,
+    /// Vom Player erkannt – aus der gelernten Schrift oder weil es wie ein schon getipptes Zeichen aussieht.
+    Vorschlag(char),
+    /// Vom Nutzer getippt.
+    Getippt(char),
+    /// Bruchstück: gehört zum Zeichen davor.
+    Dazu,
+    /// Kein Zeichen (Störung), wird nicht gelernt.
+    Weg,
 }
 
-impl Zuordnung {
-    fn neu(schrift: &Schrift, zeile: &Zeile, text: &str) -> Self {
-        let (z, zeichen, passt) = if text.trim().is_empty() {
-            let (t, laeufe) = schrift.lesen(zeile);
-            (zeile.vereint(&laeufe), t, true)
-        } else {
-            match schrift.zuordnen(zeile, text).and_then(|l| zeile.vereint(&l)) {
-                Some(z) => (Some(z), text.to_string(), true),
-                None => (None, String::new(), false),
-            }
-        };
-        let kaesten = match z {
-            Some(z) => z.zeichen.into_iter().zip(zeichen.chars().filter(|c| !c.is_whitespace())).collect(),
-            None => zeile.zeichen.iter().map(|k| (*k, ' ')).collect(),
-        };
-        Self { text: text.to_string(), kaesten, passt }
+/// Bis zu diesem Abstand ([`Schrift::bestes`]) schlägt der Player ein gerade getipptes Zeichen für eine andere
+/// Stelle vor.
+const VORSCHLAG_BIS: f32 = 0.1;
+
+/// Eingabe einer Zeile: je Teil der Zeile eine Zelle; getippt wird in die ausgewählte.
+#[derive(Clone, Debug, PartialEq)]
+struct Eingabe {
+    zellen: Vec<Zelle>,
+    auswahl: usize,
+}
+
+impl Eingabe {
+    /// Aus der Erkennung: erkannte Zeichen als Vorschlag, Bruchstücke eines Zeichens als „Dazu“.
+    fn aus(schrift: &Schrift, zeile: &Zeile) -> Self {
+        let (t, laeufe) = schrift.lesen(zeile);
+        let mut zellen = Vec::with_capacity(zeile.glyphen.len());
+        for (c, l) in t.chars().filter(|c| !c.is_whitespace()).zip(laeufe) {
+            zellen.push(if c == '?' { Zelle::Offen } else { Zelle::Vorschlag(c) });
+            zellen.extend(std::iter::repeat_n(Zelle::Dazu, l.saturating_sub(1)));
+        }
+        Self { zellen, auswahl: 0 }
     }
-}
 
-/// Meldung, wenn die Eingabe nicht zu den Kästen einer Zeile passt.
-fn passt_nicht(tr: &Uebersetzer, eingabe: &str, zeile: &Zeile) -> String {
-    let t = eingabe.chars().filter(|c| !c.is_whitespace()).count();
-    let b = zeile.glyphen.len();
-    let werte = [("t", t.to_string()), ("b", b.to_string())];
-    if t > b {
-        tr.tf("{t} Zeichen eingegeben, aber nur {b} Kästen im Bild – hier laufen Zeichen zusammen. Eine andere Schrift-Art wählen oder ein anderes Bild lesen.", &werte)
-    } else {
-        tr.tf("{t} Zeichen eingegeben, {b} Kästen im Bild – das geht nicht auf. Fehlt ein Zeichen? Ist ein Kasten kein Zeichen (Störung), dafür „?“ eingeben.", &werte)
+    /// Je Zeichen: erste Zelle und Zahl der Zellen.
+    fn laeufe(&self) -> Vec<(usize, usize)> {
+        let mut aus: Vec<(usize, usize)> = Vec::new();
+        for (i, z) in self.zellen.iter().enumerate() {
+            match (z, aus.last_mut()) {
+                (Zelle::Dazu, Some(l)) => l.1 += 1,
+                _ => aus.push((i, 1)),
+            }
+        }
+        aus
+    }
+
+    /// Erste Zelle des Zeichens, zu dem Zelle `i` gehört.
+    fn anfang(&self, mut i: usize) -> usize {
+        while i > 0 && self.zellen[i] == Zelle::Dazu {
+            i -= 1;
+        }
+        i
+    }
+
+    /// Zeichen der Zelle `i` (für Text und Lernen); `None` = unbekannt, kein Zeichen oder Bruchstück.
+    fn zeichen(&self, i: usize) -> Option<char> {
+        match self.zellen[i] {
+            Zelle::Getippt(c) | Zelle::Vorschlag(c) => Some(c),
+            _ => None,
+        }
+    }
+
+    /// Nächstes Zeichen nach Zelle `i` (Bruchstücke übersprungen); am Ende bleibt es bei `i`.
+    fn naechstes(&self, i: usize) -> usize {
+        (i + 1..self.zellen.len()).find(|j| self.zellen[*j] != Zelle::Dazu).unwrap_or(i)
+    }
+
+    /// Zeichen eintippen: ersetzt das ausgewählte und geht weiter.
+    fn tippen(&mut self, c: char) {
+        if let Some(z) = self.zellen.get_mut(self.auswahl) {
+            *z = if c == '?' { Zelle::Offen } else { Zelle::Getippt(c) };
+            self.auswahl = self.naechstes(self.auswahl);
+        }
+    }
+
+    /// Rücktaste: das Zeichen davor wieder „?“ (am Ende der Zeile, wo die Auswahl nach dem Tippen stehen bleibt,
+    /// das letzte).
+    fn zurueck(&mut self) {
+        let a = self.anfang(self.auswahl);
+        let am_ende = self.naechstes(a) == a && matches!(self.zellen.get(a), Some(Zelle::Getippt(_)));
+        let ziel = if am_ende || a == 0 { a } else { self.anfang(a - 1) };
+        if let Some(z) = self.zellen.get_mut(ziel) {
+            *z = Zelle::Offen;
+            self.auswahl = ziel;
+        }
+    }
+
+    /// Ausgewählten Teil als kein Zeichen bzw. als Bruchstück des Zeichens davor markieren, dann weiter.
+    fn markieren(&mut self, z: Zelle) {
+        if self.auswahl < self.zellen.len() && (z != Zelle::Dazu || self.auswahl > 0) {
+            self.zellen[self.auswahl] = z;
+            self.auswahl = self.naechstes(self.auswahl);
+        }
+    }
+
+    /// Die Zeile mit vereinten Bruchstücken und der Text zum Lernen („?“ = nicht lernen).
+    fn zum_lernen(&self, zeile: &Zeile) -> Option<(Zeile, String)> {
+        let l = self.laeufe();
+        let v = zeile.vereint(&l.iter().map(|(_, n)| *n).collect::<Vec<_>>())?;
+        Some((v, l.iter().map(|(i, _)| self.zeichen(*i).unwrap_or('?')).collect()))
+    }
+
+    /// Vorschläge erneuern: Was getippt ist, auf gleich aussehende Stellen übertragen (dazu die gelernte Schrift).
+    fn vorschlagen(&mut self, schrift: &Schrift, zeile: &Zeile) {
+        let l = self.laeufe();
+        let Some(v) = zeile.vereint(&l.iter().map(|(_, n)| *n).collect::<Vec<_>>()) else { return };
+        let getippt: String = l
+            .iter()
+            .map(|(i, _)| match self.zellen[*i] {
+                Zelle::Getippt(c) => c,
+                _ => '?',
+            })
+            .collect();
+        let mut s = schrift.clone();
+        if s.lernen(&v, &getippt).is_err() {
+            return;
+        }
+        // Vorschlag aus der gelernten Schrift wie beim Lesen; aus gerade Getipptem nur, wenn es fast gleich aussieht
+        // (mit nur einem Muster je Zeichen läge sonst z. B. eine „6“ nah genug an einer „8“)
+        for ((i, _), g) in l.iter().zip(&v.glyphen) {
+            if matches!(self.zellen[*i], Zelle::Offen | Zelle::Vorschlag(_)) {
+                let neu = match (schrift.zeichen(g), s.bestes(g)) {
+                    (Some(c), _) => Some(c),
+                    (None, Some((c, d))) if d <= VORSCHLAG_BIS => Some(c),
+                    _ => None,
+                };
+                self.zellen[*i] = neu.map_or(Zelle::Offen, Zelle::Vorschlag);
+            }
+        }
+    }
+
+    /// Text der Eingabe (unbekannt = „?“, mit den Leerzeichen der Zeile).
+    fn text(&self, zeile: &Zeile) -> String {
+        let mut t = String::new();
+        for (i, _) in self.laeufe() {
+            if self.zellen[i] == Zelle::Weg {
+                continue;
+            }
+            if zeile.leer_vor.get(i).copied().unwrap_or(false) && !t.is_empty() {
+                t.push(' ');
+            }
+            t.push(self.zeichen(i).unwrap_or('?'));
+        }
+        t
     }
 }
 
@@ -433,12 +547,12 @@ impl Dialog {
             gelesen: None,
             bild: None,
             eingaben: Vec::new(),
-            zuordnungen: Vec::new(),
             texturen: Vec::new(),
             vorschau: None,
             meldung: None,
             #[cfg(feature = "ffmpeg")]
             lauf: None,
+            alle: None,
         }
     }
 
@@ -447,37 +561,20 @@ impl Dialog {
         let Some((rgba, b, h)) = &self.bild else { return };
         let schrift = schriften.fuer(*b, *h);
         let g = bild_lesen(rgba, *b as usize, *h as usize, &schrift, self.art, region, schriften.bereich(*b, *h));
-        // Eingaben nur dort neu vorbelegen, wo sich die Zeilen geändert haben
-        // noch nichts erkannt → leeres Feld statt lauter „?“ (der Nutzer tippt die Zeile ab)
-        let neu: Vec<String> = g
-            .zeilen
-            .iter()
-            .map(|(_, t)| if t.chars().all(|c| c == '?' || c.is_whitespace()) { String::new() } else { t.clone() })
-            .collect();
+        // Eingabe aus der Erkennung; die Auswahl bleibt, wenn die Zeilen gleich geblieben sind
+        let neu: Vec<Eingabe> = g.zeilen.iter().map(|(z, _)| Eingabe::aus(&schrift, z)).collect();
         if self.eingaben.len() != neu.len() {
-            self.eingaben = neu;
             self.texturen = vec![None; g.zeilen.len()];
+            self.eingaben = neu;
         } else {
-            for (e, n) in self.eingaben.iter_mut().zip(neu) {
-                if e.contains('?') || e.is_empty() {
-                    *e = n;
+            for (e, mut n) in self.eingaben.iter_mut().zip(neu) {
+                if n.zellen.len() == e.zellen.len() {
+                    n.auswahl = e.auswahl;
                 }
+                *e = n;
             }
         }
         self.gelesen = Some(g);
-        self.zuordnungen.clear();
-    }
-
-    /// Vorschau der Zuordnung für Zeile `i` (neu berechnet, wenn sich die Eingabe geändert hat).
-    fn zuordnung(&mut self, i: usize, schriften: &Schriften) -> Option<Zuordnung> {
-        let (Some(g), Some((_, b, h))) = (&self.gelesen, &self.bild) else { return None };
-        let (zeile, _) = g.zeilen.get(i)?;
-        let eingabe = self.eingaben.get(i)?;
-        self.zuordnungen.resize(g.zeilen.len(), None);
-        if self.zuordnungen[i].as_ref().is_none_or(|z| z.text != *eingabe) {
-            self.zuordnungen[i] = Some(Zuordnung::neu(&schriften.fuer(*b, *h), zeile, eingabe));
-        }
-        self.zuordnungen[i].clone()
     }
 
     /// Ausschnitt einer Zeile als Textur (mit etwas Rand).
@@ -639,7 +736,7 @@ impl Dialog {
             .vscroll(true)
             .max_height((ctx.content_rect().height() - 80.0).max(200.0))
             .show(ctx, |ui| {
-                ui.label(RichText::new(tr.t("Manche Kameras speichern Position und Tempo nur als Text im Bild. Der Player lernt dafür die Schrift der Kamera: Eine Zeile genau so abtippen, wie sie im Bild steht (Leerzeichen sind egal), und „Lernen“ drücken. Die Zeichen unter den Kästen zeigen vorher, was wohin gehört; ist ein Kasten kein Zeichen, dafür „?“ tippen. Sobald Tempo oder Position erkannt werden, „Ganze Fahrt lesen“ – daraus wird die GPS-Spur.")).weak());
+                ui.label(RichText::new(tr.t("Manche Kameras speichern Position und Tempo nur als Text im Bild. Der Player lernt dafür die Schrift der Kamera: Unter der Zeile steht für jedes Zeichen, das er noch nicht kennt, ein „?“ – einfach lostippen. Jedes getippte Zeichen ersetzt das ausgewählte (darunter groß zu sehen) und springt weiter; gleich aussehende Stellen füllt der Player dabei selbst aus (grün). Dann „Lernen“. Sobald Tempo oder Position erkannt werden, die Fahrt oder alle Fahrten lesen – daraus wird die GPS-Spur.")).weak());
                 ui.horizontal(|ui| {
                     if ui.add_enabled(bild.is_some(), egui::Button::new(tr.t("Aktuelles Bild lesen"))).clicked()
                         && let Some(b) = bild
@@ -663,6 +760,7 @@ impl Dialog {
                     });
                     if self.art != vorher {
                         self.eingaben.clear();
+                        self.texturen.clear();
                         self.lesen(schriften, region);
                     }
                 });
@@ -680,36 +778,18 @@ impl Dialog {
                 }
                 let bereich = self.bild.as_ref().and_then(|(_, b, h)| schriften.bereich(*b, *h));
                 neuer_bereich = self.vorschau_zeigen(ui, tr, &g, bereich);
-                for (i, (zeile, erkannt)) in g.zeilen.iter().enumerate() {
+                let bh = self.bild.as_ref().map(|(_, b, h)| (*b, *h));
+                for (i, (zeile, _)) in g.zeilen.iter().enumerate() {
                     ui.separator();
-                    let zuordnung = self.zuordnung(i, schriften);
-                    if let Some(t) = self.textur(ui.ctx(), i) {
-                        zeile_zeichnen(ui, &t, zeile, zuordnung.as_ref());
+                    let Some(t) = self.textur(ui.ctx(), i) else { continue };
+                    let Some(e) = self.eingaben.get_mut(i) else { continue };
+                    let id = ui.make_persistent_id(("ocr-eingabe", i));
+                    let (geaendert, lernen_jetzt) = zeile_bearbeiten(ui, tr, &t, zeile, e, id, i == 0);
+                    if geaendert && let Some((b, h)) = bh {
+                        e.vorschlagen(&schriften.fuer(b, h), zeile);
                     }
-                    ui.label(RichText::new(format!("{}: {erkannt}", tr.t("Erkannt"))).monospace());
-                    ui.horizontal(|ui| {
-                        let eingabe = &mut self.eingaben[i];
-                        ui.add(
-                            egui::TextEdit::singleline(eingabe)
-                                .font(egui::TextStyle::Monospace)
-                                .hint_text(tr.t("Text der Zeile eintippen"))
-                                .desired_width((ui.available_width() - 90.0).max(200.0)),
-                        );
-                        if ui.button(tr.t("Lernen")).clicked() {
-                            lernen = Some(i);
-                        }
-                    });
-                    match zuordnung {
-                        Some(z) if !z.passt => {
-                            ui.label(
-                                RichText::new(passt_nicht(tr, &z.text, zeile))
-                                    .color(crate::farben::fb(ui, crate::zeitleiste::ORANGE)),
-                            );
-                        }
-                        Some(z) if !z.text.trim().is_empty() => {
-                            ui.label(RichText::new(tr.t("Passt – die Zeichen unter den Kästen zeigen, was „Lernen“ übernimmt.")).weak());
-                        }
-                        _ => {}
+                    if lernen_jetzt {
+                        lernen = Some(i);
                     }
                 }
                 if let Some((m, fehler)) = &self.meldung {
@@ -741,33 +821,39 @@ impl Dialog {
                 #[cfg(feature = "ffmpeg")]
                 {
                     let erkannt = l.kmh.is_some() || l.lat.is_some();
+                    let mut starten: Option<(Vec<OcrClip>, Option<Aufbereitung>)> = None;
                     match &self.lauf {
                         None => {
-                            let knopf = egui::Button::new(tr.tn(
-                                "Ganze Fahrt lesen ({n} Datei, 1 Bild je Sekunde)",
-                                "Ganze Fahrt lesen ({n} Dateien, 1 Bild je Sekunde)",
-                                clips.len(),
-                            ));
-                            if ui.add_enabled(erkannt && !clips.is_empty(), knopf).clicked()
-                                && let (Some(_), Some(ziel)) = (&self.bild, ordner())
-                            {
-                                self.lauf = Some(Lauf::starten(
-                                    clips.to_vec(),
-                                    schriften.alle.clone(),
-                                    Some(g.art),
-                                    *region,
-                                    schriften.bereiche.clone(),
-                                    ziel,
-                                    ui.ctx(),
+                            ui.horizontal_wrapped(|ui| {
+                                let knopf = egui::Button::new(tr.tn(
+                                    "Ganze Fahrt lesen ({n} Datei, 1 Bild je Sekunde)",
+                                    "Ganze Fahrt lesen ({n} Dateien, 1 Bild je Sekunde)",
+                                    clips.len(),
                                 ));
-                            }
+                                if ui.add_enabled(erkannt && !clips.is_empty(), knopf).clicked() {
+                                    starten = Some((clips.to_vec(), Some(g.art)));
+                                }
+                                let alle = self.alle.as_deref().unwrap_or(&[]);
+                                let knopf = egui::Button::new(tr.tn(
+                                    "Alle Fahrten lesen ({n} Datei ohne GPS)",
+                                    "Alle Fahrten lesen ({n} Dateien ohne GPS)",
+                                    alle.len(),
+                                ));
+                                if ui
+                                    .add_enabled(!alle.is_empty(), knopf)
+                                    .on_hover_text(tr.t("Alle Aufnahmen der Bibliothek ohne GPS, für deren Bildgröße eine Schrift gelernt ist; schon gelesene werden übersprungen."))
+                                    .clicked()
+                                {
+                                    starten = Some((alle.to_vec(), None));
+                                }
+                            });
                         }
-                        Some(lauf) => {
+                        Some((lauf, n)) => {
                             let s = lauf.stand();
                             let anteil = if s.gesamt_s > 0.0 { (s.fertig_s / s.gesamt_s) as f32 } else { 0.0 };
                             ui.add(egui::ProgressBar::new(anteil).text(tr.tf(
                                 "{n} von {m} Dateien",
-                                &[("n", s.dateien.to_string()), ("m", clips.len().to_string())],
+                                &[("n", s.dateien.to_string()), ("m", n.to_string())],
                             )));
                             if let Some(f) = &s.fehler {
                                 ui.label(RichText::new(f).color(crate::farben::fb(ui, crate::zeitleiste::ROT)).small());
@@ -782,11 +868,26 @@ impl Dialog {
                                     false,
                                 ));
                                 self.lauf = None;
+                                self.alle = None;
                                 wunsch = Some(Wunsch::Auffrischen);
                             } else if ui.button(tr.t("Abbrechen")).clicked() {
                                 self.lauf = None;
+                                self.alle = None;
                             }
                         }
+                    }
+                    if let (Some((dateien, art)), Some(ziel)) = (starten, ordner()) {
+                        let n = dateien.len();
+                        let lauf = Lauf::starten(
+                            dateien,
+                            schriften.alle.clone(),
+                            art,
+                            *region,
+                            schriften.bereiche.clone(),
+                            ziel,
+                            ui.ctx(),
+                        );
+                        self.lauf = Some((lauf, n));
                     }
                 }
                 #[cfg(not(feature = "ffmpeg"))]
@@ -815,12 +916,17 @@ impl Dialog {
             return;
         };
         let Some((zeile, _)) = g.zeilen.get(i) else { return };
+        let Some((v, text)) = eingabe.zum_lernen(zeile) else { return };
+        if text.chars().all(|c| c == '?') {
+            self.meldung = Some((tr.t("Noch nichts eingetippt – erst die Zeichen der Zeile eintippen.").into(), true));
+            return;
+        }
         let (b, h) = (*b, *h);
         let mut s = schriften.fuer(b, h);
-        let neu = match s.lernen(zeile, eingabe) {
+        let neu = match s.lernen(&v, &text) {
             Ok(n) => n,
-            Err(_) => {
-                self.meldung = Some((passt_nicht(tr, eingabe, zeile), true));
+            Err(e) => {
+                self.meldung = Some((e, true));
                 return;
             }
         };
@@ -829,44 +935,220 @@ impl Dialog {
             Ok(()) => (tr.tn("{n} Muster gelernt", "{n} Muster gelernt", neu), false),
             Err(e) => (e, true),
         });
+        self.alle = None;
         self.lesen(schriften, region);
     }
 }
 
-/// Ausschnitt einer Zeile zeigen, darüber die Kästen der Zeichen (abwechselnd gefärbt, damit man Nachbarn
-/// unterscheidet) und darunter das zugeordnete Zeichen.
-fn zeile_zeichnen(ui: &mut egui::Ui, t: &egui::TextureHandle, zeile: &Zeile, zuordnung: Option<&Zuordnung>) {
-    let groesse = egui::vec2(t.resolution()[0] as f32, t.resolution()[1] as f32);
-    let f = (ui.available_width() / groesse.x).min(3.0);
-    let schrift = egui::FontId::monospace(12.0);
-    let unten = ui.fonts_mut(|fo| fo.row_height(&schrift)) + 2.0;
-    let (rect, _) = ui.allocate_exact_size(groesse * f + egui::vec2(0.0, unten), egui::Sense::hover());
-    let bild = egui::Rect::from_min_size(rect.min, groesse * f);
-    let p = ui.painter_at(rect);
-    p.image(t.id(), bild, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
-    let Some(z) = zuordnung else { return };
-    let (x0, y0) = ursprung(&zeile.kasten);
-    let punkt = |x: usize, y: usize| bild.min + egui::vec2((x - x0) as f32 * f, (y - y0) as f32 * f);
-    // auf dem Videobild: kräftige Farben; darunter die Zeichen in der Farbe des Kastens, passend zum Thema
-    let farben = if z.passt {
-        [crate::zeitleiste::GRUEN, egui::Color32::from_rgb(80, 170, 255)]
-    } else {
-        [crate::zeitleiste::ORANGE; 2]
-    };
-    for (n, (k, c)) in z.kaesten.iter().enumerate() {
-        let farbe = farben[n % 2];
-        let r = egui::Rect::from_min_max(punkt(k.x0, k.y0), punkt(k.x1, k.y1));
-        p.rect_stroke(r, 0.0, egui::Stroke::new(1.0, farbe), egui::StrokeKind::Outside);
-        if *c != ' ' {
-            p.text(
-                egui::pos2(r.center().x, bild.bottom() + 1.0),
-                egui::Align2::CENTER_TOP,
-                c,
-                schrift.clone(),
-                crate::farben::fb(ui, farbe),
-            );
+/// Farbe und Text, mit denen eine Zelle gezeigt wird.
+fn zelle_text(ui: &egui::Ui, z: Zelle) -> (String, egui::Color32) {
+    let v = ui.visuals();
+    match z {
+        Zelle::Getippt(c) => (c.to_string(), v.strong_text_color()),
+        Zelle::Vorschlag(c) => (c.to_string(), crate::farben::fb(ui, crate::zeitleiste::GRUEN)),
+        Zelle::Offen | Zelle::Dazu => ("?".into(), v.weak_text_color()),
+        Zelle::Weg => ("-".into(), v.weak_text_color()),
+    }
+}
+
+/// Eine Zeile bearbeiten: Ausschnitt aus dem Bild, darunter je Zeichen das getippte, erkannte oder „?“; das
+/// ausgewählte ist markiert und darunter groß zu sehen. Tippen ersetzt es, Pfeiltasten wählen, Rücktaste löscht;
+/// ein Klick in die Zeile wählt das Zeichen dort. Rückgabe: (Eingabe geändert, „Lernen“ gedrückt).
+fn zeile_bearbeiten(
+    ui: &mut egui::Ui,
+    tr: &Uebersetzer,
+    t: &egui::TextureHandle,
+    zeile: &Zeile,
+    e: &mut Eingabe,
+    id: egui::Id,
+    erste: bool,
+) -> (bool, bool) {
+    let n = e.zellen.len().min(zeile.zeichen.len());
+    if n == 0 {
+        return (false, false);
+    }
+    e.auswahl = e.auswahl.min(n - 1);
+    let (tw, th) = (t.resolution()[0] as f32, t.resolution()[1] as f32);
+    let f = (ui.available_width() / tw).min(3.0);
+    let schrift = egui::FontId::monospace(14.0);
+    let reihe = ui.fonts_mut(|fo| fo.row_height(&schrift)) + 4.0;
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(tw * f, th * f + reihe), egui::Sense::hover());
+    let antwort = ui.interact(rect, id, egui::Sense::click());
+    let bild = egui::Rect::from_min_size(rect.min, egui::vec2(tw * f, th * f));
+    let (ox, oy) = ursprung(&zeile.kasten);
+    let x_bild = |x: usize| bild.min.x + x.saturating_sub(ox) as f32 * f;
+    let mut geaendert = false;
+    if antwort.clicked() {
+        antwort.request_focus();
+        if let Some(pos) = antwort.interact_pointer_pos() {
+            let abstand = |i: usize| ((x_bild(zeile.zeichen[i].x0) + x_bild(zeile.zeichen[i].x1)) / 2.0 - pos.x).abs();
+            e.auswahl = (0..n).min_by(|a, b| abstand(*a).total_cmp(&abstand(*b))).unwrap_or(0);
         }
     }
+    if erste && ui.memory(|m| m.focused().is_none()) {
+        antwort.request_focus();
+    }
+    let fokus = antwort.has_focus();
+    if fokus {
+        ui.memory_mut(|m| {
+            m.set_focus_lock_filter(
+                id,
+                egui::EventFilter { horizontal_arrows: true, vertical_arrows: false, tab: false, escape: false },
+            )
+        });
+        for ev in ui.input(|i| i.events.clone()) {
+            match ev {
+                egui::Event::Text(s) => {
+                    for c in s.chars().filter(|c| !c.is_whitespace()) {
+                        e.tippen(c);
+                        geaendert = true;
+                    }
+                }
+                egui::Event::Key { key, pressed: true, .. } => match key {
+                    egui::Key::ArrowLeft => e.auswahl = e.auswahl.saturating_sub(1),
+                    egui::Key::ArrowRight => e.auswahl = (e.auswahl + 1).min(n - 1),
+                    egui::Key::Home => e.auswahl = 0,
+                    egui::Key::End => e.auswahl = n - 1,
+                    egui::Key::Backspace => {
+                        e.zurueck();
+                        geaendert = true;
+                    }
+                    egui::Key::Delete => {
+                        e.zellen[e.auswahl] = Zelle::Offen;
+                        geaendert = true;
+                    }
+                    _ => {}
+                },
+                _ => {}
+            }
+        }
+    }
+    let auswahl_farbe = ui.visuals().selection.stroke.color;
+    let p = ui.painter_at(rect);
+    p.image(t.id(), bild, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+    // Auswahl: Hintergrund unter dem Zeichen und ein schmaler Strich am unteren Bildrand – nichts über der Schrift
+    let k = zeile.zeichen[e.auswahl];
+    let (a, b) = (x_bild(k.x0), x_bild(k.x1).max(x_bild(k.x0) + 6.0));
+    let mitte = (a + b) / 2.0;
+    let halb = (b - a).max(reihe * 0.6) / 2.0;
+    p.rect_filled(
+        egui::Rect::from_min_max(
+            egui::pos2(mitte - halb, bild.bottom() + 1.0),
+            egui::pos2(mitte + halb, rect.bottom()),
+        ),
+        2.0,
+        ui.visuals().selection.bg_fill,
+    );
+    p.rect_filled(
+        egui::Rect::from_min_max(egui::pos2(a, bild.bottom() - 2.0), egui::pos2(b, bild.bottom())),
+        0.0,
+        auswahl_farbe,
+    );
+    for (i, l) in e.laeufe() {
+        if i >= n {
+            break;
+        }
+        let k = zeile.zeichen[i..(i + l).min(n)].iter().fold(zeile.zeichen[i], |a, k| Kasten {
+            x0: a.x0.min(k.x0),
+            y0: a.y0.min(k.y0),
+            x1: a.x1.max(k.x1),
+            y1: a.y1.max(k.y1),
+        });
+        let (text, farbe) = zelle_text(ui, e.zellen[i]);
+        p.text(
+            egui::pos2((x_bild(k.x0) + x_bild(k.x1)) / 2.0, bild.bottom() + 2.0),
+            egui::Align2::CENTER_TOP,
+            text,
+            schrift.clone(),
+            farbe,
+        );
+    }
+    if fokus {
+        p.rect_stroke(rect, 2.0, egui::Stroke::new(1.0, auswahl_farbe), egui::StrokeKind::Outside);
+    }
+    let _ = oy;
+    ui.label(RichText::new(e.text(zeile)).monospace().weak());
+    // Großansicht: das ausgewählte Zeichen mit etwas Umgebung
+    let mut lernen = false;
+    ui.horizontal(|ui| {
+        let a = e.anfang(e.auswahl);
+        let l = e.laeufe().into_iter().find(|(i, _)| *i == a).map_or(1, |(_, l)| l);
+        let k = zeile.zeichen[a..(a + l).min(n)].iter().fold(zeile.zeichen[a], |s, k| Kasten {
+            x0: s.x0.min(k.x0),
+            y0: s.y0.min(k.y0),
+            x1: s.x1.max(k.x1),
+            y1: s.y1.max(k.y1),
+        });
+        let rand = (zeile.kasten.y1 - zeile.kasten.y0) * 3 / 4;
+        let (x0, x1) = (k.x0.saturating_sub(rand).max(ox), (k.x1 + rand).min(ox + tw as usize));
+        let hoehe = 110.0;
+        let s = hoehe / th;
+        let breite = x1.saturating_sub(x0).max(1) as f32 * s;
+        let (r, _) = ui.allocate_exact_size(egui::vec2(breite, hoehe + 6.0), egui::Sense::hover());
+        let uv = egui::Rect::from_min_max(
+            egui::pos2((x0 - ox) as f32 / tw, 0.0),
+            egui::pos2((x1 - ox) as f32 / tw, 1.0),
+        );
+        let p = ui.painter();
+        p.image(t.id(), egui::Rect::from_min_size(r.min, egui::vec2(breite, hoehe)), uv, egui::Color32::WHITE);
+        let gewaehlt = zeile.zeichen[e.auswahl];
+        let (ga, gb) = (
+            r.min.x + gewaehlt.x0.saturating_sub(x0) as f32 * s,
+            r.min.x + gewaehlt.x1.saturating_sub(x0) as f32 * s,
+        );
+        p.rect_filled(
+            egui::Rect::from_min_max(egui::pos2(ga, r.min.y + hoehe + 2.0), egui::pos2(gb, r.min.y + hoehe + 6.0)),
+            0.0,
+            auswahl_farbe,
+        );
+        ui.vertical(|ui| {
+            let (text, farbe) = zelle_text(ui, e.zellen[a]);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(text).monospace().size(40.0).color(farbe));
+                ui.label(tr.tf(
+                    "Zeichen {n} von {m}",
+                    &[("n", (e.auswahl + 1).to_string()), ("m", n.to_string())],
+                ));
+            });
+            let mut zurueck_fokus = false;
+            ui.horizontal_wrapped(|ui| {
+                if ui.button(tr.t("Zurück")).clicked() {
+                    e.auswahl = e.auswahl.saturating_sub(1);
+                    zurueck_fokus = true;
+                }
+                if ui.button(tr.t("Weiter")).clicked() {
+                    e.auswahl = (e.auswahl + 1).min(n - 1);
+                    zurueck_fokus = true;
+                }
+                if ui
+                    .button(tr.t("Kein Zeichen"))
+                    .on_hover_text(tr.t("Dieser Teil ist kein Zeichen (Störung) und wird nicht gelernt."))
+                    .clicked()
+                {
+                    e.markieren(Zelle::Weg);
+                    geaendert = true;
+                    zurueck_fokus = true;
+                }
+                if ui
+                    .add_enabled(e.auswahl > 0, egui::Button::new(tr.t("Gehört zum Zeichen davor")))
+                    .on_hover_text(tr.t("Ein Zeichen ist in mehrere Teile zerfallen (z. B. ein „:“): diesen Teil mit dem Zeichen davor verbinden."))
+                    .clicked()
+                {
+                    e.markieren(Zelle::Dazu);
+                    geaendert = true;
+                    zurueck_fokus = true;
+                }
+                if ui.button(tr.t("Lernen")).clicked() {
+                    lernen = true;
+                }
+            });
+            if zurueck_fokus {
+                ui.memory_mut(|m| m.request_focus(id));
+            }
+            ui.label(RichText::new(tr.t("Tippen ersetzt das ausgewählte Zeichen, Pfeiltasten wählen, Rücktaste löscht.")).weak().small());
+        });
+    });
+    (geaendert, lernen)
 }
 
 /// Für Bildschirmfotos (`--fenster ocr`): ein synthetisches Bild mit Einblendung (Beispielschrift).
@@ -907,25 +1189,38 @@ mod tests {
     }
 
     #[test]
-    fn zuordnung_fuer_die_vorschau() {
+    fn eingabe_zeichen_fuer_zeichen() {
         let (b, h) = (1280, 720);
         let bild = beispiel::bild(&["08/01/2022 16:38:13"], b, h, 1);
         let g = bild_lesen(&bild, b, h, &Schrift::default(), None, &dc_ocr::OCR_REGION, None);
         let zeile = &g.zeilen[0].0;
         let s = Schrift::default();
-        // passender Text: je Kasten ein Zeichen
-        let z = Zuordnung::neu(&s, zeile, "08/01/2022 16:38:13");
-        assert!(z.passt);
-        let zeichen: String = z.kaesten.iter().map(|(_, c)| *c).collect();
-        assert_eq!(zeichen, "08/01/202216:38:13");
-        // ein Zeichen zu viel: passt nicht, die Kästen bleiben ohne Zeichen
-        let z = Zuordnung::neu(&s, zeile, "08/01/2022 16:38:134");
-        assert!(!z.passt && z.kaesten.len() == 18 && z.kaesten.iter().all(|(_, c)| *c == ' '));
-        let tr = Uebersetzer::neu(dp_l10n::Sprache::De);
-        assert!(passt_nicht(&tr, "08/01/2022 16:38:134", zeile).contains("nur 18 Kästen"));
-        // ohne Eingabe: die Erkennung (noch nichts gelernt → „?“)
-        let z = Zuordnung::neu(&s, zeile, "");
-        assert!(z.passt && z.kaesten.iter().all(|(_, c)| *c == '?'));
+        // ohne Schrift: lauter „?“
+        let mut e = Eingabe::aus(&s, zeile);
+        assert_eq!(e.zellen.len(), 18);
+        assert_eq!(e.text(zeile), "?????????? ????????");
+        // Datum tippen: gleich aussehende Zeichen der Uhrzeit füllt der Player selbst
+        for c in "08/01/2022".chars() {
+            e.tippen(c);
+            e.vorschlagen(&s, zeile);
+        }
+        assert_eq!(e.auswahl, 10);
+        assert_eq!(e.text(zeile), "08/01/2022 1???8?1?", "„6“, „:“ und „3“ kommen im Datum nicht vor");
+        assert_eq!(e.zellen[10], Zelle::Vorschlag('1'));
+        // Rücktaste: das letzte getippte Zeichen wieder „?“ – es sieht aber aus wie die übrigen „2“ (Vorschlag)
+        e.zurueck();
+        e.vorschlagen(&s, zeile);
+        assert_eq!(e.auswahl, 9);
+        assert_eq!(e.zellen[9], Zelle::Vorschlag('2'));
+        // Bruchstück und Störung: Teil 3 zum Zeichen davor, Teil 4 kein Zeichen
+        e.auswahl = 3;
+        e.markieren(Zelle::Dazu);
+        assert_eq!(e.auswahl, 4);
+        e.markieren(Zelle::Weg);
+        assert_eq!(e.laeufe().len(), 17);
+        let (v, text) = e.zum_lernen(zeile).unwrap();
+        assert_eq!(v.glyphen.len(), 17);
+        assert_eq!(text, "08/?/20221???8?1?");
     }
 
     #[test]

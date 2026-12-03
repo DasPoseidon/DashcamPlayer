@@ -261,8 +261,10 @@ Ohne echte Clips mit der Demo möglich (Zuschnitt braucht echte Clips).
     Windows: werden schreibgeschützte (RO) Dateien gelöscht? Kamera danach: nimmt sie normal auf, fehlen keine
     Ordner? „Begleitdateien schreiben“: liegen `.gps.json` neben den Front-Videos, stört das die Kamera?
 25. OCR lernen mit einer Kamera, die GPS nur einblendet (Clip, an dem das Lernen bisher an „58 im Bild“
-    scheiterte): „GPS aus der Einblendung lesen“. Sitzen die Kästen über der Zeile um die Zeichen (je Zeichen ein
-    Kasten, Nachbarn abwechselnd grün/blau)? Zeile abtippen – steht „Passt“ und stehen die Zeichen unter den
-    richtigen Kästen (besonders „:“, „/“, „.“ und schmale Zeichen wie „1“ und „I“)? Nach „Lernen“ ein anderes Bild
-    lesen: Wird die Zeile richtig erkannt? Wenn nicht: Bildschirmfoto des Dialogs in den Bericht, aber ohne echte
-    Koordinaten zu veröffentlichen (Bericht nur lokal bzw. Koordinaten schwärzen).
+    scheiterte): „GPS aus der Einblendung lesen“. Steht unter der Zeile je Zeichen ein „?“, lässt es sich direkt
+    lostippen (ohne vorher zu klicken), erscheint das ausgewählte Zeichen darunter groß? Füllt der Player beim
+    Tippen gleich aussehende Stellen grün aus, und stimmen diese Vorschläge? Klick in die Zeile wählt das Zeichen
+    dort, Pfeiltasten und Rücktaste wie erwartet? Zerfallene Zeichen (z. B. „:“ als zwei Teile) mit „Gehört zum
+    Zeichen davor“ verbinden. Nach „Lernen“ ein anderes Bild lesen: richtig erkannt? Dann „Alle Fahrten lesen“:
+    stimmt die Zahl der Dateien, erscheinen danach Spuren auf der Karte? Bildschirmfotos nur ohne echte
+    Koordinaten in den Bericht.
