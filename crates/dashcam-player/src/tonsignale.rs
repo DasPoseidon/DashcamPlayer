@@ -1,0 +1,190 @@
+//! Laute Stellen und Hupen aus dem Ton (L-12): je Datei ein Profil im Hintergrund berechnen (Ton dekodieren,
+//! 16 kHz mono) und im Zwischenspeicher ablegen (`ton/<Schlüssel>.json`); die Stellen selbst kommen daraus mit
+//! den eingestellten Schwellen – ändern sie sich, wird nichts neu ausgewertet.
+
+use dc_analyse::ton::{TonArt, TonProfil, TonSchwellen, ereignisse};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, channel};
+
+/// Abtastrate für die Auswertung (Band bis 4 kHz).
+#[cfg(feature = "ffmpeg")]
+const RATE: u32 = 16_000;
+
+/// Gefundene Stellen: Zeit ab Fahrtbeginn (s) und Art.
+pub type Stellen = Vec<(f64, TonArt)>;
+
+/// Auswertung der Dateien einer Perspektive.
+pub struct TonSignale {
+    /// Welche Dateien (Pfad, Beginn in der Fahrt) – zum Erkennen, ob noch die richtige Auswertung läuft.
+    pub dateien: Vec<(PathBuf, f64)>,
+    empfang: Receiver<(usize, TonProfil)>,
+    profile: Vec<Option<TonProfil>>,
+    abbrechen: Arc<AtomicBool>,
+    /// Zuletzt gefundene Stellen: für welche Schwellen und wie viele fertige Profile.
+    gefunden: Option<(TonSchwellen, usize, Stellen)>,
+}
+
+impl TonSignale {
+    /// Auswertung starten; fertige Profile kommen aus `ordner` (Zwischenspeicher), die übrigen werden berechnet.
+    pub fn starten(dateien: Vec<(PathBuf, f64)>, ordner: Option<PathBuf>, ctx: &egui::Context) -> Self {
+        let (senden, empfang) = channel();
+        let abbrechen = Arc::new(AtomicBool::new(false));
+        let (liste, halt, ctx) =
+            (dateien.iter().map(|d| d.0.clone()).collect::<Vec<_>>(), abbrechen.clone(), ctx.clone());
+        let _ = std::thread::Builder::new().name("ton-signale".into()).spawn(move || {
+            for (i, p) in liste.iter().enumerate() {
+                if halt.load(Ordering::Relaxed) {
+                    return;
+                }
+                let profil = profil_holen(p, ordner.as_deref()).unwrap_or_default();
+                if senden.send((i, profil)).is_err() {
+                    return;
+                }
+                ctx.request_repaint();
+            }
+        });
+        let n = dateien.len();
+        Self { dateien, empfang, profile: vec![None; n], abbrechen, gefunden: None }
+    }
+
+    /// Fertige Profile abholen; `(fertig, gesamt)`.
+    pub fn stand(&mut self) -> (usize, usize) {
+        while let Ok((i, p)) = self.empfang.try_recv() {
+            self.profile[i] = Some(p);
+        }
+        (self.profile.iter().filter(|p| p.is_some()).count(), self.profile.len())
+    }
+
+    /// Stellen in der Fahrt (s ab Fahrtbeginn), zeitlich sortiert; nur neu gesucht, wenn Profile dazugekommen sind
+    /// oder sich die Schwellen geändert haben.
+    pub fn stellen(&mut self, s: &TonSchwellen) -> &[(f64, TonArt)] {
+        let fertig = self.stand().0;
+        if self.gefunden.as_ref().is_none_or(|(a, n, _)| a != s || *n != fertig) {
+            self.gefunden = Some((*s, fertig, self.suchen(s)));
+        }
+        &self.gefunden.as_ref().expect("eben gesetzt").2
+    }
+
+    fn suchen(&self, s: &TonSchwellen) -> Stellen {
+        let mut v: Stellen = self
+            .profile
+            .iter()
+            .zip(&self.dateien)
+            .filter_map(|(p, (_, start))| Some((p.as_ref()?, *start)))
+            .flat_map(|(p, start)| ereignisse(p, s).into_iter().map(move |e| (start + e.t_s, e.art)))
+            .collect();
+        v.sort_by(|a, b| a.0.total_cmp(&b.0));
+        v
+    }
+}
+
+impl Drop for TonSignale {
+    fn drop(&mut self) {
+        self.abbrechen.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Profil aus dem Zwischenspeicher oder neu berechnet (und dann abgelegt). Dateien ohne Ton: leeres Profil.
+fn profil_holen(video: &Path, ordner: Option<&Path>) -> Option<TonProfil> {
+    let ablage = ordner.zip(dp_bibliothek::schluessel(video)).map(|(o, k)| o.join(format!("{k:016x}.json")));
+    if let Some(a) = &ablage
+        && let Some(p) = std::fs::read_to_string(a).ok().and_then(|t| serde_json::from_str(&t).ok())
+    {
+        return Some(p);
+    }
+    let profil = berechnen(video)?;
+    if let Some(a) = &ablage {
+        let _ = a.parent().map(std::fs::create_dir_all);
+        let tmp = a.with_extension("json.tmp");
+        if std::fs::write(&tmp, serde_json::to_string(&profil).unwrap_or_default()).is_ok() {
+            let _ = std::fs::rename(tmp, a);
+        }
+    }
+    Some(profil)
+}
+
+#[cfg(feature = "ffmpeg")]
+fn berechnen(video: &Path) -> Option<TonProfil> {
+    let Ok(datei) = dp_wiedergabe::tondatei::TonDatei::oeffnen(video, RATE, 1) else { return None };
+    let Some(mut datei) = datei else { return Some(TonProfil::default()) };
+    let mut bauer = dc_analyse::ton::ProfilBauer::neu(RATE);
+    while let Ok(Some((_, proben))) = datei.naechstes() {
+        bauer.hinzufuegen(&proben);
+    }
+    Some(bauer.fertig())
+}
+
+#[cfg(not(feature = "ffmpeg"))]
+fn berechnen(_: &Path) -> Option<TonProfil> {
+    None
+}
+
+/// Ordner im Zwischenspeicher.
+pub fn ordner() -> Option<PathBuf> {
+    crate::pfade::cache().map(|c| c.join("ton"))
+}
+
+#[cfg(all(test, feature = "ffmpeg"))]
+mod tests {
+    use super::*;
+    use std::process::Command;
+
+    #[test]
+    fn hupe_im_clip_finden_und_zwischenspeichern() {
+        let d = std::env::temp_dir().join(format!("dp-tonsignale-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let clip = d.join("hupe.mp4");
+        // 12 s leises Rauschen, bei 6 s eine Hupe (440 + 550 Hz, 1 s)
+        let ok = Command::new("ffmpeg")
+            .args([
+                "-hide_banner",
+                "-v",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "anoisesrc=color=brown:amplitude=0.02:duration=12",
+            ])
+            .args([
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:duration=1",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=550:duration=1",
+            ])
+            .args([
+                "-filter_complex",
+                "[1][2]amix=inputs=2,volume=4,adelay=6000|6000[h];[0][h]amix=inputs=2:duration=first:normalize=0",
+                "-c:a",
+                "aac",
+            ])
+            .arg(&clip)
+            .status()
+            .is_ok_and(|s| s.success());
+        if !ok {
+            eprintln!("ffmpeg fehlt – Test übersprungen");
+            return;
+        }
+        let ablage = d.join("ton");
+        let ctx = egui::Context::default();
+        let mut s = TonSignale::starten(vec![(clip.clone(), 100.0)], Some(ablage.clone()), &ctx);
+        let beginn = std::time::Instant::now();
+        while s.stand().0 < 1 && beginn.elapsed().as_secs() < 20 {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let stellen = s.stellen(&TonSchwellen::default()).to_vec();
+        let hupe = stellen.iter().find(|(_, a)| matches!(a, TonArt::Hupe { .. }));
+        assert!(hupe.is_some_and(|(t, _)| (t - 106.0).abs() < 0.3), "{stellen:?}");
+        // abgelegt: ein zweiter Lauf liest das Profil aus dem Zwischenspeicher
+        assert_eq!(std::fs::read_dir(&ablage).unwrap().count(), 1);
+        let p = profil_holen(&clip, Some(&ablage)).unwrap();
+        assert!(p.pegel_db.len() >= 115, "{}", p.pegel_db.len());
+        std::fs::remove_dir_all(d).unwrap();
+    }
+}

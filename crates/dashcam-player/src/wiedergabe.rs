@@ -125,7 +125,7 @@ impl Wiedergabe {
         }
     }
 
-    /// Hat die Fahrt Dateien, aus denen Ton kommen kann?
+    /// Hat die Fahrt Dateien, aus denen Ton kommen kann (und ist die Ausgabe eingebaut)?
     pub fn ton_moeglich(&self) -> bool {
         cfg!(feature = "ton") && !self.ton_quellen.is_empty()
     }
@@ -133,6 +133,14 @@ impl Wiedergabe {
     /// Perspektiven, deren Ton wählbar ist, und die gewählte.
     pub fn ton_rollen(&self) -> (Vec<Rolle>, usize) {
         (self.ton_quellen.iter().map(|(r, _)| *r).collect(), self.ton_wahl)
+    }
+
+    /// Dateien (Pfad, Beginn in der Fahrt) der Perspektive, deren Ton gewählt ist.
+    pub fn ton_dateien(&self) -> Vec<(PathBuf, f64)> {
+        self.ton_quellen
+            .get(self.ton_wahl)
+            .map(|(_, d)| d.iter().map(|(p, s, _)| (p.clone(), *s)).collect())
+            .unwrap_or_default()
     }
 
     /// Ton einer anderen Perspektive hören.

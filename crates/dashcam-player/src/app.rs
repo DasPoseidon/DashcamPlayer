@@ -99,6 +99,8 @@ pub struct App {
     historie: dp_einsendung::Historie,
     /// OCR-Rückfall (L-6.5): Dialog und gelernte Schriften.
     ocr: Option<crate::ocr::Dialog>,
+    /// Laute Stellen und Hupen der gewählten Fahrt (L-12), im Hintergrund ausgewertet.
+    tonsignale: Option<crate::tonsignale::TonSignale>,
     schriften: crate::ocr::Schriften,
     /// Im nächsten Bild zu dieser Fahrt und Stelle (s ab Fahrtbeginn) wechseln.
     zur_stelle: Option<(usize, f64)>,
@@ -208,6 +210,7 @@ impl App {
                 crate::pfade::daten().filter(|_| !start.ohne_einstellungen).map(|d| d.join("einsendungen.json")),
             ),
             ocr: (start.fenster.as_deref() == Some("ocr")).then(crate::ocr::Dialog::neu),
+            tonsignale: None,
             schriften: crate::ocr::Schriften::laden(if start.ohne_einstellungen {
                 None
             } else {
@@ -882,6 +885,12 @@ impl App {
             {
                 arbeit(ui, tr.tf("Tempolimits {n} von {m}", &[("n", n.to_string()), ("m", m.to_string())]));
             }
+            if let Some(s) = &mut self.tonsignale {
+                let (n, m) = s.stand();
+                if n < m {
+                    arbeit(ui, tr.tf("Ton auswerten {n} von {m}", &[("n", n.to_string()), ("m", m.to_string())]));
+                }
+            }
             #[cfg(feature = "online-karte")]
             if let Some(a) = &self.offline_auftrag {
                 use crate::offline::Zustand;
@@ -1289,11 +1298,11 @@ impl App {
                     &mut e.automatik.karten_erkennen,
                     tr.t("Eingesteckte Speicherkarten erkennen und Import anbieten"),
                 );
-                ui.checkbox(&mut e.automatik.vorschlaege, tr.t("Interessante Stellen vorschlagen"));
                 ui.checkbox(
                     &mut e.automatik.ortsnamen,
                     tr.t("Start- und Zielort der Fahrten aus der Offline-Karte bestimmen"),
                 );
+                ui.checkbox(&mut e.automatik.vorschlaege, tr.t("Interessante Stellen vorschlagen"));
                 if e.automatik.vorschlaege {
                     ui.indent("signale", |ui| {
                         ui.checkbox(&mut e.signale.g_spitze, tr.t("G-Kraft-Spitze"));
@@ -1302,6 +1311,27 @@ impl App {
                         ui.horizontal(|ui| {
                             ui.checkbox(&mut e.signale.ueberschreitung, tr.t("Tempoüberschreitung ab"));
                             ui.add(egui::DragValue::new(&mut e.signale.ueber_ab_kmh).range(5.0..=60.0).speed(1.0).suffix(" km/h"));
+                        });
+                        // Ton: wertet die Tonspur der Fahrt im Hintergrund aus (einmal je Datei, zwischengespeichert)
+                        let hinweis = tr.t("Wertet den Ton der gewählten Fahrt im Hintergrund aus (einmal je Datei).");
+                        ui.horizontal(|ui| {
+                            ui.checkbox(&mut e.signale.laut, tr.t("Laute Stelle im Ton ab")).on_hover_text(hinweis);
+                            ui.add(
+                                egui::DragValue::new(&mut e.signale.ton_schwellen.laut_ueber_db)
+                                    .range(6.0..=40.0)
+                                    .speed(0.5)
+                                    .suffix(" dB"),
+                            )
+                            .on_hover_text(tr.t("über dem Grundpegel der Umgebung"));
+                        });
+                        ui.horizontal(|ui| {
+                            ui.checkbox(&mut e.signale.hupe, tr.t("Hupe oder Signalton ab")).on_hover_text(hinweis);
+                            ui.add(
+                                egui::DragValue::new(&mut e.signale.ton_schwellen.hupe_ab_s)
+                                    .range(0.1..=3.0)
+                                    .speed(0.05)
+                                    .suffix(" s"),
+                            );
                         });
                     });
                 }
@@ -1909,6 +1939,17 @@ impl eframe::App for App {
             l.pruefen(fahrt, toleranz);
         }
         let limit_jetzt = self.limits.as_ref().and_then(|l| l.bei(fahrt, t));
+        // Ton auswerten (laute Stellen, Hupen) – nur wenn Vorschläge und eines der Ton-Signale an sind
+        if self.einstellungen.automatik.vorschlaege && self.einstellungen.signale.ton() && cfg!(feature = "ffmpeg") {
+            let dateien = w.ton_dateien();
+            if !dateien.is_empty() && self.tonsignale.as_ref().is_none_or(|s| s.dateien != dateien) {
+                let ordner =
+                    if self.einstellungen.automatik.zwischenspeicher { crate::tonsignale::ordner() } else { None };
+                self.tonsignale = Some(crate::tonsignale::TonSignale::starten(dateien, ordner, &ctx));
+            }
+        } else {
+            self.tonsignale = None;
+        }
 
         // ---- rechts: Karte, Telemetrie, Ereignisse
         let mut sprung = None;
@@ -2092,7 +2133,12 @@ impl eframe::App for App {
                                 ui.heading(tr.t("Vorschläge"));
                                 let lz: Vec<f64> = self.lesezeichen.alle.iter().map(|l| l.zeit_s).collect();
                                 let ueber = self.limits.as_ref().map(|l| l.ueber().to_vec()).unwrap_or_default();
-                                let liste = kandidaten(fahrt, &self.einstellungen.signale, &ueber, &self.verworfen, &lz);
+                                let ton = match &mut self.tonsignale {
+                                    Some(s) => s.stellen(&self.einstellungen.signale.ton_schwellen).to_vec(),
+                                    None => Vec::new(),
+                                };
+                                let liste =
+                                    kandidaten(fahrt, &self.einstellungen.signale, &ueber, &ton, &self.verworfen, &lz);
                                 if liste.is_empty() {
                                     ui.label(RichText::new(tr.t("Keine Vorschläge.")).weak());
                                 }
@@ -2102,6 +2148,14 @@ impl eframe::App for App {
                                         VArt::Ueberschreitung { um_kmh, limit_kmh } => tr.tf(
                                             "{um} km/h zu schnell (erlaubt {g})",
                                             &[("um", tr.zahl(*um_kmh, 0)), ("g", tr.zahl(*limit_kmh, 0))],
+                                        ),
+                                        VArt::Ton(dc_analyse::ton::TonArt::Laut { ueber_db }) => tr.tf(
+                                            "Laute Stelle (+{db} dB)",
+                                            &[("db", tr.zahl(f64::from(*ueber_db), 0))],
+                                        ),
+                                        VArt::Ton(dc_analyse::ton::TonArt::Hupe { dauer_s }) => tr.tf(
+                                            "Hupe oder Signalton ({s} s)",
+                                            &[("s", tr.zahl(f64::from(*dauer_s), 1))],
                                         ),
                                     };
                                     ui.horizontal_wrapped(|ui| {

@@ -38,7 +38,7 @@ in der Tabelle mit „(Windows)“ ergänzen, z. B. „erledigt (Windows)“.
 | D-8 | offen | Nachtest nach den Korrekturen aus dem Bericht 2026-12-02 |
 | D-9 | offen | Portable Ausgaben (AppImage, Windows-ZIP, Einzel-EXE) ausprobieren |
 | D-10 | offen | OCR-Rückfall mit echten Clips ohne eingebettete Telemetrie |
-| D-11 | offen | Ton echter Clips: hörbar, synchron zum Bild, über Dateigrenzen; Zeitversatz je Perspektive |
+| D-11 | offen | Ton echter Clips: hörbar, synchron zum Bild, über Dateigrenzen; Zeitversatz je Perspektive; laute Stellen/Hupen |
 
 ### D-1 Leistung mit echter Hardware
 
@@ -153,7 +153,7 @@ Fahrtenliste fehlt die Karte). Ohne solche Clips: „blockiert: keine Clips ohne
 ### D-11 Ton (Linux oder Windows)
 
 Braucht Clips mit Tonspur (Viofo/Novatek fast immer; Tesla meist ohne) und Lautsprecher oder Kopfhörer – ohne
-hörbare Ausgabe nur Punkt 4 und „Ohr nicht geprüft“ vermerken.
+hörbare Ausgabe nur Punkte 4 und 5 und „Ohr nicht geprüft“ vermerken.
 1. Fahrt mit Ton abspielen: In der Leiste unten „Ton“ an, Lautstärke-Regler. Ist der Ton zu hören, ohne Knacken
    oder Aussetzer? Taste **M** schaltet ihn aus und wieder an.
 2. Synchron? An einer Stelle mit deutlichem Geräusch (Tür, Blinker, Schlagloch) Bild und Ton vergleichen – Versatz
@@ -162,5 +162,9 @@ hörbare Ausgabe nur Punkt 4 und „Ohr nicht geprüft“ vermerken.
    Mehrere Perspektiven mit Ton: rechts neben dem Regler die Perspektive wechseln.
    Zeitversatz (Rechtsklick ins Bild einer Perspektive, „Zeitversatz“ in ms): Lässt sich ein Versatz zwischen Front
    und Heck damit ausgleichen? Welcher Wert passt bei der eigenen Kamera (bleibt er über mehrere Fahrten gleich)?
-4. Ohne Ausgabegerät (z. B. VM ohne Ton): erscheint im Hinweis am Schalter „Keine Tonausgabe: …“, läuft das Bild
+4. Laute Stellen und Hupen (Einstellungen → „Interessante Stellen vorschlagen“, darunter „Laute Stelle im Ton“ und
+   „Hupe oder Signalton“): Fahrten mit bekannten Geräuschen öffnen. Erscheinen sie unter „Vorschläge“ (Statusleiste
+   zeigt „Ton auswerten n von m“)? Zählen: echte Treffer, Fehlalarme (was war es – Blinker, Musik, Wind, Schlagloch?),
+   übersehene Stellen; ggf. Schwellen ändern und notieren, welche besser passen. Dauer der Auswertung je Minute Video.
+5. Ohne Ausgabegerät (z. B. VM ohne Ton): erscheint im Hinweis am Schalter „Keine Tonausgabe: …“, läuft das Bild
    weiter? Meldungen auf der Konsole notieren.

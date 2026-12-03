@@ -1,6 +1,7 @@
-//! Vorschläge für interessante Stellen (L-12): Kandidaten aus der Telemetrie, die der Nutzer übernimmt
+//! Vorschläge für interessante Stellen (L-12): Kandidaten aus Telemetrie und Ton, die der Nutzer übernimmt
 //! (→ Lesezeichen) oder verwirft. Verworfene merkt sich der Player dauerhaft (Kamerazeit, Datenordner).
 
+use dc_analyse::ton::{TonArt, TonSchwellen};
 use dp_bibliothek::{Fahrt, FahrtEreignisArt};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -15,11 +16,32 @@ pub struct Signale {
     pub ueberschreitung: bool,
     /// Ab so viel über dem Limit (km/h) gilt eine Überschreitung als Vorschlag.
     pub ueber_ab_kmh: f64,
+    /// Laute Stellen im Ton (Knall, Schlag) – braucht eine Auswertung des Tons im Hintergrund.
+    pub laut: bool,
+    /// Hupen und andere Signaltöne.
+    pub hupe: bool,
+    pub ton_schwellen: TonSchwellen,
 }
 
 impl Default for Signale {
     fn default() -> Self {
-        Self { g_spitze: true, bremsen: true, ausweichen: true, ueberschreitung: true, ueber_ab_kmh: 20.0 }
+        Self {
+            g_spitze: true,
+            bremsen: true,
+            ausweichen: true,
+            ueberschreitung: true,
+            ueber_ab_kmh: 20.0,
+            laut: true,
+            hupe: true,
+            ton_schwellen: TonSchwellen::default(),
+        }
+    }
+}
+
+impl Signale {
+    /// Braucht einer der Vorschläge die Auswertung des Tons?
+    pub fn ton(&self) -> bool {
+        self.laut || self.hupe
     }
 }
 
@@ -35,6 +57,7 @@ pub struct Vorschlag {
 pub enum Art {
     Ereignis(FahrtEreignisArt),
     Ueberschreitung { um_kmh: f64, limit_kmh: f64 },
+    Ton(TonArt),
 }
 
 /// Kandidaten einer Fahrt, zeitlich sortiert, ohne verworfene und ohne solche, an denen schon ein Lesezeichen
@@ -43,6 +66,7 @@ pub fn kandidaten(
     fahrt: &Fahrt,
     signale: &Signale,
     ueber: &[dp_tempolimit::Ueberschreitung],
+    ton: &[(f64, TonArt)],
     verworfen: &Verworfen,
     lesezeichen: &[f64],
 ) -> Vec<Vorschlag> {
@@ -63,6 +87,14 @@ pub fn kandidaten(
             art: Art::Ueberschreitung { um_kmh: u.um_kmh, limit_kmh: u.limit_kmh },
         }));
     }
+    v.extend(
+        ton.iter()
+            .filter(|(_, a)| match a {
+                TonArt::Laut { .. } => signale.laut,
+                TonArt::Hupe { .. } => signale.hupe,
+            })
+            .map(|(t, a)| Vorschlag { t_s: *t, art: Art::Ton(*a) }),
+    );
     v.retain(|k| {
         let zeit = fahrt.start_s + k.t_s;
         !verworfen.enthaelt(zeit) && !lesezeichen.iter().any(|l| (l - zeit).abs() <= 5.0)
@@ -127,24 +159,32 @@ mod tests {
         ];
         let d = std::env::temp_dir().join(format!("dp-vorschlaege-{}", std::process::id()));
         let mut verworfen = Verworfen::laden(Some(d.join("v.json")));
-        let alle = kandidaten(&f, &s, &ueber, &verworfen, &[]);
+        let alle = kandidaten(&f, &s, &ueber, &[], &verworfen, &[]);
         // Demo: starkes Bremsen + eine deutliche Überschreitung (die kleine zählt nicht)
         assert!(alle.iter().any(|k| matches!(k.art, Art::Ereignis(FahrtEreignisArt::StarkesBremsen { .. }))));
         assert_eq!(alle.iter().filter(|k| matches!(k.art, Art::Ueberschreitung { .. })).count(), 1);
         // verwerfen wirkt dauerhaft
         verworfen.hinzufuegen(f.start_s + 20.0).unwrap();
         let neu = Verworfen::laden(Some(d.join("v.json")));
-        assert_eq!(kandidaten(&f, &s, &ueber, &neu, &[]).len(), alle.len() - 1);
+        assert_eq!(kandidaten(&f, &s, &ueber, &[], &neu, &[]).len(), alle.len() - 1);
         // Lesezeichen in der Nähe verdeckt den Vorschlag
         let bremsen = alle.iter().find(|k| matches!(k.art, Art::Ereignis(_))).unwrap().t_s;
-        assert_eq!(kandidaten(&f, &s, &ueber, &neu, &[f.start_s + bremsen + 2.0]).len(), alle.len() - 2);
+        assert_eq!(kandidaten(&f, &s, &ueber, &[], &neu, &[f.start_s + bremsen + 2.0]).len(), alle.len() - 2);
         // Signal aus
         let ohne = Signale { bremsen: false, ueberschreitung: false, ..s };
         assert!(
-            kandidaten(&f, &ohne, &ueber, &neu, &[])
+            kandidaten(&f, &ohne, &ueber, &[], &neu, &[])
                 .iter()
                 .all(|k| !matches!(k.art, Art::Ereignis(FahrtEreignisArt::StarkesBremsen { .. })))
         );
+        // Ton: Hupe und laute Stelle, einzeln abschaltbar
+        let ton = [(50.0, TonArt::Hupe { dauer_s: 0.8 }), (60.0, TonArt::Laut { ueber_db: 20.0 })];
+        let mit = kandidaten(&f, &s, &[], &ton, &neu, &[]);
+        assert!(mit.iter().any(|k| k.art == Art::Ton(ton[0].1)) && mit.iter().any(|k| k.art == Art::Ton(ton[1].1)));
+        let ohne_hupe = Signale { hupe: false, ..s };
+        let k = kandidaten(&f, &ohne_hupe, &[], &ton, &neu, &[]);
+        assert!(!k.iter().any(|k| matches!(k.art, Art::Ton(TonArt::Hupe { .. }))));
+        assert!(k.iter().any(|k| matches!(k.art, Art::Ton(TonArt::Laut { .. }))));
         std::fs::remove_dir_all(d).unwrap();
     }
 }

@@ -22,7 +22,7 @@ pub use analyse::{
 };
 pub use demo::demo;
 pub use fahrt::{FahrtEreignis, FahrtEreignisArt, GpsPunkt, PerspektivenSpur, Teil};
-pub use speicher::Speicher;
+pub use speicher::{Speicher, schluessel};
 
 use dc_format::ereignis::{self, Einordnung, Sicherung};
 use dc_heuristik::{Rolle, aufnahme_schluessel, aufnahme_zeit, erkenne_rolle};

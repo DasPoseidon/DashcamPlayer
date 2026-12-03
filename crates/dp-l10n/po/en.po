@@ -1126,3 +1126,24 @@ msgstr "Reset"
 
 msgid "Verschiebt Bild und Ton dieser Perspektive gegen die anderen (positiv: später). Gilt für alle Fahrten mit dieser Perspektive."
 msgstr "Shifts picture and sound of this view against the others (positive: later). Applies to all trips with this view."
+
+msgid "Laute Stelle (+{db} dB)"
+msgstr "Loud moment (+{db} dB)"
+
+msgid "Hupe oder Signalton ({s} s)"
+msgstr "Horn or signal tone ({s} s)"
+
+msgid "Ton auswerten {n} von {m}"
+msgstr "Analysing sound {n} of {m}"
+
+msgid "Wertet den Ton der gewählten Fahrt im Hintergrund aus (einmal je Datei)."
+msgstr "Analyses the sound of the selected trip in the background (once per file)."
+
+msgid "Laute Stelle im Ton ab"
+msgstr "Loud moment in sound from"
+
+msgid "über dem Grundpegel der Umgebung"
+msgstr "above the ambient level"
+
+msgid "Hupe oder Signalton ab"
+msgstr "Horn or signal tone from"

@@ -20,6 +20,8 @@ pub mod ffmpeg;
 mod roh;
 #[cfg(feature = "ton")]
 pub mod ton;
+#[cfg(feature = "ffmpeg")]
+pub mod tondatei;
 
 pub use dekoder::{Bild, Dekoder, Fehler, StromInfo, Testbild};
 pub use kette::Kette;

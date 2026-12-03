@@ -17,6 +17,7 @@ mod offline;
 mod ortsnamen;
 mod pfade;
 mod texte;
+mod tonsignale;
 mod vorschlaege;
 mod wiedergabe;
 mod zeitleiste;
