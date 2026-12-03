@@ -1560,3 +1560,6 @@ msgstr "… and {n} more"
 
 msgid "… und {n} weitere"
 msgstr "… and {n} more"
+
+msgid "Tempo über der Strecke"
+msgstr "Speed along the route"

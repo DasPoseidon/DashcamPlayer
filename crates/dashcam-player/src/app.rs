@@ -791,6 +791,7 @@ impl App {
             zeiten.push(t);
         }
         let meilen = self.einstellungen.meilen;
+        let mut sprung = None;
         let spalten = if zeiten.len() > 2 { 2 } else { zeiten.len() };
         let mut offen = true;
         egui::Window::new(tr.t("Durchfahrten vergleichen"))
@@ -863,12 +864,28 @@ impl App {
                         }
                     });
                 }
-                if let Some(s) = vz.andere.first().and_then(|b| b.v.strecke(t_a)) {
+                let jetzt = vz.andere.first().and_then(|b| b.v.strecke(t_a));
+                if let Some(s) = jetzt {
                     ui.label(RichText::new(tr.tf("{m} m ab dem gemeinsamen Punkt", &[("m", tr.zahl(s, 0))])).weak());
+                }
+                // Tempo über der Strecke (L-10.2): Klick springt an die Stelle
+                let kurven: Vec<(&[(f64, f64)], Color32)> = std::iter::once((&vz.kurve_a[..], crate::karte::BLAU))
+                    .chain(
+                        vz.andere
+                            .iter()
+                            .enumerate()
+                            .map(|(k, b)| (&b.kurve[..], VERGLEICH_FARBEN[k % VERGLEICH_FARBEN.len()])),
+                    )
+                    .collect();
+                if let Some(s) = tempo_diagramm(ui, tr, &kurven, jetzt, meilen) {
+                    sprung = vz.andere.first().and_then(|b| b.v.zeit_a(s));
                 }
             });
         if w.uhr.laeuft() {
             ctx.request_repaint();
+        }
+        if let (Some(t), Some(w)) = (sprung, &mut self.wiedergabe) {
+            w.suchen(t);
         }
         if !offen {
             self.vergleich = None;
@@ -886,13 +903,15 @@ impl App {
                 let v = dp_bibliothek::vergleich::Vergleich::neu(&bib.fahrten[a].gps, a0, &bib.fahrten[f].gps, t)?;
                 let mut w = Wiedergabe::neu(bib, f, self.einstellungen.hardware_dekodierung);
                 w.suchen(t);
-                Some(VergleichAndere { v, fahrt: f, w, letzte_t: t, t: Some(t) })
+                let kurve = dp_bibliothek::vergleich::tempo_ueber_strecke(&bib.fahrten[f].gps, t);
+                Some(VergleichAndere { v, fahrt: f, w, letzte_t: t, t: Some(t), kurve })
             })
             .collect();
         if andere.is_empty() {
             return None;
         }
-        self.vergleich = Some(VergleichZustand { a_fahrt: a, andere });
+        let kurve_a = dp_bibliothek::vergleich::tempo_ueber_strecke(&bib.fahrten[a].gps, a0);
+        self.vergleich = Some(VergleichZustand { a_fahrt: a, andere, kurve_a });
         Some((a, (a0 - 5.0).max(0.0)))
     }
 
@@ -2108,6 +2127,8 @@ const VERGLEICH_ABSTAND_M: f64 = 30.0;
 struct VergleichZustand {
     a_fahrt: usize,
     andere: Vec<VergleichAndere>,
+    /// Tempo über der Strecke ab dem gemeinsamen Punkt (m, km/h) der ersten Fahrt.
+    kurve_a: Vec<(f64, f64)>,
 }
 
 struct VergleichAndere {
@@ -2117,11 +2138,83 @@ struct VergleichAndere {
     letzte_t: f64,
     /// Ortsgleiche Zeit im letzten Bild; `None`, wenn die Fahrt die Stelle nicht hat.
     t: Option<f64>,
+    kurve: Vec<(f64, f64)>,
 }
 
 /// Farben der weiteren Fahrten im Vergleich (Karte und Kachel); die erste ist blau wie der eigene Pfeil.
 const VERGLEICH_FARBEN: [Color32; 3] =
     [Color32::from_rgb(245, 124, 0), Color32::from_rgb(142, 36, 170), Color32::from_rgb(0, 137, 123)];
+
+/// Tempo über der Strecke mehrerer Durchfahrten (m ab dem gemeinsamen Punkt, km/h) im Bereich, den alle haben;
+/// senkrechte Linie an der jetzigen Stelle. Gibt bei Klick die Strecke (m) zurück.
+fn tempo_diagramm(
+    ui: &mut egui::Ui,
+    tr: &Uebersetzer,
+    kurven: &[(&[(f64, f64)], Color32)],
+    jetzt: Option<f64>,
+    meilen: bool,
+) -> Option<f64> {
+    let ohne_leere = || kurven.iter().filter(|(k, _)| !k.is_empty());
+    let von = ohne_leere().map(|(k, _)| k[0].0).fold(f64::MIN, f64::max);
+    let bis = ohne_leere().map(|(k, _)| k[k.len() - 1].0).fold(f64::MAX, f64::min);
+    if ohne_leere().count() < 2 || bis - von < 10.0 {
+        return None;
+    }
+    let faktor = if meilen { 0.621_371 } else { 1.0 };
+    let max = ohne_leere()
+        .flat_map(|(k, _)| k.iter().filter(|(s, _)| (von..=bis).contains(s)).map(|(_, v)| v * faktor))
+        .fold(20.0_f64, f64::max);
+    let oben = (max / 20.0).ceil() * 20.0;
+    ui.add_space(4.0);
+    ui.label(RichText::new(tr.t("Tempo über der Strecke")).strong());
+    let (rect, antwort) = ui.allocate_exact_size(vec2(ui.available_width(), 120.0), egui::Sense::click());
+    let p = ui.painter_at(rect);
+    let v = ui.visuals();
+    p.rect_filled(rect, 4.0, v.extreme_bg_color);
+    let innen = rect.shrink2(vec2(36.0, 8.0));
+    let x = |s: f64| innen.left() + ((s - von) / (bis - von)) as f32 * innen.width();
+    let y = |kmh: f64| innen.bottom() - (kmh * faktor / oben) as f32 * innen.height();
+    let schwach = v.weak_text_color();
+    let schrift = egui::FontId::proportional(10.0);
+    let mut stufe = 0.0;
+    while stufe <= oben {
+        let yy = innen.bottom() - (stufe / oben) as f32 * innen.height();
+        p.line_segment(
+            [egui::pos2(innen.left(), yy), egui::pos2(innen.right(), yy)],
+            (0.5, schwach.gamma_multiply(0.4)),
+        );
+        p.text(
+            egui::pos2(rect.left() + 4.0, yy),
+            egui::Align2::LEFT_CENTER,
+            format!("{stufe:.0}"),
+            schrift.clone(),
+            schwach,
+        );
+        stufe += if oben > 100.0 { 40.0 } else { 20.0 };
+    }
+    let einheit = if meilen { "mph" } else { "km/h" };
+    p.text(rect.right_top() + vec2(-4.0, 2.0), egui::Align2::RIGHT_TOP, einheit, schrift.clone(), schwach);
+    let laenge =
+        |m: f64| if m.abs() >= 1000.0 { format!("{} km", tr.zahl(m / 1000.0, 1)) } else { format!("{m:.0} m") };
+    p.text(
+        egui::pos2(innen.left(), rect.bottom() - 2.0),
+        egui::Align2::LEFT_BOTTOM,
+        laenge(von),
+        schrift.clone(),
+        schwach,
+    );
+    p.text(egui::pos2(innen.right(), rect.bottom() - 2.0), egui::Align2::RIGHT_BOTTOM, laenge(bis), schrift, schwach);
+    for (k, farbe) in kurven {
+        let punkte: Vec<egui::Pos2> =
+            k.iter().filter(|(s, _)| (von..=bis).contains(s)).map(|&(s, kmh)| egui::pos2(x(s), y(kmh))).collect();
+        p.add(egui::Shape::line(punkte, (1.5, crate::farben::fb(ui, *farbe))));
+    }
+    if let Some(s) = jetzt.filter(|s| (von..=bis).contains(s)) {
+        p.line_segment([egui::pos2(x(s), innen.top()), egui::pos2(x(s), innen.bottom())], (1.0, v.strong_text_color()));
+    }
+    let klick = antwort.clicked().then(|| antwort.interact_pointer_pos()).flatten()?;
+    Some(von + f64::from((klick.x - innen.left()) / innen.width()).clamp(0.0, 1.0) * (bis - von))
+}
 
 /// Front-Perspektive (sonst die erste) einer Wiedergabe.
 fn front(w: &Wiedergabe) -> Option<&crate::wiedergabe::Perspektive> {

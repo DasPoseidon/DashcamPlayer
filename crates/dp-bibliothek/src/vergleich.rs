@@ -85,10 +85,37 @@ impl Vergleich {
         Some(self.a.strecke(t_a)? - self.sa0)
     }
 
+    /// Zeit in A, zu der A die Strecke `s` (m ab dem Bezugspunkt) erreicht – für Klicks ins Diagramm.
+    pub fn zeit_a(&self, s: f64) -> Option<f64> {
+        self.a.zeit(self.sa0 + s)
+    }
+
     /// Zeitdifferenz an der Stelle von A zur Zeit `t_a`: positiv = B hat für dieselbe Strecke länger gebraucht.
     pub fn unterschied(&self, t_a: f64) -> Option<f64> {
         Some((self.zeit_b(t_a)? - self.b0) - (t_a - self.a0))
     }
+}
+
+/// Höchstens so viele Punkte je Kurve im Tempo-Diagramm.
+const DIAGRAMM_PUNKTE: usize = 1500;
+
+/// Tempo über der Strecke ab dem Bezugspunkt zur Zeit `t0`: (m, km/h), m vor dem Bezugspunkt negativ (L-10.2).
+/// Tempo aus der Spur, sonst aus Strecke und Zeit der Nachbarpunkte; ausgedünnt auf höchstens 1500 Punkte.
+pub fn tempo_ueber_strecke(gps: &[GpsPunkt], t0: f64) -> Vec<(f64, f64)> {
+    let st = Streckenzeit::neu(gps);
+    let Some(s0) = st.strecke(t0) else { return Vec::new() };
+    let schritt = gps.len().div_ceil(DIAGRAMM_PUNKTE).max(1);
+    (0..gps.len())
+        .step_by(schritt)
+        .filter_map(|i| {
+            let (_, s) = st.punkte[i];
+            let kmh = gps[i].kmh.or_else(|| {
+                let (a, b) = (st.punkte[i.saturating_sub(1)], st.punkte[(i + 1).min(gps.len() - 1)]);
+                (b.0 > a.0).then(|| (b.1 - a.1) / (b.0 - a.0) * 3.6)
+            })?;
+            Some((s - s0, kmh))
+        })
+        .collect()
 }
 
 /// Fahrtrichtung am Punkt `i` in Grad (0 = Nord, 90 = Ost) aus den Nachbarpunkten; ohne Bewegung `None`.
@@ -245,5 +272,27 @@ mod tests {
         assert!(v.unterschied(2.0).unwrap().abs() < 0.01);
         // vor dem Bezugspunkt: B war früher dort
         assert!((v.zeit_b(1.0).unwrap() - 2.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn tempo_ueber_der_strecke() {
+        // 10 m/s geradeaus nach Norden, Tempo nicht in der Spur
+        let gps: Vec<GpsPunkt> = (0..21)
+            .map(|i| GpsPunkt {
+                t_s: i as f64,
+                lat: 48.0 + i as f64 * 10.0 / 111_195.0,
+                lon: 9.0,
+                ..Default::default()
+            })
+            .collect();
+        let v = tempo_ueber_strecke(&gps, 5.0);
+        assert_eq!(v.len(), 21);
+        assert!((v[0].0 + 50.0).abs() < 0.5 && (v[20].0 - 150.0).abs() < 0.5);
+        assert!(v.iter().all(|(_, kmh)| (kmh - 36.0).abs() < 0.2));
+        // Tempo aus der Spur geht vor
+        let mit: Vec<GpsPunkt> = gps.iter().map(|p| GpsPunkt { kmh: Some(30.0), ..*p }).collect();
+        assert_eq!(tempo_ueber_strecke(&mit, 0.0)[3].1, 30.0);
+        let v = Vergleich::neu(&gps, 5.0, &gps, 2.0).unwrap();
+        assert!((v.zeit_a(100.0).unwrap() - 15.0).abs() < 0.01);
     }
 }

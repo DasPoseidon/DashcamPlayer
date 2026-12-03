@@ -186,7 +186,8 @@ Ohne echte Clips mit der Demo möglich (Zuschnitt braucht echte Clips).
    neu einlesen: geht es schneller als beim ersten Mal?
 6. Durchfahrten vergleichen mit echten Fahrten derselben Strecke: zwei bis vier Fahrten per Rechtsklick in der
    Fahrtenliste „Zum Vergleich vormerken“, „Vergleichen“. Passt der gemeinsame Punkt, laufen die Videos ortsgleich
-   (gleiche Kreuzung zur gleichen Zeit), stimmt die Zeitdifferenz ungefähr? Ruckelt es mit vier Videos?
+   (gleiche Kreuzung zur gleichen Zeit), stimmt die Zeitdifferenz ungefähr? Ruckelt es mit vier Videos? Passen die
+   Kurven im Diagramm „Tempo über der Strecke“ zum Gefühl (Ampel, Kurve), springt ein Klick an die Stelle?
 7. GPS korrigieren an einer echten Fahrt (Novatek/Viofo o. ä.): unter der Karte „GPS: …“ – stimmt die Quelle, zeigt
    der Hinweis beim Überfahren die Bereinigung? „Korrigieren …“: Versatz so einstellen, dass der Pfeil an einer
    Kreuzung mit dem Bild übereinstimmt; einen Abschnitt mit In/Out wählen und „Von In bis Out verwerfen“;
