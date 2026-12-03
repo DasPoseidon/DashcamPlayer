@@ -246,3 +246,8 @@ Ohne echte Clips mit der Demo möglich (Zuschnitt braucht echte Clips).
     abspielen: steht „· Proxy“ im Titel, läuft es flüssiger (Hänger), stimmen Bild und Ton zeitlich überein? Mit
     „Auto“: wechseln die Ansichten erst bei Last auf Proxy, zeigt Anhalten bzw. Maximieren sofort das Original? Sieht
     man beim Umschalten einen Sprung oder ein schwarzes Bild?
+22. Einsenden mit Verpixeln (echter Zuschnitt, Testkanal z. B. gegen einen lokalen Empfänger): Markierung auf ein
+    Kennzeichen setzen, Zuschnitt anlegen, „Einsenden …“ → „Markierungen verpixeln“ → „Verpixelte Fassung
+    erstellen“. Ist das Kennzeichen in der Datei unter `~/.cache/dashcam-player/einsenden/` unkenntlich, solange die
+    Markierung gilt? Stimmen Größe, Drehung und Ton? Wird beim Senden diese Datei übertragen (Dateiname
+    `…_anonym.mp4`) und in der Historie das Original eingetragen?

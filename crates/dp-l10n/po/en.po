@@ -1786,3 +1786,30 @@ msgstr "Map underneath"
 
 msgid "Braucht die Offline-Karte (Einstellungen) und GPS."
 msgstr "Needs the offline map (settings) and GPS."
+
+msgid "Die Perspektive wird dafür im Zwischenspeicher neu kodiert und diese Fassung gesendet. Eingebettete Telemetrie geht dabei verloren."
+msgstr "The view is re-encoded in the cache for this and that version is sent. Embedded telemetry is lost in the process."
+
+msgid "Kein Zwischenspeicher gefunden."
+msgstr "No cache folder found."
+
+msgid "Verpixelte Fassung wird erstellt …"
+msgstr "Creating pixelated version …"
+
+msgid "Gesendet wird die verpixelte Fassung:"
+msgstr "The pixelated version will be sent:"
+
+msgid "Verpixelte Fassung erstellen"
+msgstr "Create pixelated version"
+
+msgid "Verpixeln ist hier nicht möglich."
+msgstr "Pixelation is not possible here."
+
+msgid "Verpixeln ist in dieser Ausgabe nicht enthalten."
+msgstr "Pixelation is not included in this build."
+
+msgid "{n} Markierung verpixeln (neu kodiert)"
+msgstr "Pixelate {n} marking (re-encoded)"
+
+msgid "{n} Markierungen verpixeln (neu kodiert)"
+msgstr "Pixelate {n} markings (re-encoded)"

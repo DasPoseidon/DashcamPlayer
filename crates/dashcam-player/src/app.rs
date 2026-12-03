@@ -3809,6 +3809,10 @@ impl eframe::App for App {
         if let Some(d) = &mut self.einsenden {
             let ort = self.ortsnamen.von_nach(fahrt);
             d.profilwerte = crate::profile::vorlagenwerte(&self.einstellungen, fahrt.start_s);
+            let (von, bis) = (fahrt.start_s - 60.0, fahrt.start_s + fahrt.dauer_s + 60.0);
+            d.markierungen =
+                self.markierungen.alle.iter().filter(|m| (von..=bis).contains(&m.zeit_s)).cloned().collect();
+            d.ausrichtung.clone_from(&self.einstellungen.ausrichtung);
             d.zeigen(&ctx, &tr, fahrt, bib, ort, &mut self.gemerkt, &mut self.historie);
             if !d.offen {
                 self.einsenden = None;

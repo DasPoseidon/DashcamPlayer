@@ -285,6 +285,143 @@ impl Einblendung {
     }
 }
 
+/// Perspektiven mit Video im Ausschnitt [`von_s`, `bis_s`] (Fahrtzeit).
+fn spuren(
+    bib: &Bibliothek,
+    fahrt: &Fahrt,
+    von_s: f64,
+    bis_s: f64,
+    ausrichtung: &BTreeMap<String, Ausrichtung>,
+    markierungen: &[Markierung],
+) -> Vec<Spur> {
+    fahrt
+        .spuren
+        .iter()
+        .filter_map(|s| {
+            let mit_video: Vec<&dp_bibliothek::Teil> = s.teile.iter().filter(|t| !t.nur_telemetrie).collect();
+            let im_ausschnitt = mit_video.iter().any(|t| t.start_s < bis_s && t.start_s + t.dauer_s > von_s);
+            let erster = mit_video.first().filter(|_| im_ausschnitt)?;
+            let a = &bib.clips[erster.clip].analyse;
+            let (von_k, bis_k) = (fahrt.start_s + von_s - SICHTBAR_S, fahrt.start_s + bis_s + SICHTBAR_S);
+            Some(Spur {
+                rolle: s.rolle,
+                quellen: mit_video.iter().map(|t| bib.clips[t.clip].quelle.clone()).collect(),
+                teile: mit_video.iter().map(|t| (t.start_s, t.dauer_s)).collect(),
+                breite: u32::from(a.breite).max(2),
+                hoehe: u32::from(a.hoehe).max(2),
+                bilder_je_s: a.bilder_je_s.unwrap_or(30.0),
+                ausrichtung: ausrichtung.get(s.rolle.name()).copied().unwrap_or_default(),
+                markierungen: markierungen
+                    .iter()
+                    .filter(|m| m.rolle == s.rolle.name() && (von_k..=bis_k).contains(&m.zeit_s))
+                    .cloned()
+                    .collect(),
+                ton: mit_video
+                    .iter()
+                    .filter(|t| t.start_s < bis_s && t.start_s + t.dauer_s > von_s)
+                    .filter_map(|t| match &bib.clips[t.clip].quelle {
+                        Quelle::Datei(p) => Some((p.clone(), t.start_s, t.dauer_s)),
+                        _ => None,
+                    })
+                    .collect(),
+            })
+        })
+        .collect()
+}
+
+/// Eine Perspektive als Quelle des Exports an `platz`. Ohne `mit_versatz` läuft sie auf ihrer eigenen Zeit (eine
+/// einzelne Perspektive braucht keinen Abgleich); die Markierungen rücken dann entsprechend mit.
+#[cfg(feature = "ffmpeg")]
+fn quellen_auftrag(
+    s: Spur,
+    platz: Rechteck,
+    start_s: f64,
+    verpixeln: bool,
+    mit_versatz: bool,
+) -> dp_export::QuellenAuftrag {
+    // nicht größer dekodieren als nötig
+    let max = platz.breite.max(platz.hoehe).ceil().max(320.0) as u32;
+    let (lage, aspekt) = (s.lage(), s.aspekt());
+    let versatz = f64::from(s.ausrichtung.versatz_ms) / 1000.0;
+    // Bild zur Uhrzeit t ist das der Quelle bei t − Versatz; die Markierungen gelten zur Uhrzeit
+    let (versatz_s, start_s) = if mit_versatz { (versatz, start_s) } else { (0.0, start_s + versatz) };
+    let markierungen = s.markierungen.clone();
+    let verpixeln: Option<(dp_export::Bereiche, f32)> = (verpixeln && !markierungen.is_empty()).then(|| {
+        let f: dp_export::Bereiche = Box::new(move |t| bereiche(&markierungen, start_s, aspekt, t));
+        (f, 1.0 / 40.0)
+    });
+    let Spur { quellen, teile, breite, hoehe, bilder_je_s, .. } = s;
+    dp_export::QuellenAuftrag {
+        fabrik: Box::new(move || {
+            let k = dp_wiedergabe::Kette::neu(
+                &teile,
+                (breite, hoehe, bilder_je_s),
+                Box::new(move |i| crate::wiedergabe::oeffnen(&quellen[i], false, max)),
+            );
+            Ok(Box::new(k) as Box<dyn dp_wiedergabe::Dekoder>)
+        }),
+        platz,
+        lage,
+        versatz_s,
+        verpixeln,
+    }
+}
+
+/// Anzahl der Markierungen der Perspektive `rolle` im Ausschnitt [`von_s`, `bis_s`] (Fahrtzeit).
+pub fn markierungen_im_ausschnitt(
+    fahrt: &Fahrt,
+    rolle: Rolle,
+    von_s: f64,
+    bis_s: f64,
+    markierungen: &[Markierung],
+) -> usize {
+    let (von_k, bis_k) = (fahrt.start_s + von_s - SICHTBAR_S, fahrt.start_s + bis_s + SICHTBAR_S);
+    markierungen.iter().filter(|m| m.rolle == rolle.name() && (von_k..=bis_k).contains(&m.zeit_s)).count()
+}
+
+/// Anonymisierte Fassung einer Perspektive (L-14.9): Ausschnitt [`von_s`, `bis_s`] in Originalgröße und mit Ton,
+/// Markierungen verpixelt, ohne Einblendungen. `None`, wenn die Perspektive dort kein Video hat.
+#[cfg(feature = "ffmpeg")]
+pub fn anonym_auftrag(
+    bib: &Bibliothek,
+    fahrt: &Fahrt,
+    rolle: Rolle,
+    (von_s, bis_s): (f64, f64),
+    ausrichtung: &BTreeMap<String, Ausrichtung>,
+    markierungen: &[Markierung],
+    ziel: PathBuf,
+) -> Option<dp_export::Auftrag> {
+    let s = spuren(bib, fahrt, von_s, bis_s, ausrichtung, markierungen).into_iter().find(|s| s.rolle == rolle)?;
+    // Bildhöhe des gezeigten (gedrehten) Bildes
+    let gedreht = s.ausrichtung.drehung % 2 == 1;
+    let hoehe = if gedreht { s.breite } else { s.hoehe };
+    let (b, h) = groesse(Anordnung::Hauptbild, 1, s.aspekt(), hoehe);
+    let bilder_je_s = s.bilder_je_s.clamp(5.0, 60.0);
+    // Ton nur, wenn das Original welchen hat (sonst keine stille Spur anhängen)
+    let ton: Vec<(PathBuf, f64, f64)> = s
+        .ton
+        .iter()
+        .filter(|(p, _, _)| {
+            dp_wiedergabe::tondatei::TonDatei::oeffnen(p, dp_export::TON_RATE, dp_export::TON_KANAELE)
+                .is_ok_and(|d| d.is_some())
+        })
+        .cloned()
+        .collect();
+    let platz = Rechteck::neu(0.0, 0.0, b as f32, h as f32);
+    Some(dp_export::Auftrag {
+        ziel,
+        breite: b,
+        hoehe: h,
+        bilder_je_s,
+        von_s,
+        bis_s,
+        qualitaet: 75,
+        quellen: vec![quellen_auftrag(s, platz, fahrt.start_s, true, false)],
+        einblendung: None,
+        ton,
+    })
+}
+
 /// Was der Dialog aus Bibliothek und Einstellungen übernimmt.
 pub struct Vorgaben<'a> {
     pub wahl: Wahl,
@@ -324,39 +461,7 @@ pub struct Dialog {
 impl Dialog {
     pub fn neu(bib: &Bibliothek, fahrt: &Fahrt, von_s: f64, bis_s: f64, vorgaben: Vorgaben) -> Self {
         let Vorgaben { wahl, ausrichtung, markierungen, perspektiven, meilen, karte, ton_rolle } = vorgaben;
-        let spuren: Vec<Spur> = fahrt
-            .spuren
-            .iter()
-            .filter_map(|s| {
-                let mit_video: Vec<&dp_bibliothek::Teil> = s.teile.iter().filter(|t| !t.nur_telemetrie).collect();
-                let im_ausschnitt = mit_video.iter().any(|t| t.start_s < bis_s && t.start_s + t.dauer_s > von_s);
-                let erster = mit_video.first().filter(|_| im_ausschnitt)?;
-                let a = &bib.clips[erster.clip].analyse;
-                let (von_k, bis_k) = (fahrt.start_s + von_s - SICHTBAR_S, fahrt.start_s + bis_s + SICHTBAR_S);
-                Some(Spur {
-                    rolle: s.rolle,
-                    quellen: mit_video.iter().map(|t| bib.clips[t.clip].quelle.clone()).collect(),
-                    teile: mit_video.iter().map(|t| (t.start_s, t.dauer_s)).collect(),
-                    breite: u32::from(a.breite).max(2),
-                    hoehe: u32::from(a.hoehe).max(2),
-                    bilder_je_s: a.bilder_je_s.unwrap_or(30.0),
-                    ausrichtung: ausrichtung.get(s.rolle.name()).copied().unwrap_or_default(),
-                    markierungen: markierungen
-                        .iter()
-                        .filter(|m| m.rolle == s.rolle.name() && (von_k..=bis_k).contains(&m.zeit_s))
-                        .cloned()
-                        .collect(),
-                    ton: mit_video
-                        .iter()
-                        .filter(|t| t.start_s < bis_s && t.start_s + t.dauer_s > von_s)
-                        .filter_map(|t| match &bib.clips[t.clip].quelle {
-                            Quelle::Datei(p) => Some((p.clone(), t.start_s, t.dauer_s)),
-                            _ => None,
-                        })
-                        .collect(),
-                })
-            })
-            .collect();
+        let spuren = spuren(bib, fahrt, von_s, bis_s, ausrichtung, markierungen);
         let mit_ton = |r: Rolle| spuren.iter().position(|s| s.rolle == r && !s.ton.is_empty());
         let ton_spur = ton_rolle
             .and_then(mit_ton)
@@ -472,44 +577,15 @@ impl Dialog {
 
     #[cfg(feature = "ffmpeg")]
     fn starten(&mut self) {
-        use dp_export::{Auftrag, QuellenAuftrag};
+        use dp_export::Auftrag;
         let Some(ziel) = self.ziel.clone() else { return };
         let (b, h) = self.groesse_bei(self.wahl.hoehe);
         let g: Vec<Spur> = self.gewaehlt().into_iter().cloned().collect();
         let bilder_je_s = g.first().map_or(30.0, |s| s.bilder_je_s).clamp(5.0, 60.0);
         let plaetze = plaetze(self.wahl.anordnung, g.len(), b, h);
         let (start_s, verpixeln) = (self.start_s, self.wahl.verpixeln);
-        let quellen = g
-            .into_iter()
-            .zip(plaetze)
-            .map(|(s, platz)| {
-                // nicht größer dekodieren als nötig
-                let max = platz.breite.max(platz.hoehe).ceil().max(320.0) as u32;
-                let (lage, aspekt) = (s.lage(), s.aspekt());
-                let versatz_s = f64::from(s.ausrichtung.versatz_ms) / 1000.0;
-                let markierungen = s.markierungen.clone();
-                let verpixeln: Option<(dp_export::Bereiche, f32)> =
-                    (verpixeln && !markierungen.is_empty()).then(|| {
-                        let f: dp_export::Bereiche = Box::new(move |t| bereiche(&markierungen, start_s, aspekt, t));
-                        (f, 1.0 / 40.0)
-                    });
-                let Spur { quellen, teile, breite, hoehe, bilder_je_s, .. } = s;
-                QuellenAuftrag {
-                    fabrik: Box::new(move || {
-                        let k = dp_wiedergabe::Kette::neu(
-                            &teile,
-                            (breite, hoehe, bilder_je_s),
-                            Box::new(move |i| crate::wiedergabe::oeffnen(&quellen[i], false, max)),
-                        );
-                        Ok(Box::new(k) as Box<dyn dp_wiedergabe::Dekoder>)
-                    }),
-                    platz,
-                    lage,
-                    versatz_s,
-                    verpixeln,
-                }
-            })
-            .collect();
+        let quellen =
+            g.into_iter().zip(plaetze).map(|(s, platz)| quellen_auftrag(s, platz, start_s, verpixeln, true)).collect();
         let einblendung = self.einblendung.clone();
         let ton = match self.ton_spur {
             Some(i) if self.wahl.ton => self.spuren[i].ton.clone(),
@@ -796,6 +872,66 @@ mod tests {
         assert_eq!(info.hoehe, 480);
         assert!(info.breite >= 640, "{info:?}");
         assert!(dek.naechstes().unwrap().is_some());
+        let _ = std::fs::remove_dir_all(&ordner);
+    }
+
+    /// Verpixelte Fassung zum Einsenden: eine Perspektive, gedreht wie eingestellt, in voller Größe.
+    #[cfg(feature = "ffmpeg")]
+    #[test]
+    fn anonym_gedreht() {
+        use dp_wiedergabe::Dekoder;
+        let bib = dp_bibliothek::demo();
+        let fahrt = &bib.fahrten[0];
+        let m = Markierung {
+            zeit_s: fahrt.start_s + 40.5,
+            rolle: "Front".into(),
+            x: 0.5,
+            y: 0.5,
+            r: 0.2,
+            notiz: String::new(),
+        };
+        assert_eq!(markierungen_im_ausschnitt(fahrt, Rolle::Front, 40.0, 41.0, std::slice::from_ref(&m)), 1);
+        assert_eq!(markierungen_im_ausschnitt(fahrt, Rolle::Front, 10.0, 11.0, std::slice::from_ref(&m)), 0);
+        let mut ausrichtung = BTreeMap::new();
+        ausrichtung.insert("Front".to_owned(), Ausrichtung { drehung: 1, ..Ausrichtung::default() });
+        let ordner = std::env::temp_dir().join(format!("dp-anonym-{}", std::process::id()));
+        std::fs::create_dir_all(&ordner).unwrap();
+        let ziel = ordner.join("front_anonym.mp4");
+        let a = anonym_auftrag(
+            &bib,
+            fahrt,
+            Rolle::Front,
+            (40.0, 41.0),
+            &ausrichtung,
+            std::slice::from_ref(&m),
+            ziel.clone(),
+        )
+        .unwrap();
+        assert!(a.einblendung.is_none() && a.quellen.len() == 1 && a.quellen[0].verpixeln.is_some());
+        let (b, h) = (a.breite, a.hoehe);
+        assert!(h > b, "gedreht: {b}×{h}");
+        let e = dp_export::exportieren(a, &mut |_| true).unwrap();
+        assert!(e.bilder > 0);
+        let mut dek = dp_wiedergabe::ffmpeg::FfmpegDekoder::oeffnen(&ziel, None).unwrap();
+        assert_eq!((dek.info().breite, dek.info().hoehe), (b, h));
+        // Mitte verpixelt: innerhalb eines Blocks (1/40 der Breite) gleiche Farbe
+        let bild = dek.naechstes().unwrap().unwrap();
+        let px = |x: u32, y: u32| {
+            let i = ((y * bild.breite + x) * 4) as usize;
+            bild.rgba[i..i + 3].to_vec()
+        };
+        let block = (b as f32 / 40.0).round().max(4.0) as u32;
+        // Raster der Blöcke beginnt an der Ecke des Bereichs (Halbmesser 0,2 der Breite)
+        let (rx, ry) = ((0.3 * b as f32).floor() as u32, ((0.5 - 0.2 * b as f32 / h as f32) * h as f32).floor() as u32);
+        let (x0, y0) = (rx + 3 * block, ry + 3 * block);
+        let farbe = px(x0 + 1, y0 + 1);
+        let abweichung = farbe
+            .iter()
+            .zip(px(x0 + block - 2, y0 + block - 2))
+            .map(|(a, b)| (i32::from(*a) - i32::from(b)).abs())
+            .max()
+            .unwrap();
+        assert!(abweichung < 24, "{abweichung}");
         let _ = std::fs::remove_dir_all(&ordner);
     }
 
