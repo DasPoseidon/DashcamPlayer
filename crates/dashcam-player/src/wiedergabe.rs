@@ -296,6 +296,18 @@ impl Wiedergabe {
         self.beginn.elapsed().as_secs_f64()
     }
 
+    /// Datei (Original, nicht Proxy) und Zeit darin, die Perspektive `i` zur Fahrtzeit `t` zeigt.
+    pub fn datei_bei(&self, i: usize, t: f64) -> Option<(PathBuf, f64)> {
+        let p = self.perspektiven.get(i)?;
+        let tp = t - p.zeitversatz;
+        let ((start, _), q) =
+            p.quellen.teile.iter().zip(&p.quellen.original).find(|((s, d), _)| tp >= *s && tp < s + d)?;
+        match q {
+            Quelle::Datei(pfad) => Some((pfad.clone(), tp - start)),
+            _ => None,
+        }
+    }
+
     pub fn zeit(&self) -> f64 {
         self.uhr.zeit(self.wand())
     }

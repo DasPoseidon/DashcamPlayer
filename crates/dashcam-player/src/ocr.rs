@@ -19,8 +19,8 @@ pub fn ordner() -> Option<PathBuf> {
 }
 
 /// Gelernte Schriften je Bildgröße (eine Kamera blendet in jeder Auflösung anders groß ein), dazu Lesebereiche von
-/// Hand (`lesebereiche.json` daneben).
-#[derive(Debug, Default)]
+/// Hand (`lesebereiche.json` daneben). Gesucht wird nach genauer Größe, sonst nach gleicher Form ([`passend`]).
+#[derive(Debug, Default, Clone)]
 pub struct Schriften {
     pub alle: BTreeMap<String, Schrift>,
     /// Lesebereich von Hand je Bildgröße; ohne Eintrag oberer und unterer Rand ([`dc_ocr::BEREICHE`]).
@@ -31,6 +31,28 @@ pub struct Schriften {
 /// Ablage der Lesebereiche neben den Schriften.
 fn bereiche_pfad(schriften: &Path) -> PathBuf {
     schriften.with_file_name("lesebereiche.json")
+}
+
+/// Breite und Höhe aus einem Schlüssel wie `1280x720`.
+fn masse(k: &str) -> Option<(u32, u32)> {
+    let (b, h) = k.split_once('x')?;
+    Some((b.parse().ok()?, h.parse().ok()?))
+}
+
+/// Größe, unter der in `karte` etwas für Bilder `b`×`h` steht: genau diese, sonst ein Bild derselben Form
+/// (Seitenverhältnis auf 1 % gleich), das größte. Merkmale der Schrift sind auf die Zeilenhöhe bezogen, Lesebereiche
+/// auf das Bild – so passt, was an verkleinerten Wiedergabebildern (oder Proxies) gelernt wurde, auch zum Original.
+fn passend<T>(karte: &BTreeMap<String, T>, b: u32, h: u32, brauchbar: impl Fn(&T) -> bool) -> Option<(u32, u32)> {
+    if karte.get(&Schriften::schluessel(b, h)).is_some_and(&brauchbar) {
+        return Some((b, h));
+    }
+    let form = f64::from(b) / f64::from(h.max(1));
+    karte
+        .iter()
+        .filter(|(_, v)| brauchbar(v))
+        .filter_map(|(k, _)| masse(k))
+        .filter(|(kb, kh)| (f64::from(*kb) / f64::from((*kh).max(1)) / form - 1.0).abs() < 0.01)
+        .max_by_key(|(kb, _)| *kb)
 }
 
 fn json_lesen<T: serde::de::DeserializeOwned + Default>(p: Option<&Path>) -> T {
@@ -64,9 +86,26 @@ impl Schriften {
         schreiben(&bereiche_pfad(p), serde_json::to_string(&self.bereiche).expect("serialisierbar"))
     }
 
-    /// Lesebereich von Hand für Bilder dieser Größe.
+    /// Lesebereich von Hand für Bilder dieser Größe (oder Form).
     pub fn bereich(&self, b: u32, h: u32) -> Option<Bereich> {
+        let (b, h) = passend(&self.bereiche, b, h, |_| true)?;
         self.bereiche.get(&Self::schluessel(b, h)).copied()
+    }
+
+    /// Größe, an der für Bilder `b`×`h` eine Schrift gelernt wurde (genau diese oder gleiche Form).
+    #[cfg_attr(not(feature = "ffmpeg"), allow(dead_code))]
+    pub fn gelernt_bei(&self, b: u32, h: u32) -> Option<(u32, u32)> {
+        passend(&self.alle, b, h, |s| !s.muster.is_empty())
+    }
+
+    /// Kennung des gelernten Stands (Schriften und Lesebereiche): Ändert er sich, werden Dateien, in denen bisher
+    /// nichts erkannt wurde, beim nächsten Lauf noch einmal gelesen.
+    pub fn stand(&self) -> String {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        serde_json::to_string(&self.alle).unwrap_or_default().hash(&mut h);
+        serde_json::to_string(&self.bereiche).unwrap_or_default().hash(&mut h);
+        format!("{:016x}", h.finish())
     }
 
     pub fn bereich_setzen(&mut self, b: u32, h: u32, bereich: Option<Bereich>) {
@@ -80,9 +119,12 @@ impl Schriften {
         format!("{b}x{h}")
     }
 
-    /// Schrift für Bilder dieser Größe (leer, wenn noch nichts gelernt wurde).
+    /// Schrift für Bilder dieser Größe oder Form (leer, wenn noch nichts gelernt wurde).
     pub fn fuer(&self, b: u32, h: u32) -> Schrift {
-        self.alle.get(&Self::schluessel(b, h)).cloned().unwrap_or_default()
+        passend(&self.alle, b, h, |s| !s.muster.is_empty())
+            .and_then(|(b, h)| self.alle.get(&Self::schluessel(b, h)))
+            .cloned()
+            .unwrap_or_default()
     }
 
     pub fn setzen(&mut self, b: u32, h: u32, s: Schrift) {
@@ -151,26 +193,67 @@ pub fn region(fahrten: &[dp_bibliothek::Fahrt]) -> Region {
     }
 }
 
-/// Dateien für den automatischen Lauf beim Einlesen (L-6, Automatik `ocr_beim_einlesen`): Videos der
-/// Hauptperspektive ohne eigene Telemetrie, für deren Bildgröße eine Schrift gelernt ist und die noch nicht gelesen
-/// wurden (keine Datei im OCR-Ordner `ocr`, auch keine leere).
-#[cfg_attr(not(feature = "ffmpeg"), allow(dead_code))]
-pub fn kandidaten(bib: &dp_bibliothek::Bibliothek, schriften: &Schriften, ocr: &Path) -> Vec<OcrClip> {
+/// Dateien der anderen Perspektiven derselben Aufnahme wie Clip `i` (gleiche Aufnahme-Kennung, sonst gleicher
+/// Beginn) – dort steht die Einblendung oft auch, wenn sie in der Front nicht lesbar ist.
+pub fn geschwister(bib: &dp_bibliothek::Bibliothek, i: usize) -> Vec<PathBuf> {
+    let c = &bib.clips[i];
     bib.clips
         .iter()
-        .filter(|c| c.duplikat_von.is_none() && c.rolle == dc_heuristik::Rolle::Front)
-        .filter(|c| c.analyse.spur.is_none() && c.analyse.telemetrie_quelle.is_none())
-        .filter(|c| {
-            let s = schriften.fuer(u32::from(c.analyse.breite), u32::from(c.analyse.hoehe));
-            !s.muster.is_empty()
+        .enumerate()
+        .filter(|(j, d)| *j != i && d.rolle != c.rolle && d.duplikat_von.is_none())
+        .filter(|(_, d)| match (&c.aufnahme, &d.aufnahme) {
+            (Some(a), Some(b)) => a == b,
+            _ => c.start_s.is_some() && c.start_s == d.start_s,
         })
-        .filter_map(|c| match &c.quelle {
-            dp_bibliothek::Quelle::Datei(p) => {
-                let schon = dp_bibliothek::ocr_pfad(ocr, p).is_none_or(|o| o.exists());
-                let dauer_s = c.analyse.dauer_s.filter(|_| !schon)?;
-                Some(OcrClip { pfad: p.clone(), dauer_s, bezug_s: c.start_s })
-            }
+        .filter_map(|(_, d)| match &d.quelle {
+            dp_bibliothek::Quelle::Datei(p) => Some(p.clone()),
             _ => None,
+        })
+        .collect()
+}
+
+/// Feld in der OCR-Ergebnisdatei: [`Schriften::stand`] beim Lesen.
+#[cfg_attr(not(feature = "ffmpeg"), allow(dead_code))]
+const FELD_STAND: &str = "ocr_schriftstand";
+
+/// Schon gelesen? Eine Ergebnisdatei mit Werten zählt immer; eine ohne nur, wenn seitdem nichts dazugelernt wurde.
+fn schon_gelesen(ablage: &Path, stand: &str) -> bool {
+    let Ok(text) = std::fs::read_to_string(ablage) else { return false };
+    match dc_begleit::Begleitdatei::lesen(&text) {
+        Ok(b) => !b.points.is_empty() || b.weitere.get(FELD_STAND).and_then(|v| v.as_str()) == Some(stand),
+        Err(_) => false,
+    }
+}
+
+/// Dateien für den automatischen Lauf beim Einlesen (L-6, Automatik `ocr_beim_einlesen`) und für „Alle Fahrten
+/// lesen“: Videos der Hauptperspektive ohne eigene Telemetrie, für deren Bildgröße (oder die einer anderen
+/// Perspektive derselben Aufnahme) eine Schrift gelernt ist und die noch nicht gelesen wurden ([`schon_gelesen`]).
+#[cfg_attr(not(feature = "ffmpeg"), allow(dead_code))]
+pub fn kandidaten(bib: &dp_bibliothek::Bibliothek, schriften: &Schriften, ocr: &Path) -> Vec<OcrClip> {
+    let stand = schriften.stand();
+    let gelernt = |c: &dp_bibliothek::Clip| {
+        !schriften.fuer(u32::from(c.analyse.breite), u32::from(c.analyse.hoehe)).muster.is_empty()
+    };
+    bib.clips
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.duplikat_von.is_none() && c.rolle == dc_heuristik::Rolle::Front)
+        .filter(|(_, c)| c.analyse.spur.is_none() && c.analyse.telemetrie_quelle.is_none())
+        .filter_map(|(i, c)| {
+            let dp_bibliothek::Quelle::Datei(p) = &c.quelle else { return None };
+            let andere = geschwister(bib, i);
+            let andere_gelernt = bib
+                .clips
+                .iter()
+                .any(|d| matches!(&d.quelle, dp_bibliothek::Quelle::Datei(q) if andere.contains(q)) && gelernt(d));
+            if !gelernt(c) && !andere_gelernt {
+                return None;
+            }
+            let ablage = dp_bibliothek::ocr_pfad(ocr, p)?;
+            if schon_gelesen(&ablage, &stand) {
+                return None;
+            }
+            Some(OcrClip { pfad: p.clone(), dauer_s: c.analyse.dauer_s?, bezug_s: c.start_s, andere })
         })
         .collect()
 }
@@ -183,6 +266,8 @@ pub struct OcrClip {
     /// Beginn laut Bibliothek (Dateiname oder Änderungszeit) – entscheidet, ob ein Datum wie `04/05/2022` Tag/Monat
     /// oder Monat/Tag meint.
     pub bezug_s: Option<f64>,
+    /// Dateien der anderen Perspektiven derselben Aufnahme ([`geschwister`]): gelesen, wo die Hauptdatei nichts liefert.
+    pub andere: Vec<PathBuf>,
 }
 
 /// Uhrzeit der Einblendung am Anfang einer Datei aus den Lesungen `(Zeit im Video, Lesarten)`: je Bild die
@@ -217,6 +302,45 @@ pub struct LaufStand {
     pub ende: bool,
 }
 
+/// Eine Videodatei zum Lesen: dekodiert in der Größe, an der die Schrift gelernt wurde (sonst im Original), mit der
+/// passenden Schrift und dem Lesebereich.
+#[cfg(feature = "ffmpeg")]
+struct Leser {
+    dekoder: dp_wiedergabe::ffmpeg::FfmpegDekoder,
+    schrift: Schrift,
+    bereich: Option<Bereich>,
+}
+
+#[cfg(feature = "ffmpeg")]
+impl Leser {
+    fn oeffnen(pfad: &Path, schriften: &Schriften) -> Result<Self, String> {
+        use dp_wiedergabe::Dekoder;
+        use dp_wiedergabe::ffmpeg::FfmpegDekoder;
+        let d = FfmpegDekoder::oeffnen(pfad, None).map_err(|e| e.0)?;
+        let i = d.info();
+        let d = match schriften.gelernt_bei(i.breite, i.hoehe) {
+            Some((b, _)) if b < i.breite => FfmpegDekoder::oeffnen(pfad, Some(b)).map_err(|e| e.0)?,
+            _ => d,
+        };
+        let i = d.info();
+        Ok(Self {
+            schrift: schriften.fuer(i.breite, i.hoehe),
+            bereich: schriften.bereich(i.breite, i.hoehe),
+            dekoder: d,
+        })
+    }
+
+    /// Bild bei `t` lesen: (Zeit des Bildes, Ergebnis).
+    fn lesen(&mut self, t: f64, art: Option<Aufbereitung>, region: &Region) -> Option<(f64, Gelesen)> {
+        use dp_wiedergabe::Dekoder;
+        self.dekoder.suchen(t).ok()?;
+        let bild = self.dekoder.naechstes().ok()??;
+        let g =
+            bild_lesen(&bild.rgba, bild.breite as usize, bild.hoehe as usize, &self.schrift, art, region, self.bereich);
+        Some((bild.zeit_s, g))
+    }
+}
+
 /// Liest alle Dateien einer Fahrt im Hintergrund (ein Bild je Sekunde).
 #[cfg(feature = "ffmpeg")]
 pub struct Lauf {
@@ -226,23 +350,24 @@ pub struct Lauf {
 
 #[cfg(feature = "ffmpeg")]
 impl Lauf {
-    /// Ergebnisse je Video nach [`dp_bibliothek::ocr_pfad`] in `ziel` – auch ohne Treffer (eine leere Datei merkt,
-    /// dass die Datei schon gelesen ist). `schrift`: je Bildgröße; `art`: `None` = je Bild die beste Aufbereitung.
+    /// Ergebnisse je Video nach [`dp_bibliothek::ocr_pfad`] in `ziel` – auch ohne Treffer (eine Datei ohne Werte
+    /// merkt, dass die Datei mit diesem Stand der Schriften schon gelesen ist). `art`: `None` = je Bild die beste
+    /// Aufbereitung (für die anderen Perspektiven immer). Liefert ein Bild der Hauptdatei nichts, werden die anderen
+    /// Perspektiven derselben Aufnahme zur selben Zeit gelesen.
     pub fn starten(
         clips: Vec<OcrClip>,
-        schriften: BTreeMap<String, Schrift>,
+        schriften: Schriften,
         art: Option<Aufbereitung>,
         region: Region,
-        bereiche: BTreeMap<String, Bereich>,
         ziel: PathBuf,
         ctx: &egui::Context,
     ) -> Self {
-        use dp_wiedergabe::Dekoder;
         use std::sync::atomic::Ordering;
         let gesamt_s = clips.iter().map(|c| c.dauer_s).sum();
         let stand = std::sync::Arc::new(std::sync::Mutex::new(LaufStand { gesamt_s, ..Default::default() }));
         let abbrechen = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let (st, ab, ctx) = (stand.clone(), abbrechen.clone(), ctx.clone());
+        let schriftstand = schriften.stand();
         std::thread::spawn(move || {
             let melden = |f: &dyn Fn(&mut LaufStand)| {
                 if let Ok(mut s) = st.lock() {
@@ -250,39 +375,42 @@ impl Lauf {
                 }
                 ctx.request_repaint();
             };
+            let werte = |g: &Gelesen| g.lesung.kmh.is_some() || g.lesung.lat.is_some();
             let (mut bisher, mut treffer_bisher) = (0.0, 0);
-            for OcrClip { pfad, dauer_s: dauer, bezug_s } in clips {
+            for OcrClip { pfad, dauer_s: dauer, bezug_s, andere } in clips {
                 let mut punkte = Vec::new();
                 let mut zeiten = Vec::new();
-                match dp_wiedergabe::ffmpeg::FfmpegDekoder::oeffnen(&pfad, None) {
-                    Ok(mut d) => {
+                match Leser::oeffnen(&pfad, &schriften) {
+                    Ok(mut haupt) => {
+                        // andere Perspektiven erst bei Bedarf öffnen (None = noch nicht versucht)
+                        let mut weitere: Vec<Option<Option<Leser>>> = andere.iter().map(|_| None).collect();
                         let mut t = 0.0;
                         while t < dauer {
                             if ab.load(Ordering::Relaxed) {
                                 return;
                             }
-                            if d.suchen(t).is_ok()
-                                && let Ok(Some(bild)) = d.naechstes()
-                            {
-                                let groesse = Schriften::schluessel(bild.breite, bild.hoehe);
-                                let schrift = schriften.get(&groesse).cloned().unwrap_or_default();
-                                let bereich = bereiche.get(&groesse).copied();
-                                let g = bild_lesen(
-                                    &bild.rgba,
-                                    bild.breite as usize,
-                                    bild.hoehe as usize,
-                                    &schrift,
-                                    art,
-                                    &region,
-                                    bereich,
-                                );
+                            let mut g = haupt.lesen(t, art, &region);
+                            if !g.as_ref().is_some_and(|(_, g)| werte(g)) {
+                                for (k, p) in andere.iter().enumerate() {
+                                    let l = weitere[k].get_or_insert_with(|| {
+                                        Leser::oeffnen(p, &schriften).ok().filter(|l| !l.schrift.muster.is_empty())
+                                    });
+                                    if let Some(l) = l
+                                        && let Some(g2) = l.lesen(t, None, &region).filter(|(_, g)| werte(g))
+                                    {
+                                        g = Some(g2);
+                                        break;
+                                    }
+                                }
+                            }
+                            if let Some((zeit_s, g)) = g {
                                 if !g.zeiten.is_empty() {
-                                    zeiten.push((bild.zeit_s, g.zeiten));
+                                    zeiten.push((zeit_s, g.zeiten));
                                 }
                                 let l = g.lesung;
                                 if l.kmh.is_some() || l.lat.is_some() {
                                     punkte.push(dc_begleit::Punkt {
-                                        time: Some(dc_begleit::clipzeit((bild.zeit_s.max(0.0) * 1000.0) as u64)),
+                                        time: Some(dc_begleit::clipzeit((zeit_s.max(0.0) * 1000.0) as u64)),
                                         lat: l.lat,
                                         lon: l.lon,
                                         speed: l.kmh,
@@ -312,6 +440,7 @@ impl Lauf {
                     b.app = Some("DashcamPlayer".into());
                     b.zeitbezug = Some("clip".into());
                     b.speed_unit = Some("km/h".into());
+                    b.weitere.insert(FELD_STAND.into(), schriftstand.clone().into());
                     if let Some(z) = startzeit(&zeiten, bezug_s) {
                         b.weitere.insert(dp_bibliothek::FELD_EINBLENDUNG_START.into(), dc_ocr::zeit_iso(z).into());
                     }
@@ -348,9 +477,38 @@ pub enum Wunsch {
     Auffrischen,
 }
 
+/// Eine Perspektive für den Dialog: das gezeigte Bild und – zum Lesen in voller Auflösung – Datei und Zeit darin.
+pub struct OcrQuelle {
+    pub rolle: dc_heuristik::Rolle,
+    pub bild: Option<dp_wiedergabe::Bild>,
+    #[cfg_attr(not(feature = "ffmpeg"), allow(dead_code))]
+    pub datei: Option<(PathBuf, f64)>,
+}
+
+impl OcrQuelle {
+    /// Bild zum Lesen: aus der Datei in voller Auflösung (mit FFmpeg), sonst das gezeigte (oft verkleinert).
+    fn holen(&self) -> Option<(std::sync::Arc<Vec<u8>>, u32, u32)> {
+        #[cfg(feature = "ffmpeg")]
+        if let Some((pfad, t)) = &self.datei {
+            use dp_wiedergabe::Dekoder;
+            let bild = dp_wiedergabe::ffmpeg::FfmpegDekoder::oeffnen(pfad, None)
+                .ok()
+                .and_then(|mut d| d.suchen(*t).ok().and_then(|()| d.naechstes().ok().flatten()));
+            if let Some(b) = bild {
+                return Some((b.rgba, b.breite, b.hoehe));
+            }
+        }
+        self.bild.as_ref().map(|b| (b.rgba.clone(), b.breite, b.hoehe))
+    }
+}
+
 /// Fenster „GPS aus der Einblendung lesen“.
 pub struct Dialog {
     pub offen: bool,
+    /// Perspektive, aus der gelesen wird: `None` = automatisch (Front, sonst die erste mit Einblendung).
+    rolle: Option<dc_heuristik::Rolle>,
+    /// Perspektive des gelesenen Bildes.
+    gelesen_von: Option<dc_heuristik::Rolle>,
     /// Aufbereitung: `None` = automatisch.
     art: Option<Aufbereitung>,
     gelesen: Option<Gelesen>,
@@ -543,6 +701,8 @@ impl Dialog {
     pub fn neu() -> Self {
         Self {
             offen: true,
+            rolle: None,
+            gelesen_von: None,
             art: None,
             gelesen: None,
             bild: None,
@@ -706,12 +866,46 @@ impl Dialog {
         neu
     }
 
-    /// Zeigt das Fenster. `bild`: aktuelles Bild der Hauptperspektive; `clips`: Dateien der Fahrt.
+    /// Aktuelles Bild der gewählten Perspektive lesen; automatisch: die Front, und wenn dort keine Einblendung
+    /// gefunden wird, die übrigen Perspektiven der Reihe nach.
+    fn neu_lesen(&mut self, quellen: &[OcrQuelle], schriften: &Schriften, region: &Region) {
+        let mut reihe: Vec<&OcrQuelle> = quellen.iter().filter(|q| self.rolle.is_none_or(|r| q.rolle == r)).collect();
+        reihe.sort_by_key(|q| q.rolle != dc_heuristik::Rolle::Front);
+        let mut erstes = None;
+        for q in reihe {
+            let Some(b) = q.holen() else { continue };
+            erstes.get_or_insert((b.clone(), q.rolle));
+            self.bild_setzen(b, q.rolle, schriften, region);
+            if self.gelesen.as_ref().is_some_and(|g| !g.zeilen.is_empty()) {
+                return;
+            }
+        }
+        if let Some((b, r)) = erstes {
+            self.bild_setzen(b, r, schriften, region);
+        }
+    }
+
+    fn bild_setzen(
+        &mut self,
+        b: (std::sync::Arc<Vec<u8>>, u32, u32),
+        rolle: dc_heuristik::Rolle,
+        schriften: &Schriften,
+        region: &Region,
+    ) {
+        self.bild = Some(b);
+        self.gelesen_von = Some(rolle);
+        self.texturen.clear();
+        self.eingaben.clear();
+        self.vorschau = None;
+        self.lesen(schriften, region);
+    }
+
+    /// Zeigt das Fenster. `quellen`: die Perspektiven mit aktuellem Bild; `clips`: Dateien der Fahrt.
     pub fn zeigen(
         &mut self,
         ctx: &egui::Context,
         tr: &Uebersetzer,
-        bild: Option<&dp_wiedergabe::Bild>,
+        quellen: &[OcrQuelle],
         schriften: &mut Schriften,
         region: &Region,
         clips: &[OcrClip],
@@ -720,11 +914,8 @@ impl Dialog {
         let mut wunsch = None;
         let mut lernen: Option<usize> = None;
         let mut neuer_bereich: Option<Option<Bereich>> = None;
-        if self.bild.is_none()
-            && let Some(b) = bild
-        {
-            self.bild = Some((b.rgba.clone(), b.breite, b.hoehe));
-            self.lesen(schriften, region);
+        if self.bild.is_none() && !quellen.is_empty() {
+            self.neu_lesen(quellen, schriften, region);
         }
         let mut offen = self.offen;
         egui::Window::new(tr.t("GPS aus der Einblendung lesen"))
@@ -738,13 +929,28 @@ impl Dialog {
             .show(ctx, |ui| {
                 ui.label(RichText::new(tr.t("Manche Kameras speichern Position und Tempo nur als Text im Bild. Der Player lernt dafür die Schrift der Kamera: Unter der Zeile steht für jedes Zeichen, das er noch nicht kennt, ein „?“ – einfach lostippen. Jedes getippte Zeichen ersetzt das ausgewählte (darunter groß zu sehen) und springt weiter; gleich aussehende Stellen füllt der Player dabei selbst aus (grün). Dann „Lernen“. Sobald Tempo oder Position erkannt werden, die Fahrt oder alle Fahrten lesen – daraus wird die GPS-Spur.")).weak());
                 ui.horizontal(|ui| {
-                    if ui.add_enabled(bild.is_some(), egui::Button::new(tr.t("Aktuelles Bild lesen"))).clicked()
-                        && let Some(b) = bild
-                    {
-                        self.bild = Some((b.rgba.clone(), b.breite, b.hoehe));
-                        self.texturen.iter_mut().for_each(|t| *t = None);
-                        self.vorschau = None;
-                        self.lesen(schriften, region);
+                    if ui.add_enabled(!quellen.is_empty(), egui::Button::new(tr.t("Aktuelles Bild lesen"))).clicked() {
+                        self.neu_lesen(quellen, schriften, region);
+                    }
+                    if quellen.len() > 1 {
+                        let name = |r: Option<dc_heuristik::Rolle>| match r {
+                            None => tr.t("Perspektive automatisch").to_string(),
+                            Some(r) => crate::texte::rolle(tr, r, &BTreeMap::new()),
+                        };
+                        let vorher = self.rolle;
+                        let gezeigt = match (self.rolle, self.gelesen_von) {
+                            (None, Some(r)) => format!("{} ({})", name(None), name(Some(r))),
+                            _ => name(self.rolle),
+                        };
+                        egui::ComboBox::from_id_salt("ocr-perspektive").selected_text(gezeigt).show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.rolle, None, name(None));
+                            for q in quellen {
+                                ui.selectable_value(&mut self.rolle, Some(q.rolle), name(Some(q.rolle)));
+                            }
+                        });
+                        if self.rolle != vorher {
+                            self.neu_lesen(quellen, schriften, region);
+                        }
                     }
                     let vorher = self.art;
                     egui::ComboBox::from_id_salt("ocr-art").selected_text(tr.t(art_name(self.art))).show_ui(ui, |ui| {
@@ -831,7 +1037,8 @@ impl Dialog {
                                     clips.len(),
                                 ));
                                 if ui.add_enabled(erkannt && !clips.is_empty(), knopf).clicked() {
-                                    starten = Some((clips.to_vec(), Some(g.art)));
+                                    let front = self.gelesen_von == Some(dc_heuristik::Rolle::Front);
+                                    starten = Some((clips.to_vec(), front.then_some(g.art)));
                                 }
                                 let alle = self.alle.as_deref().unwrap_or(&[]);
                                 let knopf = egui::Button::new(tr.tn(
@@ -878,15 +1085,7 @@ impl Dialog {
                     }
                     if let (Some((dateien, art)), Some(ziel)) = (starten, ordner()) {
                         let n = dateien.len();
-                        let lauf = Lauf::starten(
-                            dateien,
-                            schriften.alle.clone(),
-                            art,
-                            *region,
-                            schriften.bereiche.clone(),
-                            ziel,
-                            ui.ctx(),
-                        );
+                        let lauf = Lauf::starten(dateien, schriften.clone(), art, *region, ziel, ui.ctx());
                         self.lauf = Some((lauf, n));
                     }
                 }
@@ -1169,6 +1368,64 @@ mod tests {
     use super::*;
     use dc_ocr::schrift::beispiel;
 
+    /// Video aus einem Standbild (`n` Bilder, 5 je Sekunde).
+    #[cfg(feature = "ffmpeg")]
+    fn standvideo(pfad: &Path, rgba: Vec<u8>, b: u32, h: u32, n: usize) {
+        let bild = dp_wiedergabe::Bild { zeit_s: 0.0, breite: b, hoehe: h, rgba: std::sync::Arc::new(rgba) };
+        let mut l = dp_export::Leinwand::neu(b, h);
+        l.bild(&bild, dp_export::Rechteck::neu(0.0, 0.0, b as f32, h as f32), dp_export::Lage::default());
+        let mut k = dp_export::Kodierer::neu(pfad, b, h, 5.0, 95).unwrap();
+        for _ in 0..n {
+            k.bild(&l).unwrap();
+        }
+        k.abschliessen().unwrap();
+    }
+
+    #[cfg(feature = "ffmpeg")]
+    #[test]
+    fn lauf_in_lerngroesse_und_aus_anderer_perspektive() {
+        use dp_wiedergabe::Dekoder;
+        let d = std::env::temp_dir().join(format!("dp-ocr-lauf-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        // Full HD; die Einblendung steht nur im Heckvideo
+        let (b, h) = (1920u32, 1080u32);
+        let text = ["28/11/2026 17:41:33", "N51300000E007300000 043KM/H"];
+        let (front, heck) = (d.join("front.mp4"), d.join("heck.mp4"));
+        standvideo(&front, beispiel::bild(&[], b as usize, h as usize, 3), b, h, 15);
+        standvideo(&heck, beispiel::bild(&text, b as usize, h as usize, 3), b, h, 15);
+        // gelernt wie früher im Dialog: am verkleinerten Wiedergabebild (1280 breit)
+        let mut dek = dp_wiedergabe::ffmpeg::FfmpegDekoder::oeffnen(&heck, Some(1280)).unwrap();
+        dek.suchen(0.0).unwrap();
+        let bild = dek.naechstes().unwrap().unwrap();
+        assert_eq!((bild.breite, bild.hoehe), (1280, 720));
+        let g = bild_lesen(&bild.rgba, 1280, 720, &Schrift::default(), None, &dc_ocr::OCR_REGION, None);
+        assert_eq!(g.zeilen.len(), 2);
+        let mut sch = Schrift::default();
+        for ((z, _), t) in g.zeilen.iter().zip(text) {
+            sch.lernen(z, t).unwrap();
+        }
+        let mut schriften = Schriften::default();
+        schriften.setzen(1280, 720, sch);
+        // Lauf über die Front (Original 1920 breit): liest das Heck in der Lerngröße
+        let ziel = d.join("ocr");
+        let clip = OcrClip { pfad: front.clone(), dauer_s: 3.0, bezug_s: None, andere: vec![heck] };
+        let lauf =
+            Lauf::starten(vec![clip], schriften, None, dc_ocr::OCR_REGION, ziel.clone(), &egui::Context::default());
+        let anfang = std::time::Instant::now();
+        while !lauf.stand().ende {
+            assert!(anfang.elapsed().as_secs() < 120, "Lauf hängt");
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert_eq!(lauf.stand().fehler, None);
+        let text = std::fs::read_to_string(dp_bibliothek::ocr_pfad(&ziel, &front).unwrap()).unwrap();
+        let ergebnis = dc_begleit::Begleitdatei::lesen(&text).unwrap();
+        assert_eq!(ergebnis.points.len(), 3, "je Sekunde ein Punkt");
+        let p = &ergebnis.points[0];
+        assert_eq!(p.speed, Some(43.0));
+        assert!((p.lat.unwrap() - 51.5).abs() < 1e-6 && (p.lon.unwrap() - 7.5).abs() < 1e-6, "{p:?}");
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
     #[test]
     fn lernen_und_lesen_ueber_den_player() {
         let (b, h) = (1280, 720);
@@ -1234,14 +1491,17 @@ mod tests {
         s.speichern().unwrap();
         let s2 = Schriften::laden(Some(p));
         assert_eq!(s2.fuer(1920, 1080), sch);
-        assert_eq!(s2.fuer(1280, 720), Schrift::default());
+        // gleiche Form (verkleinertes Wiedergabebild, Proxy): dieselbe Schrift; andere Form: keine
+        assert_eq!(s2.fuer(1280, 720), sch);
+        assert_eq!(s2.gelernt_bei(1280, 720), Some((1920, 1080)));
+        assert_eq!(s2.fuer(1024, 768), Schrift::default());
         // Lesebereich von Hand, daneben gespeichert
         let mut s3 = Schriften::laden(Some(d.join("schriften.json")));
         let x = Bereich { x: 0.1, y: 0.8, b: 0.5, h: 0.1 };
         s3.bereich_setzen(1920, 1080, Some(x));
         s3.speichern().unwrap();
         let mut s4 = Schriften::laden(Some(d.join("schriften.json")));
-        assert_eq!((s4.bereich(1920, 1080), s4.bereich(1280, 720)), (Some(x), None));
+        assert_eq!((s4.bereich(1920, 1080), s4.bereich(1280, 720), s4.bereich(640, 480)), (Some(x), Some(x), None));
         s4.bereich_setzen(1920, 1080, None);
         assert_eq!(s4.bereich(1920, 1080), None);
         std::fs::remove_dir_all(d).unwrap();
@@ -1283,9 +1543,20 @@ mod tests {
         let k = kandidaten(&bib, &schriften, &ocr);
         assert_eq!(k.len(), 1);
         assert_eq!((k[0].pfad.clone(), k[0].bezug_s), (video.clone(), bib.clips[0].start_s));
-        // schon gelesen (auch ohne Treffer): nicht noch einmal
+        // schon gelesen ohne Treffer: nicht noch einmal – außer es wurde seitdem dazugelernt
         std::fs::create_dir_all(&ocr).unwrap();
-        std::fs::write(dp_bibliothek::ocr_pfad(&ocr, &video).unwrap(), "{}").unwrap();
+        let ablage = dp_bibliothek::ocr_pfad(&ocr, &video).unwrap();
+        let mut b = dc_begleit::Begleitdatei::neu(None, "ocr", Vec::new());
+        b.weitere.insert(FELD_STAND.into(), schriften.stand().into());
+        std::fs::write(&ablage, b.schreiben()).unwrap();
+        assert!(kandidaten(&bib, &schriften, &ocr).is_empty());
+        let mut sch = Schrift::default();
+        sch.muster.insert('8', Vec::new());
+        schriften.setzen(1280, 720, sch);
+        assert_eq!(kandidaten(&bib, &schriften, &ocr).len(), 1, "dazugelernt");
+        // mit Treffern: nie noch einmal
+        let punkt = dc_begleit::Punkt { lat: Some(50.0), lon: Some(8.0), ..Default::default() };
+        std::fs::write(&ablage, dc_begleit::Begleitdatei::neu(None, "ocr", vec![punkt]).schreiben()).unwrap();
         assert!(kandidaten(&bib, &schriften, &ocr).is_empty());
         // mit eigener Telemetrie nicht
         std::fs::remove_dir_all(&ocr).unwrap();

@@ -959,6 +959,9 @@ msgstr "A character has broken into several parts (e.g. a “:”): join this pa
 msgid "Tippen ersetzt das ausgewählte Zeichen, Pfeiltasten wählen, Rücktaste löscht."
 msgstr "Typing replaces the selected character, arrow keys select, backspace deletes."
 
+msgid "Perspektive automatisch"
+msgstr "Perspective automatic"
+
 msgid "Aktuelles Bild lesen"
 msgstr "Read current frame"
 

@@ -587,7 +587,7 @@ impl App {
         let n = clips.len();
         let region = crate::ocr::region(&b.fahrten);
         let s = &self.schriften;
-        let lauf = crate::ocr::Lauf::starten(clips, s.alle.clone(), None, region, s.bereiche.clone(), ziel, ctx);
+        let lauf = crate::ocr::Lauf::starten(clips, s.clone(), None, region, ziel, ctx);
         self.ocr_auto = Some((lauf, n));
     }
 
@@ -3842,13 +3842,23 @@ impl eframe::App for App {
             }
         }
         if let Some(d) = &mut self.ocr {
-            // Bild der Frontperspektive (sonst der ersten); für Bildschirmfotos ein Beispielbild
-            let beispiel = (self.start.fenster.as_deref() == Some("ocr")).then(crate::ocr::beispielbild);
-            let bild = beispiel.as_ref().or_else(|| {
-                let p = w.perspektiven.iter().find(|p| p.rolle == Rolle::Front).or(w.perspektiven.first());
-                p.and_then(|p| p.letztes.as_ref())
-            });
-            // Dateien der Hauptperspektive dieser Fahrt
+            // alle Perspektiven: gezeigtes Bild und Datei mit Zeit (zum Lesen in voller Auflösung); für
+            // Bildschirmfotos ein Beispielbild
+            let quellen: Vec<crate::ocr::OcrQuelle> = if self.start.fenster.as_deref() == Some("ocr") {
+                vec![crate::ocr::OcrQuelle { rolle: Rolle::Front, bild: Some(crate::ocr::beispielbild()), datei: None }]
+            } else {
+                let t = w.zeit();
+                w.perspektiven
+                    .iter()
+                    .enumerate()
+                    .map(|(i, p)| crate::ocr::OcrQuelle {
+                        rolle: p.rolle,
+                        bild: p.letztes.clone(),
+                        datei: w.datei_bei(i, t),
+                    })
+                    .collect()
+            };
+            // Dateien der Hauptperspektive dieser Fahrt, mit den anderen Perspektiven derselben Aufnahme
             let spur = fahrt.spuren.iter().find(|s| s.rolle == Rolle::Front).or(fahrt.spuren.first());
             let clips: Vec<crate::ocr::OcrClip> = spur
                 .map(|s| {
@@ -3859,6 +3869,7 @@ impl eframe::App for App {
                                 pfad: p.clone(),
                                 dauer_s: t.dauer_s,
                                 bezug_s: bib.clips[t.clip].start_s,
+                                andere: crate::ocr::geschwister(bib, t.clip),
                             }),
                             _ => None,
                         })
@@ -3872,7 +3883,7 @@ impl eframe::App for App {
             }
             let region = crate::ocr::region(&bib.fahrten);
             if let Some(crate::ocr::Wunsch::Auffrischen) =
-                d.zeigen(&ctx, &tr, bild, &mut self.schriften, &region, &clips)
+                d.zeigen(&ctx, &tr, &quellen, &mut self.schriften, &region, &clips)
             {
                 self.neu_einlesen = true;
             }

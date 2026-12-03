@@ -268,3 +268,9 @@ Ohne echte Clips mit der Demo möglich (Zuschnitt braucht echte Clips).
     Zeichen davor“ verbinden. Nach „Lernen“ ein anderes Bild lesen: richtig erkannt? Dann „Alle Fahrten lesen“:
     stimmt die Zahl der Dateien, erscheinen danach Spuren auf der Karte? Bildschirmfotos nur ohne echte
     Koordinaten in den Bericht.
+26. OCR mit mehreren Perspektiven (Tesla oder 2-Kanal-Kamera mit Einblendung auf allen Bildern): Schrift an der
+    Front lernen, dann „Ganze Fahrt lesen“ – findet der Lauf jetzt Werte (vorher: nichts, weil das Lernbild
+    1280 breit war und der Lauf in voller Größe las)? Front abdecken bzw. eine Fahrt nehmen, bei der die Front
+    keine Einblendung zeigt: liest der Player den Stempel aus den anderen Perspektiven? Im Dialog
+    „Perspektive automatisch“ gegen eine feste Perspektive tauschen. Ist „Alle Fahrten lesen“ nicht mehr
+    ausgegraut, wenn Aufnahmen ohne GPS da sind?
