@@ -1576,3 +1576,16 @@ msgstr "G-force"
 
 msgid "Gaspedal"
 msgstr "Accelerator"
+
+# Markierungen im Bild (L-15.2)
+msgid "Kreis ins Bild ziehen (Esc bricht ab)"
+msgstr "Drag a circle into the picture (Esc cancels)"
+
+msgid "Markierung zeichnen"
+msgstr "Draw marking"
+
+msgid "Hält an; dann einen Kreis ins Bild ziehen (Mitte, dann Größe). Die Notiz aus dem Feld unter dem Video wird übernommen."
+msgstr "Pauses; then drag a circle into the picture (centre, then size). The note from the field below the video is used."
+
+msgid "Markierungen hier entfernen"
+msgstr "Remove markings here"

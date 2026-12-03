@@ -15,6 +15,7 @@ mod import;
 mod karte;
 mod lesezeichen;
 mod limits;
+mod markierungen;
 mod notizen;
 mod ocr;
 mod offline;

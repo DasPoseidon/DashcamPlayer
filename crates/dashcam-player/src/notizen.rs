@@ -64,13 +64,18 @@ fn schreiben(p: &Path, alle: &[FahrtNotiz]) -> std::io::Result<()> {
     std::fs::rename(tmp, p)
 }
 
-/// Alle Notizen und Lesezeichen als CSV (L-15.3): `art,zeit,notiz,schlagwoerter` – Komma, Texte in Anführungszeichen,
+/// Alle Notizen, Lesezeichen und Markierungen im Bild als CSV (L-15.3): `art,zeit,notiz,schlagwoerter` – Komma, Texte in Anführungszeichen,
 /// Zeit als ISO-Zeitstempel (Kamerazeit), Schlagwörter mit Leerzeichen getrennt. Zeitlich sortiert.
-pub fn csv(notizen: &[FahrtNotiz], lesezeichen: &[Lesezeichen]) -> String {
+pub fn csv(
+    notizen: &[FahrtNotiz],
+    lesezeichen: &[Lesezeichen],
+    markierungen: &[crate::markierungen::Markierung],
+) -> String {
     let mut zeilen: Vec<(f64, &str, &str)> = notizen
         .iter()
         .map(|n| (n.start_s, "fahrt", n.notiz.as_str()))
         .chain(lesezeichen.iter().map(|l| (l.zeit_s, "lesezeichen", l.notiz.as_str())))
+        .chain(markierungen.iter().map(|m| (m.zeit_s, "markierung", m.notiz.as_str())))
         .collect();
     zeilen.sort_by(|a, b| a.0.total_cmp(&b.0));
     let feld = |t: &str| format!("\"{}\"", t.replace('"', "\"\"").replace(['\n', '\r'], " "));
@@ -103,12 +108,21 @@ mod tests {
         assert_eq!(n2.bei(1_795_887_663.4), "Urlaub #Italien");
         assert_eq!(n2.bei(5.0), "");
         let l = [Lesezeichen { zeit_s: 1_795_887_700.0, notiz: "Lkw \"schneidet\" #gefahr".into() }];
-        let c = csv(&n2.alle, &l);
+        let m = [crate::markierungen::Markierung {
+            zeit_s: 1_795_887_701.0,
+            rolle: "Heck".into(),
+            x: 0.5,
+            y: 0.5,
+            r: 0.1,
+            notiz: "Kennzeichen".into(),
+        }];
+        let c = csv(&n2.alle, &l, &m);
         assert_eq!(
             c,
             "art,zeit,notiz,schlagwoerter\n\
              fahrt,2026-11-28T17:41:03,\"Urlaub #Italien\",\"italien\"\n\
-             lesezeichen,2026-11-28T17:41:40,\"Lkw \"\"schneidet\"\" #gefahr\",\"gefahr\"\n"
+             lesezeichen,2026-11-28T17:41:40,\"Lkw \"\"schneidet\"\" #gefahr\",\"gefahr\"\n\
+             markierung,2026-11-28T17:41:41,\"Kennzeichen\",\"\"\n"
         );
         std::fs::remove_dir_all(d).unwrap();
     }

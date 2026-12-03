@@ -105,6 +105,9 @@ pub struct App {
     ortsnamen: crate::ortsnamen::Ortsnamen,
     kartensuche: import::Kartensuche,
     lesezeichen: Lesezeichenliste,
+    /// Markierungen im Bild (L-15.2) und die Perspektive, in der gerade ein Kreis gezogen wird.
+    markierungen: crate::markierungen::Markierungen,
+    markieren: Option<usize>,
     /// Notizen zu Fahrten (L-15) und die gerade bearbeitete (Fahrtbeginn, Text).
     fahrtnotizen: crate::notizen::Fahrtnotizen,
     /// GPS-Korrekturen von Hand (L-5.6) und der offene Dialog dazu.
@@ -258,6 +261,12 @@ impl App {
                 Lesezeichenliste::pfad()
             }),
             lesezeichen_notiz: String::new(),
+            markierungen: crate::markierungen::Markierungen::laden(if start.ohne_einstellungen {
+                None
+            } else {
+                crate::markierungen::Markierungen::pfad()
+            }),
+            markieren: None,
             korrekturen: crate::gps_korrektur::Korrekturen::laden(if start.ohne_einstellungen {
                 None
             } else {
@@ -341,6 +350,11 @@ impl App {
             .and_then(crate::farben::Erscheinungsbild::aus_text)
             .unwrap_or(app.einstellungen.erscheinungsbild)
             .anwenden(&cc.egui_ctx);
+        if start.fenster.as_deref() == Some("markierung") {
+            // Test: Front im Zeichenmodus, Notiz vorbelegt – mit --ziehen einen Kreis ziehen
+            app.markieren = Some(0);
+            app.lesezeichen_notiz = "Kennzeichen".into();
+        }
         app.einstellungen.online_karte |= start.online_karte;
         if let Some(d) = &start.diagramme {
             let d: Vec<&str> = d.split(',').map(str::trim).collect();
@@ -2225,6 +2239,68 @@ fn tempo_diagramm(
     Some(von + f64::from((klick.x - innen.left()) / innen.width()).clamp(0.0, 1.0) * (bis - von))
 }
 
+/// Markierungen über dem Bild zeichnen (L-15.2); im Zeichenmodus einen Kreis ziehen lassen. `gezoomt` ist das
+/// ganze Bild, wie es mit Zoom gezeigt wird – darauf beziehen sich die Anteile. Liefert den fertigen Kreis.
+fn markierungen_zeichnen(
+    ui: &egui::Ui,
+    tr: &Uebersetzer,
+    bild: Rect,
+    gezoomt: Rect,
+    antwort: &egui::Response,
+    sichtbar: &[crate::markierungen::Markierung],
+    zeichnen: bool,
+) -> Option<PerspektivAktion> {
+    let p = ui.painter_at(bild);
+    let gelb = Color32::from_rgb(255, 213, 79);
+    let schatten = Color32::from_black_alpha(160);
+    let font = FontId::proportional(13.0);
+    for m in sichtbar {
+        let mitte = gezoomt.min + vec2(m.x * gezoomt.width(), m.y * gezoomt.height());
+        let r = m.r * gezoomt.width();
+        p.circle_stroke(mitte, r, egui::Stroke::new(5.0, schatten));
+        p.circle_stroke(mitte, r, egui::Stroke::new(3.0, gelb));
+        if !m.notiz.is_empty() {
+            let ort = mitte + vec2(0.0, r + 4.0);
+            let g = p.layout_no_wrap(m.notiz.clone(), font.clone(), gelb);
+            p.rect_filled(
+                Rect::from_min_size(ort - vec2(g.size().x / 2.0 + 4.0, 0.0), g.size() + vec2(8.0, 2.0)),
+                3.0,
+                schatten,
+            );
+            p.galley(ort - vec2(g.size().x / 2.0, -1.0), g, gelb);
+        }
+    }
+    if !zeichnen {
+        return None;
+    }
+    p.text(
+        bild.center_top() + vec2(0.0, 8.0),
+        Align2::CENTER_TOP,
+        tr.t("Kreis ins Bild ziehen (Esc bricht ab)"),
+        font,
+        gelb,
+    );
+    // Ausgangspunkt merken: beim Loslassen kennt egui ihn nicht mehr
+    let id = antwort.id.with("markierung_start");
+    if let Some(o) = ui.input(|i| i.pointer.press_origin()) {
+        ui.data_mut(|d| d.insert_temp(id, o));
+    }
+    let start: egui::Pos2 = ui.data(|d| d.get_temp(id))?;
+    let jetzt = antwort.interact_pointer_pos()?;
+    if !bild.contains(start) {
+        return None;
+    }
+    let r = (jetzt - start).length();
+    p.circle_stroke(start, r, egui::Stroke::new(2.0, gelb));
+    (antwort.drag_stopped() && r > 3.0).then(|| {
+        PerspektivAktion::MarkierungNeu(
+            (start.x - gezoomt.min.x) / gezoomt.width(),
+            (start.y - gezoomt.min.y) / gezoomt.height(),
+            r / gezoomt.width(),
+        )
+    })
+}
+
 /// Front-Perspektive (sonst die erste) einer Wiedergabe.
 fn front(w: &Wiedergabe) -> Option<&crate::wiedergabe::Perspektive> {
     w.perspektiven.iter().find(|p| p.rolle == Rolle::Front).or(w.perspektiven.first())
@@ -2254,6 +2330,11 @@ enum PerspektivAktion {
     Versatz(i32, bool),
     Standbild,
     Gesamtbild,
+    /// Kreis ziehen beginnen (L-15.2).
+    Markieren,
+    /// Kreis fertig: Mitte und Halbmesser als Anteile des Bildes.
+    MarkierungNeu(f32, f32, f32),
+    MarkierungenEntfernen,
 }
 
 /// Platz, den ein Fenster außer dem Bild braucht (Titelleiste, Rahmen, Innenabstand) – gemessen mit egui 0.38.
@@ -3000,7 +3081,7 @@ impl eframe::App for App {
                                     crate::dialog::speichern("CSV", "csv", "DashcamPlayer-Notizen.csv")
                                 && let Err(e) = std::fs::write(
                                     &ziel,
-                                    crate::notizen::csv(&self.fahrtnotizen.alle, &self.lesezeichen.alle),
+                                    crate::notizen::csv(&self.fahrtnotizen.alle, &self.lesezeichen.alle, &self.markierungen.alle),
                                 )
                             {
                                 self.meldung = Some(format!("{}: {e}", ziel.display()));
@@ -3399,6 +3480,16 @@ impl eframe::App for App {
                 let mut aktionen: Vec<(usize, PerspektivAktion)> = Vec::new();
                 let meilen = self.einstellungen.meilen;
                 let perspektiven = self.einstellungen.perspektiven.clone();
+                // Markierungen (L-15.2), die jetzt zu sehen sind, je Perspektive
+                let sichtbar: Vec<Vec<crate::markierungen::Markierung>> = w
+                    .perspektiven
+                    .iter()
+                    .map(|p| self.markierungen.bei(p.rolle.name(), fahrt.start_s + t).cloned().collect())
+                    .collect();
+                if self.markieren.is_some() && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    self.markieren = None;
+                }
+                let markieren = self.markieren;
                 let maximiert = self.maximiert.filter(|m| *m < w.perspektiven.len());
                 for (i, (p, r)) in w.perspektiven.iter_mut().zip(rects).enumerate() {
                     if maximiert.is_some_and(|m| m != i) {
@@ -3464,6 +3555,19 @@ impl eframe::App for App {
                                 }
                                 ui.separator();
                                 if ui
+                                    .button(tr.t("Markierung zeichnen"))
+                                    .on_hover_text(tr.t("Hält an; dann einen Kreis ins Bild ziehen (Mitte, dann Größe). Die Notiz aus dem Feld unter dem Video wird übernommen."))
+                                    .clicked()
+                                {
+                                    aktionen.push((i, PerspektivAktion::Markieren));
+                                    ui.close();
+                                }
+                                if !sichtbar[i].is_empty() && ui.button(tr.t("Markierungen hier entfernen")).clicked() {
+                                    aktionen.push((i, PerspektivAktion::MarkierungenEntfernen));
+                                    ui.close();
+                                }
+                                ui.separator();
+                                if ui
                                     .add_enabled(p.letztes.is_some(), egui::Button::new(tr.t("Standbild speichern …")))
                                     .clicked()
                                 {
@@ -3499,7 +3603,7 @@ impl eframe::App for App {
                                             p.zoom = neu;
                                         }
                                     }
-                                    if antwort.dragged() && p.zoom > 1.0 {
+                                    if antwort.dragged() && p.zoom > 1.0 && markieren != Some(i) {
                                         p.versatz += antwort.drag_delta();
                                     }
                                     let rand = bild.size() * (p.zoom - 1.0) / 2.0;
@@ -3510,6 +3614,11 @@ impl eframe::App for App {
                                     let gezoomt =
                                         Rect::from_center_size(bild.center() + p.versatz, bild.size() * p.zoom);
                                     a.zeichnen(&ui.painter_at(bild), tx.id(), gezoomt);
+                                    if let Some(neu) =
+                                        markierungen_zeichnen(ui, &tr, bild, gezoomt, &antwort, &sichtbar[i], markieren == Some(i))
+                                    {
+                                        aktionen.push((i, neu));
+                                    }
                                     if p.rolle == Rolle::Front
                                         && let Some(h) = hud_bei(&fahrt.hud, t)
                                     {
@@ -3621,6 +3730,34 @@ impl eframe::App for App {
                                 if let Err(e) = png_speichern(&ziel, &img) {
                                     self.meldung = Some(e);
                                 }
+                            }
+                            continue;
+                        }
+                        PerspektivAktion::Markieren => {
+                            self.markieren = Some(i);
+                            if w.uhr.laeuft() {
+                                w.umschalten();
+                            }
+                            continue;
+                        }
+                        PerspektivAktion::MarkierungNeu(x, y, r) => {
+                            self.markieren = None;
+                            let m = crate::markierungen::Markierung {
+                                zeit_s: fahrt.start_s + t,
+                                rolle: name,
+                                x,
+                                y,
+                                r,
+                                notiz: std::mem::take(&mut self.lesezeichen_notiz).trim().to_owned(),
+                            };
+                            if let Err(e) = self.markierungen.setzen(m) {
+                                self.meldung = Some(e);
+                            }
+                            continue;
+                        }
+                        PerspektivAktion::MarkierungenEntfernen => {
+                            if let Err(e) = self.markierungen.entfernen_bei(&name, fahrt.start_s + t) {
+                                self.meldung = Some(e);
                             }
                             continue;
                         }
@@ -3896,6 +4033,7 @@ mod uebersetzung {
             include_str!("tonsignale.rs"),
             include_str!("profile.rs"),
             include_str!("diagramme.rs"),
+            include_str!("markierungen.rs"),
         ];
         let mut fehlend = Vec::new();
         for q in quellen {

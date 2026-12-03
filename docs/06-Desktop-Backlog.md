@@ -39,7 +39,7 @@ in der Tabelle mit „(Windows)“ ergänzen, z. B. „erledigt (Windows)“.
 | D-9 | offen | Portable Ausgaben (AppImage, Windows-ZIP, Einzel-EXE) ausprobieren |
 | D-10 | offen | OCR-Rückfall mit echten Clips ohne eingebettete Telemetrie |
 | D-11 | offen | Ton echter Clips: hörbar, synchron zum Bild, über Dateigrenzen; Zeitversatz je Perspektive; laute Stellen/Hupen |
-| D-12 | offen | Bedienung neuer Funktionen: eigene Layouts, Notizen/Schlagwörter, Namensvorlage für Zuschnitte, Duplikate, Einlesen abbrechen, Vergleich vorgemerkter Fahrten, GPS-Korrektur, Fahrten trennen/zusammenführen, Einrasten, Überschreib-Schätzung und Import-Ordnerstruktur, Profile, Vorschläge zum Nachsichern |
+| D-12 | offen | Bedienung neuer Funktionen: eigene Layouts, Notizen/Schlagwörter, Namensvorlage für Zuschnitte, Duplikate, Einlesen abbrechen, Vergleich vorgemerkter Fahrten, GPS-Korrektur, Fahrten trennen/zusammenführen, Einrasten, Überschreib-Schätzung und Import-Ordnerstruktur, Profile, Vorschläge zum Nachsichern, Diagramme, Markierungen im Bild |
 
 ### D-1 Leistung mit echter Hardware
 
@@ -213,3 +213,7 @@ Ohne echte Clips mit der Demo möglich (Zuschnitt braucht echte Clips).
 13. Diagramme unter der Zeitleiste an einer echten Tesla-Fahrt: „Diagramme“ G-Kraft, Gaspedal, Lenkung, Tempo
     zuschalten. Passen die Kurven zum Video (Anfahren, Kurve, Bremsen)? Ist die G-Kraft im Stand nahe 0? Mit
     Tempolimits: liegt die rote Linie beim erlaubten Tempo? Bleibt die Wiedergabe flüssig?
+14. Markierungen im Bild an einem echten Clip: Rechtsklick auf eine Perspektive „Markierung zeichnen“, einen Kreis um
+    ein Kennzeichen ziehen, Notiz eingeben, „Speichern“. Ist der Kreis etwa zwei Sekunden vor und nach der Stelle zu
+    sehen, auch nach Zoomen, Verschieben und anderer Fenstergröße an derselben Stelle im Bild? Nach Neustart noch
+    da? Erscheint sie in „Alle Notizen und Lesezeichen als CSV …“? „Markierungen hier entfernen“.
