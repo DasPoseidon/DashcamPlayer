@@ -147,6 +147,11 @@ pub struct App {
     /// Laute Stellen und Hupen der gewählten Fahrt (L-12), im Hintergrund ausgewertet.
     tonsignale: Option<crate::tonsignale::TonSignale>,
     schriften: crate::ocr::Schriften,
+    /// Automatischer OCR-Lauf nach dem Einlesen (L-6): Lauf und Zahl der Dateien; `ocr_pruefen`: nach dem nächsten
+    /// Einlesen nach Kandidaten suchen.
+    #[cfg(feature = "ffmpeg")]
+    ocr_auto: Option<(crate::ocr::Lauf, usize)>,
+    ocr_pruefen: bool,
     /// Im nächsten Bild zu dieser Fahrt und Stelle (s ab Fahrtbeginn) wechseln.
     zur_stelle: Option<(usize, f64)>,
     /// Im nächsten Bild neu einlesen und auffrischen (neue Zuschnitte, OCR-Spur, GPS-Korrektur).
@@ -309,6 +314,9 @@ impl App {
             limits: None,
             ereignis_filter: [true; 5],
             import: None,
+            #[cfg(feature = "ffmpeg")]
+            ocr_auto: None,
+            ocr_pruefen: false,
             neu_einlesen: false,
             zur_stelle: None,
             einsenden: (start.fenster.as_deref() == Some("einsenden")).then(crate::einsenden::Dialog::neu),
@@ -429,6 +437,7 @@ impl App {
 
     fn bibliothek_setzen(&mut self, b: Bibliothek) {
         self.wiedergabe = None;
+        self.ocr_pruefen = true;
         self.profil_erkennen(&b);
         let leer = b.fahrten.is_empty();
         let ziel = self.sprung_nach_einlesen.take().and_then(|z| {
@@ -445,6 +454,39 @@ impl App {
         } else if !leer {
             self.fahrt_waehlen(0);
         }
+    }
+
+    /// Automatischer OCR-Lauf nach dem Einlesen (L-6, Standard aus): liest im Hintergrund die Einblendung neuer
+    /// Aufnahmen, deren Schrift gelernt ist, und liest danach neu ein (aus dem Zwischenspeicher).
+    #[cfg(feature = "ffmpeg")]
+    fn ocr_automatisch(&mut self, ctx: &egui::Context) {
+        if !self.einstellungen.automatik.ocr_beim_einlesen {
+            self.ocr_auto = None;
+            return;
+        }
+        if let Some((l, _)) = &self.ocr_auto {
+            let s = l.stand();
+            if s.ende {
+                self.neu_einlesen |= s.treffer > 0;
+                self.ocr_auto = None;
+            }
+            return;
+        }
+        // nicht neben einem Einlesen oder dem Lernen der Schrift
+        if !self.ocr_pruefen || self.einlesen.is_some() || self.ocr.is_some() {
+            return;
+        }
+        self.ocr_pruefen = false;
+        let (Some(b), Some(ziel)) = (&self.bibliothek, crate::ocr::ordner()) else { return };
+        let clips = crate::ocr::kandidaten(b, &self.schriften, &ziel);
+        if clips.is_empty() {
+            return;
+        }
+        let n = clips.len();
+        let region = crate::ocr::region(&b.fahrten);
+        let s = &self.schriften;
+        let lauf = crate::ocr::Lauf::starten(clips, s.alle.clone(), None, region, s.bereiche.clone(), ziel, ctx);
+        self.ocr_auto = Some((lauf, n));
     }
 
     /// Profil zu den eingelesenen Aufnahmen erkennen (L-19.2): Kartenkennung, wenn der Ordner eine erkannte
@@ -1373,6 +1415,11 @@ impl App {
                 }
                 ui.separator();
             }
+            #[cfg(feature = "ffmpeg")]
+            if let Some((l, m)) = &self.ocr_auto {
+                let n = l.stand().dateien;
+                arbeit(ui, tr.tf("Einblendung lesen {n} von {m}", &[("n", n.to_string()), ("m", m.to_string())]));
+            }
             if self.ortsnamen.laeuft() {
                 arbeit(
                     ui,
@@ -1913,6 +1960,11 @@ impl App {
                 ui.checkbox(
                     &mut e.automatik.profil_erkennen,
                     tr.t("Profil beim Einlesen und Import erkennen (Speicherkarte, Kameraart)"),
+                );
+                #[cfg(feature = "ffmpeg")]
+                ui.checkbox(
+                    &mut e.automatik.ocr_beim_einlesen,
+                    tr.t("Einblendung neuer Aufnahmen per OCR lesen (wenn die Schrift der Kamera gelernt ist)"),
                 );
                 ui.checkbox(&mut e.automatik.vorschlaege, tr.t("Interessante Stellen vorschlagen"));
                 if e.automatik.vorschlaege {
@@ -2650,6 +2702,8 @@ impl eframe::App for App {
         if std::mem::take(&mut self.neu_einlesen) && self.einlesen.is_none() {
             self.auffrischen(&ctx);
         }
+        #[cfg(feature = "ffmpeg")]
+        self.ocr_automatisch(&ctx);
         self.tasten(&ctx);
         if let Some(w) = &mut self.wiedergabe {
             w.zeitversatz_setzen(&self.einstellungen.ausrichtung);
@@ -3473,12 +3527,16 @@ impl eframe::App for App {
             });
             // Dateien der Hauptperspektive dieser Fahrt
             let spur = fahrt.spuren.iter().find(|s| s.rolle == Rolle::Front).or(fahrt.spuren.first());
-            let clips: Vec<(PathBuf, f64)> = spur
+            let clips: Vec<crate::ocr::OcrClip> = spur
                 .map(|s| {
                     s.teile
                         .iter()
                         .filter_map(|t| match &bib.clips[t.clip].quelle {
-                            dp_bibliothek::Quelle::Datei(p) => Some((p.clone(), t.dauer_s)),
+                            dp_bibliothek::Quelle::Datei(p) => Some(crate::ocr::OcrClip {
+                                pfad: p.clone(),
+                                dauer_s: t.dauer_s,
+                                bezug_s: bib.clips[t.clip].start_s,
+                            }),
                             _ => None,
                         })
                         .collect()

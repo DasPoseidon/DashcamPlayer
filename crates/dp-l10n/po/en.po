@@ -1625,3 +1625,27 @@ msgstr "Best set it in the camera or let it take the GPS time."
 
 msgid "Zeitzone übernehmen"
 msgstr "Use this time zone"
+
+msgid "Lesebereich"
+msgstr "Reading area"
+
+msgid "von Hand"
+msgstr "set by hand"
+
+msgid "oberer und unterer Rand"
+msgstr "top and bottom edge"
+
+msgid "Im Bild ein Rechteck um die Einblendung ziehen – gilt für alle Bilder dieser Größe."
+msgstr "Drag a rectangle around the overlay in the image – applies to all images of this size."
+
+msgid "Uhrzeit"
+msgstr "Time"
+
+msgid "Datum mehrdeutig: {a} oder {b}"
+msgstr "Ambiguous date: {a} or {b}"
+
+msgid "Einblendung lesen {n} von {m}"
+msgstr "Reading overlay {n} of {m}"
+
+msgid "Einblendung neuer Aufnahmen per OCR lesen (wenn die Schrift der Kamera gelernt ist)"
+msgstr "Read the overlay of new recordings via OCR (once the camera's font is learned)"

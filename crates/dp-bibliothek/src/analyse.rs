@@ -49,6 +49,10 @@ pub struct DateiAnalyse {
     /// Uhrzeit laut GPS (UTC, s seit 1970) am Anfang der Datei – zum Vergleich mit der Kamerauhr (L-19).
     #[serde(default)]
     pub gps_utc_s: Option<f64>,
+    /// Uhrzeit der Einblendung am Dateianfang (s seit 1970, Kamerazeit), per OCR gelesen (L-6) – nur aus der
+    /// Begleitdatei im OCR-Ordner, nicht zwischengespeichert.
+    #[serde(skip)]
+    pub einblendung_start_s: Option<f64>,
 }
 
 /// Datei auswerten. `telemetrie = false` liest nur die Medieninfo (Nebenperspektiven einer Aufnahme).
@@ -227,6 +231,9 @@ impl Schwellen {
 /// Feld in der Begleitdatei: Dauer des Videos, zu dem sie gehört (s) – nötig, wenn das Video fehlt.
 pub const FELD_DAUER: &str = "video_dauer_s";
 
+/// Feld in der OCR-Begleitdatei: Uhrzeit der Einblendung am Anfang des Videos (`2026-03-14T09:26:50`, Kamerazeit).
+pub const FELD_EINBLENDUNG_START: &str = "einblendung_start";
+
 /// Nur die Telemetrie eines Videos lesen und als Begleitdatei liefern (mit Videodauer) – für Aufnahmen, deren
 /// Video nicht in die Bibliothek kommt (Lastenheft L-2.3). `None` ohne Telemetrie.
 pub fn telemetrie_lesen(pfad: &Path) -> Option<dc_begleit::Begleitdatei> {
@@ -257,6 +264,8 @@ pub fn analysieren_begleitdatei(pfad: &Path) -> DateiAnalyse {
         }
     };
     a.telemetrie_quelle = b.quelle.clone();
+    a.einblendung_start_s =
+        b.weitere.get(FELD_EINBLENDUNG_START).and_then(|v| v.as_str()).and_then(dc_spur::spur::zeit_s);
     aus_begleitung(&mut a, &b);
     let letzter = a.hud.last().map(|h| h.t_s);
     a.dauer_s = b.weitere.get(FELD_DAUER).and_then(|v| v.as_f64()).or(letzter);

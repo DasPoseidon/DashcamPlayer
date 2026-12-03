@@ -94,6 +94,9 @@ pub struct Automatik {
     pub profil_erkennen: bool,
     /// Beim Durchsehen einer Speicherkarte Stellen zum Nachsichern vorschlagen (L-2.6).
     pub nachsichern_vorschlagen: bool,
+    /// Nach dem Einlesen die Einblendung neuer Aufnahmen ohne Telemetrie per OCR lesen, wenn die Schrift der Kamera
+    /// gelernt ist (L-6) – Standard aus, braucht Rechenzeit.
+    pub ocr_beim_einlesen: bool,
 }
 
 impl Default for Einstellungen {
@@ -148,6 +151,7 @@ impl Default for Automatik {
             ortsnamen: true,
             profil_erkennen: true,
             nachsichern_vorschlagen: true,
+            ocr_beim_einlesen: false,
         }
     }
 }

@@ -18,8 +18,8 @@ pub mod zeit;
 pub mod zuschnitt;
 
 pub use analyse::{
-    AUSWERTER_VERSION, DateiAnalyse, ERFASSEN_AB_G, HudPunkt, Schwellen, analysieren, analysieren_begleitdatei,
-    telemetrie_lesen,
+    AUSWERTER_VERSION, DateiAnalyse, ERFASSEN_AB_G, FELD_EINBLENDUNG_START, HudPunkt, Schwellen, analysieren,
+    analysieren_begleitdatei, telemetrie_lesen,
 };
 pub use demo::demo;
 pub use fahrt::{FahrtEreignis, FahrtEreignisArt, GpsPunkt, PerspektivenSpur, Teil};
@@ -252,6 +252,7 @@ pub fn begleitdatei_ergaenzen(a: &mut DateiAnalyse, video: &Path, ocr: Option<&P
         return;
     }
     let tesla = a.telemetrie_quelle.as_deref() == Some("tesla-sei");
+    a.einblendung_start_s = b.einblendung_start_s;
     a.spur = b.spur;
     if !tesla || a.hud.is_empty() {
         a.hud = b.hud;
@@ -417,8 +418,10 @@ pub fn einlesen_abbrechbar(
                 einordnung.grund = Some(ev.grund.clone());
             }
         }
+        // Zeit aus dem Dateinamen, sonst aus der Einblendung (OCR), sonst Änderungszeit minus Dauer
         let start_s = aufnahme_zeit(name)
             .map(|s| s as f64)
+            .or(analyse.einblendung_start_s)
             .or_else(|| aenderungszeit(pfad).map(|m| m - analyse.dauer_s.unwrap_or(0.0)));
         bib.clips.push(Clip {
             quelle: Quelle::Datei(pfad.clone()),

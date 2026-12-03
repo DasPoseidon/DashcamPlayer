@@ -225,3 +225,9 @@ Ohne echte Clips mit der Demo möglich (Zuschnitt braucht echte Clips).
 17. Zeitzone aus GPS (echte Novatek/Viofo-Aufnahmen): unter „Profile“ beim Profil „laut GPS: UTC+…“ – stimmt die
     Zeitzone der Kamera (Sommer-/Winterzeit)? Stimmt der Hinweis „Die Kamerauhr geht etwa … s vor/nach“ ungefähr mit
     der Uhr im Bild gegenüber einer Funkuhr? Hat die Kamera Ortszeit statt UTC im GPS (dann fehlt der Vorschlag)?
+18. OCR mit echten Aufnahmen einer Kamera mit Einblendung (ohne eingebettetes GPS): unter „GPS aus der Einblendung
+    lesen“ den Lesebereich aufziehen – findet er nur die Zeilen darin? Steht die Uhrzeit richtig da (bei Tag/Monat
+    mehrdeutig beide Lesarten)? Ganze Fahrt lesen: Hat eine Datei ohne Zeit im Namen danach die Uhrzeit der
+    Einblendung als Beginn? Einstellungen → „Einblendung neuer Aufnahmen per OCR lesen“ an, neue Aufnahmen derselben
+    Kamera einlesen: läuft „Einblendung lesen n von m“ in der Statusleiste, erscheint danach die Spur, und wird beim
+    nächsten Start nicht noch einmal gelesen? Wie lange dauert es je Minute Video?

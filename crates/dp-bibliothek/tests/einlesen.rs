@@ -301,3 +301,31 @@ fn von_hand_trennen_und_zusammenfuehren() {
     assert_eq!(b.fahrten[1].luecken.len(), 1, "Lücke bleibt sichtbar");
     std::fs::remove_dir_all(k).unwrap();
 }
+
+#[test]
+fn uhrzeit_aus_der_einblendung() {
+    // Video ohne eigene Spur, daneben (im OCR-Ordner) eine per OCR gelesene mit der Uhrzeit der Einblendung
+    let d = ordner("ocr_zeit");
+    std::fs::create_dir_all(&d).unwrap();
+    let video = d.join("FILE0001.MOV");
+    std::fs::write(&video, b"kein echtes Video").unwrap();
+    let ocr = d.join("ocr");
+    std::fs::create_dir_all(&ocr).unwrap();
+    let punkte = (0..5)
+        .map(|i| dc_begleit::Punkt {
+            time: Some(dc_begleit::clipzeit(i * 1000)),
+            lat: Some(50.0 + i as f64 * 1e-4),
+            lon: Some(8.0),
+            speed: Some(40.0),
+            ..Default::default()
+        })
+        .collect();
+    let mut b = dc_begleit::Begleitdatei::neu(None, "ocr", punkte);
+    b.zeitbezug = Some("clip".into());
+    b.weitere.insert(FELD_EINBLENDUNG_START.into(), "2026-03-14T09:26:50".into());
+    std::fs::write(ocr_pfad(&ocr, &video).unwrap(), b.schreiben()).unwrap();
+    let mut a = DateiAnalyse::default();
+    begleitdatei_ergaenzen(&mut a, &video, Some(&ocr));
+    assert_eq!(a.telemetrie_quelle.as_deref(), Some("ocr"));
+    assert_eq!(a.einblendung_start_s, dc_spur::spur::zeit_s("2026-03-14T09:26:50"));
+}

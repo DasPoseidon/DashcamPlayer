@@ -6,8 +6,8 @@
 //! Sekunde, und legt das Ergebnis als Begleitdatei in den Zwischenspeicher (`ocr/`) – nie neben die Videos. Beim
 //! nächsten Einlesen erscheint es wie eingebettete Telemetrie.
 
-use dc_ocr::schrift::{Schrift, Zeile, einblendung};
-use dc_ocr::{Aufbereitung, Lesung, Region};
+use dc_ocr::schrift::{Schrift, Zeile, einblendung_in};
+use dc_ocr::{Aufbereitung, Bereich, Lesung, Region};
 use dp_l10n::Uebersetzer;
 use egui::RichText;
 use std::collections::BTreeMap;
@@ -18,11 +18,23 @@ pub fn ordner() -> Option<PathBuf> {
     crate::pfade::cache().map(|d| d.join("ocr"))
 }
 
-/// Gelernte Schriften je Bildgröße (eine Kamera blendet in jeder Auflösung anders groß ein).
+/// Gelernte Schriften je Bildgröße (eine Kamera blendet in jeder Auflösung anders groß ein), dazu Lesebereiche von
+/// Hand (`lesebereiche.json` daneben).
 #[derive(Debug, Default)]
 pub struct Schriften {
     pub alle: BTreeMap<String, Schrift>,
+    /// Lesebereich von Hand je Bildgröße; ohne Eintrag oberer und unterer Rand ([`dc_ocr::BEREICHE`]).
+    pub bereiche: BTreeMap<String, Bereich>,
     pfad: Option<PathBuf>,
+}
+
+/// Ablage der Lesebereiche neben den Schriften.
+fn bereiche_pfad(schriften: &Path) -> PathBuf {
+    schriften.with_file_name("lesebereiche.json")
+}
+
+fn json_lesen<T: serde::de::DeserializeOwned + Default>(p: Option<&Path>) -> T {
+    p.and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
 
 impl Schriften {
@@ -32,26 +44,39 @@ impl Schriften {
 
     /// Lesen; ohne Datei leer. `pfad = None`: nur im Speicher.
     pub fn laden(pfad: Option<PathBuf>) -> Self {
-        let alle = pfad
-            .as_deref()
-            .and_then(|p| std::fs::read_to_string(p).ok())
-            .and_then(|t| serde_json::from_str(&t).ok())
-            .unwrap_or_default();
-        Self { alle, pfad }
+        let alle = json_lesen(pfad.as_deref());
+        let bereiche = json_lesen(pfad.as_deref().map(bereiche_pfad).as_deref());
+        Self { alle, bereiche, pfad }
     }
 
     pub fn speichern(&self) -> Result<(), String> {
         let Some(p) = &self.pfad else { return Ok(()) };
-        let f = |e: std::io::Error| format!("{}: {e}", p.display());
-        if let Some(o) = p.parent() {
-            std::fs::create_dir_all(o).map_err(f)?;
-        }
-        let tmp = p.with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_string(&self.alle).expect("serialisierbar")).map_err(f)?;
-        std::fs::rename(tmp, p).map_err(f)
+        let schreiben = |p: &Path, text: String| {
+            let f = |e: std::io::Error| format!("{}: {e}", p.display());
+            if let Some(o) = p.parent() {
+                std::fs::create_dir_all(o).map_err(f)?;
+            }
+            let tmp = p.with_extension("json.tmp");
+            std::fs::write(&tmp, text).map_err(f)?;
+            std::fs::rename(tmp, p).map_err(f)
+        };
+        schreiben(p, serde_json::to_string(&self.alle).expect("serialisierbar"))?;
+        schreiben(&bereiche_pfad(p), serde_json::to_string(&self.bereiche).expect("serialisierbar"))
     }
 
-    fn schluessel(b: u32, h: u32) -> String {
+    /// Lesebereich von Hand für Bilder dieser Größe.
+    pub fn bereich(&self, b: u32, h: u32) -> Option<Bereich> {
+        self.bereiche.get(&Self::schluessel(b, h)).copied()
+    }
+
+    pub fn bereich_setzen(&mut self, b: u32, h: u32, bereich: Option<Bereich>) {
+        match bereich {
+            Some(x) => self.bereiche.insert(Self::schluessel(b, h), x),
+            None => self.bereiche.remove(&Self::schluessel(b, h)),
+        };
+    }
+
+    pub fn schluessel(b: u32, h: u32) -> String {
         format!("{b}x{h}")
     }
 
@@ -74,9 +99,12 @@ pub struct Gelesen {
     /// Zeilen mit erkanntem Text (`?` = unbekanntes Zeichen).
     pub zeilen: Vec<(Zeile, String)>,
     pub lesung: Lesung,
+    /// Lesarten von Datum und Uhrzeit der Einblendung (zwei, wenn Tag und Monat vertauscht sein können).
+    pub zeiten: Vec<f64>,
 }
 
-/// Ein Bild (RGBA) lesen: Einblendung finden, Zeilen erkennen, Tempo und Koordinaten auswerten.
+/// Ein Bild (RGBA) lesen: Einblendung finden (im Lesebereich `bereich`, sonst am oberen und unteren Rand), Zeilen
+/// erkennen, Tempo, Koordinaten und Uhrzeit auswerten.
 pub fn bild_lesen(
     rgba: &[u8],
     b: usize,
@@ -84,8 +112,10 @@ pub fn bild_lesen(
     schrift: &Schrift,
     art: Option<Aufbereitung>,
     region: &Region,
+    bereich: Option<Bereich>,
 ) -> Gelesen {
-    let (art, zeilen) = einblendung(rgba, b, h, art);
+    let bereiche = bereich.map_or_else(|| dc_ocr::BEREICHE.to_vec(), |x| vec![x]);
+    let (art, zeilen) = einblendung_in(rgba, b, h, art, &bereiche);
     let zeilen: Vec<(Zeile, String)> = zeilen
         .into_iter()
         .map(|z| {
@@ -94,8 +124,10 @@ pub fn bild_lesen(
         })
         .collect();
     let alles: Vec<&str> = zeilen.iter().map(|(_, t)| t.as_str()).collect();
-    let lesung = dc_ocr::auswerten(&alles.join(" "), region);
-    Gelesen { art, zeilen, lesung }
+    let text = alles.join(" ");
+    let lesung = dc_ocr::auswerten(&text, region);
+    let zeiten = dc_ocr::zeit_kandidaten(&text);
+    Gelesen { art, zeilen, lesung, zeiten }
 }
 
 /// Wo Koordinaten plausibel sind: um die GPS-Spuren der Bibliothek (±3°), sonst Mitteleuropa. Hilft der
@@ -117,6 +149,59 @@ pub fn region(fahrten: &[dp_bibliothek::Fahrt]) -> Region {
         lon_min: (lo0 - 3.0).max(-180.0),
         lon_max: (lo1 + 3.0).min(180.0),
     }
+}
+
+/// Dateien für den automatischen Lauf beim Einlesen (L-6, Automatik `ocr_beim_einlesen`): Videos der
+/// Hauptperspektive ohne eigene Telemetrie, für deren Bildgröße eine Schrift gelernt ist und die noch nicht gelesen
+/// wurden (keine Datei im OCR-Ordner `ocr`, auch keine leere).
+#[cfg_attr(not(feature = "ffmpeg"), allow(dead_code))]
+pub fn kandidaten(bib: &dp_bibliothek::Bibliothek, schriften: &Schriften, ocr: &Path) -> Vec<OcrClip> {
+    bib.clips
+        .iter()
+        .filter(|c| c.duplikat_von.is_none() && c.rolle == dc_heuristik::Rolle::Front)
+        .filter(|c| c.analyse.spur.is_none() && c.analyse.telemetrie_quelle.is_none())
+        .filter(|c| {
+            let s = schriften.fuer(u32::from(c.analyse.breite), u32::from(c.analyse.hoehe));
+            !s.muster.is_empty()
+        })
+        .filter_map(|c| match &c.quelle {
+            dp_bibliothek::Quelle::Datei(p) => {
+                let schon = dp_bibliothek::ocr_pfad(ocr, p).is_none_or(|o| o.exists());
+                let dauer_s = c.analyse.dauer_s.filter(|_| !schon)?;
+                Some(OcrClip { pfad: p.clone(), dauer_s, bezug_s: c.start_s })
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// Eine Datei für den Lauf über eine Fahrt.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OcrClip {
+    pub pfad: PathBuf,
+    pub dauer_s: f64,
+    /// Beginn laut Bibliothek (Dateiname oder Änderungszeit) – entscheidet, ob ein Datum wie `04/05/2022` Tag/Monat
+    /// oder Monat/Tag meint.
+    pub bezug_s: Option<f64>,
+}
+
+/// Uhrzeit der Einblendung am Anfang einer Datei aus den Lesungen `(Zeit im Video, Lesarten)`: je Bild die
+/// eindeutige Lesart oder die zum Bezug nächste, minus die Zeit im Video; davon der Median, auf Sekunden gerundet.
+#[cfg_attr(not(feature = "ffmpeg"), allow(dead_code))]
+pub fn startzeit(lesungen: &[(f64, Vec<f64>)], bezug_s: Option<f64>) -> Option<f64> {
+    let mut starts: Vec<f64> = lesungen
+        .iter()
+        .filter_map(|(t, zeiten)| {
+            let z = match (zeiten.as_slice(), bezug_s) {
+                ([z], _) => *z,
+                ([], _) | (_, None) => return None,
+                (alle, Some(b)) => *alle.iter().min_by(|x, y| (*x - b - t).abs().total_cmp(&(*y - b - t).abs()))?,
+            };
+            Some((z - t).round())
+        })
+        .collect();
+    starts.sort_by(f64::total_cmp);
+    starts.get(starts.len() / 2).copied()
 }
 
 /// Stand eines Laufs über eine Fahrt.
@@ -141,18 +226,20 @@ pub struct Lauf {
 
 #[cfg(feature = "ffmpeg")]
 impl Lauf {
-    /// `clips`: (Video, Dauer in s). Ergebnisse je Video nach [`dp_bibliothek::ocr_pfad`] in `ziel`.
+    /// Ergebnisse je Video nach [`dp_bibliothek::ocr_pfad`] in `ziel` – auch ohne Treffer (eine leere Datei merkt,
+    /// dass die Datei schon gelesen ist). `schrift`: je Bildgröße; `art`: `None` = je Bild die beste Aufbereitung.
     pub fn starten(
-        clips: Vec<(PathBuf, f64)>,
-        schrift: Schrift,
-        art: Aufbereitung,
+        clips: Vec<OcrClip>,
+        schriften: BTreeMap<String, Schrift>,
+        art: Option<Aufbereitung>,
         region: Region,
+        bereiche: BTreeMap<String, Bereich>,
         ziel: PathBuf,
         ctx: &egui::Context,
     ) -> Self {
         use dp_wiedergabe::Dekoder;
         use std::sync::atomic::Ordering;
-        let gesamt_s = clips.iter().map(|c| c.1).sum();
+        let gesamt_s = clips.iter().map(|c| c.dauer_s).sum();
         let stand = std::sync::Arc::new(std::sync::Mutex::new(LaufStand { gesamt_s, ..Default::default() }));
         let abbrechen = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let (st, ab, ctx) = (stand.clone(), abbrechen.clone(), ctx.clone());
@@ -164,8 +251,9 @@ impl Lauf {
                 ctx.request_repaint();
             };
             let (mut bisher, mut treffer_bisher) = (0.0, 0);
-            for (pfad, dauer) in clips {
+            for OcrClip { pfad, dauer_s: dauer, bezug_s } in clips {
                 let mut punkte = Vec::new();
+                let mut zeiten = Vec::new();
                 match dp_wiedergabe::ffmpeg::FfmpegDekoder::oeffnen(&pfad, None) {
                     Ok(mut d) => {
                         let mut t = 0.0;
@@ -176,14 +264,21 @@ impl Lauf {
                             if d.suchen(t).is_ok()
                                 && let Ok(Some(bild)) = d.naechstes()
                             {
+                                let groesse = Schriften::schluessel(bild.breite, bild.hoehe);
+                                let schrift = schriften.get(&groesse).cloned().unwrap_or_default();
+                                let bereich = bereiche.get(&groesse).copied();
                                 let g = bild_lesen(
                                     &bild.rgba,
                                     bild.breite as usize,
                                     bild.hoehe as usize,
                                     &schrift,
-                                    Some(art),
+                                    art,
                                     &region,
+                                    bereich,
                                 );
+                                if !g.zeiten.is_empty() {
+                                    zeiten.push((bild.zeit_s, g.zeiten));
+                                }
                                 let l = g.lesung;
                                 if l.kmh.is_some() || l.lat.is_some() {
                                     punkte.push(dc_begleit::Punkt {
@@ -211,14 +306,15 @@ impl Lauf {
                 }
                 bisher += dauer;
                 treffer_bisher += punkte.len();
-                if !punkte.is_empty()
-                    && let Some(ablage) = dp_bibliothek::ocr_pfad(&ziel, &pfad)
-                {
+                if let Some(ablage) = dp_bibliothek::ocr_pfad(&ziel, &pfad) {
                     let name = pfad.file_name().map(|n| n.to_string_lossy().into_owned());
                     let mut b = dc_begleit::Begleitdatei::neu(name, "ocr", punkte);
                     b.app = Some("DashcamPlayer".into());
                     b.zeitbezug = Some("clip".into());
                     b.speed_unit = Some("km/h".into());
+                    if let Some(z) = startzeit(&zeiten, bezug_s) {
+                        b.weitere.insert(dp_bibliothek::FELD_EINBLENDUNG_START.into(), dc_ocr::zeit_iso(z).into());
+                    }
                     let geschrieben =
                         std::fs::create_dir_all(&ziel).and_then(|()| std::fs::write(&ablage, b.schreiben()));
                     if let Err(e) = geschrieben {
@@ -262,6 +358,8 @@ pub struct Dialog {
     bild: Option<(std::sync::Arc<Vec<u8>>, u32, u32)>,
     eingaben: Vec<String>,
     texturen: Vec<Option<egui::TextureHandle>>,
+    /// Ganzes Bild verkleinert, zum Aufziehen des Lesebereichs.
+    vorschau: Option<egui::TextureHandle>,
     meldung: Option<(String, bool)>,
     #[cfg(feature = "ffmpeg")]
     lauf: Option<Lauf>,
@@ -288,6 +386,7 @@ impl Dialog {
             bild: None,
             eingaben: Vec::new(),
             texturen: Vec::new(),
+            vorschau: None,
             meldung: None,
             #[cfg(feature = "ffmpeg")]
             lauf: None,
@@ -298,7 +397,7 @@ impl Dialog {
     fn lesen(&mut self, schriften: &Schriften, region: &Region) {
         let Some((rgba, b, h)) = &self.bild else { return };
         let schrift = schriften.fuer(*b, *h);
-        let g = bild_lesen(rgba, *b as usize, *h as usize, &schrift, self.art, region);
+        let g = bild_lesen(rgba, *b as usize, *h as usize, &schrift, self.art, region, schriften.bereich(*b, *h));
         // Eingaben nur dort neu vorbelegen, wo sich die Zeilen geändert haben
         // noch nichts erkannt → leeres Feld statt lauter „?“ (der Nutzer tippt die Zeile ab)
         let neu: Vec<String> = g
@@ -342,7 +441,114 @@ impl Dialog {
         Some(t)
     }
 
-    /// Zeigt das Fenster. `bild`: aktuelles Bild der Hauptperspektive; `clips`: Dateien der Fahrt (Video, Dauer).
+    /// Ganzes Bild mit Lesebereich und gefundenen Zeilen; ein Rechteck aufziehen setzt den Lesebereich.
+    /// Rückgabe: neuer Bereich (`Some(None)` = zurück zum Standard).
+    fn vorschau_zeigen(
+        &mut self,
+        ui: &mut egui::Ui,
+        tr: &Uebersetzer,
+        g: &Gelesen,
+        bereich: Option<Bereich>,
+    ) -> Option<Option<Bereich>> {
+        let (rgba, b, h) = self.bild.clone()?;
+        let tex = self
+            .vorschau
+            .get_or_insert_with(|| {
+                let img = egui::ColorImage::from_rgba_unmultiplied([b as usize, h as usize], &rgba);
+                ui.ctx().load_texture("ocr-vorschau", img, egui::TextureOptions::LINEAR)
+            })
+            .clone();
+        let mut neu = None;
+        let titel = format!(
+            "{}: {}",
+            tr.t("Lesebereich"),
+            if bereich.is_some() { tr.t("von Hand") } else { tr.t("oberer und unterer Rand") }
+        );
+        egui::CollapsingHeader::new(titel).id_salt("ocr-lesebereich").default_open(bereich.is_some()).show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(
+                    RichText::new(
+                        tr.t("Im Bild ein Rechteck um die Einblendung ziehen – gilt für alle Bilder dieser Größe."),
+                    )
+                    .weak()
+                    .small(),
+                );
+                if bereich.is_some() && ui.small_button(tr.t("Standard")).clicked() {
+                    neu = Some(None);
+                }
+            });
+            if let Some(n) = self.vorschau_bild(ui, &tex, (b, h), g, bereich) {
+                neu = Some(n);
+            }
+        });
+        neu
+    }
+
+    /// Das verkleinerte Bild mit Bereichen und Zeilen; Ziehen liefert einen neuen Lesebereich.
+    fn vorschau_bild(
+        &self,
+        ui: &mut egui::Ui,
+        tex: &egui::TextureHandle,
+        (b, h): (u32, u32),
+        g: &Gelesen,
+        bereich: Option<Bereich>,
+    ) -> Option<Option<Bereich>> {
+        let mut neu = None;
+        let breite = ui.available_width().min(420.0);
+        let (rect, antwort) =
+            ui.allocate_exact_size(egui::vec2(breite, breite * h as f32 / b as f32), egui::Sense::drag());
+        let p = ui.painter_at(rect);
+        p.image(
+            tex.id(),
+            rect,
+            egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+            egui::Color32::WHITE,
+        );
+        let anteil = |x: f64, y: f64| rect.min + egui::vec2(x as f32 * rect.width(), y as f32 * rect.height());
+        let gruen = crate::farben::fb(ui, crate::zeitleiste::GRUEN);
+        let orange = crate::farben::fb(ui, crate::zeitleiste::ORANGE);
+        for (z, _) in &g.zeilen {
+            let k = z.kasten;
+            let r = egui::Rect::from_min_max(
+                anteil(k.x0 as f64 / f64::from(b), k.y0 as f64 / f64::from(h)),
+                anteil(k.x1 as f64 / f64::from(b), k.y1 as f64 / f64::from(h)),
+            );
+            p.rect_stroke(r, 0.0, egui::Stroke::new(1.5, gruen), egui::StrokeKind::Outside);
+        }
+        let bereiche = bereich.map_or_else(|| dc_ocr::BEREICHE.to_vec(), |x| vec![x]);
+        for x in bereiche {
+            let r = egui::Rect::from_min_max(anteil(x.x, x.y), anteil(x.x + x.b, x.y + x.h));
+            let s = if bereich.is_some() { egui::Stroke::new(2.0, orange) } else { egui::Stroke::new(1.0, orange) };
+            p.rect_stroke(r, 0.0, s, egui::StrokeKind::Inside);
+        }
+        // Ziehen: Anfang merken (beim Loslassen ist der Ursprung nicht mehr bekannt)
+        let id = egui::Id::unique("ocr-lesebereich");
+        if antwort.drag_started()
+            && let Some(a) = antwort.interact_pointer_pos()
+        {
+            ui.data_mut(|d| d.insert_temp(id, a));
+        }
+        let anfang: Option<egui::Pos2> = ui.data(|d| d.get_temp(id));
+        if let (Some(a), Some(z)) = (anfang, ui.ctx().pointer_latest_pos()) {
+            let r = egui::Rect::from_two_pos(a, rect.clamp(z));
+            if antwort.dragged() {
+                p.rect_stroke(r, 0.0, egui::Stroke::new(2.0, orange), egui::StrokeKind::Inside);
+            }
+            if antwort.drag_stopped() {
+                ui.data_mut(|d| d.remove::<egui::Pos2>(id));
+                let x = f64::from((r.min.x - rect.min.x) / rect.width());
+                let y = f64::from((r.min.y - rect.min.y) / rect.height());
+                let (bb, hh) = (f64::from(r.width() / rect.width()), f64::from(r.height() / rect.height()));
+                // ein Klick oder ein winziges Rechteck setzt nichts
+                if bb > 0.02 && hh > 0.01 {
+                    neu = Some(Some(Bereich { x, y, b: bb, h: hh }));
+                }
+            }
+        }
+        neu
+    }
+
+    /// Zeigt das Fenster. `bild`: aktuelles Bild der Hauptperspektive; `clips`: Dateien der Fahrt.
     pub fn zeigen(
         &mut self,
         ctx: &egui::Context,
@@ -350,11 +556,12 @@ impl Dialog {
         bild: Option<&dp_wiedergabe::Bild>,
         schriften: &mut Schriften,
         region: &Region,
-        clips: &[(PathBuf, f64)],
+        clips: &[OcrClip],
     ) -> Option<Wunsch> {
         #[cfg_attr(not(feature = "ffmpeg"), allow(unused_mut))]
         let mut wunsch = None;
         let mut lernen: Option<usize> = None;
+        let mut neuer_bereich: Option<Option<Bereich>> = None;
         if self.bild.is_none()
             && let Some(b) = bild
         {
@@ -367,6 +574,7 @@ impl Dialog {
             .order(egui::Order::Foreground)
             .collapsible(false)
             .default_width(640.0)
+            .default_height((ctx.content_rect().height() - 120.0).clamp(200.0, 760.0))
             .vscroll(true)
             .max_height((ctx.content_rect().height() - 80.0).max(200.0))
             .show(ctx, |ui| {
@@ -383,6 +591,7 @@ impl Dialog {
                     {
                         self.bild = Some((b.rgba.clone(), b.breite, b.hoehe));
                         self.texturen.iter_mut().for_each(|t| *t = None);
+                        self.vorschau = None;
                         self.lesen(schriften, region);
                     }
                     let vorher = self.art;
@@ -414,6 +623,8 @@ impl Dialog {
                         .color(crate::farben::fb(ui, crate::zeitleiste::ORANGE)),
                     );
                 }
+                let bereich = self.bild.as_ref().and_then(|(_, b, h)| schriften.bereich(*b, *h));
+                neuer_bereich = self.vorschau_zeigen(ui, tr, &g, bereich);
                 for (i, (zeile, erkannt)) in g.zeilen.iter().enumerate() {
                     ui.separator();
                     if let Some(t) = self.textur(ui.ctx(), i) {
@@ -452,6 +663,14 @@ impl Dialog {
                 if let (Some(la), Some(lo)) = (l.lat, l.lon) {
                     teile.push(format!("{} {la:.5}, {lo:.5}", tr.t("Position")));
                 }
+                match g.zeiten.as_slice() {
+                    [z] => teile.push(format!("{} {}", tr.t("Uhrzeit"), crate::texte::uhrzeit(*z))),
+                    [a, b, ..] => teile.push(tr.tf(
+                        "Datum mehrdeutig: {a} oder {b}",
+                        &[("a", crate::texte::uhrzeit(*a)), ("b", crate::texte::uhrzeit(*b))],
+                    )),
+                    [] => {}
+                }
                 if teile.is_empty() {
                     ui.label(RichText::new(tr.t("Noch keine Werte erkannt.")).weak());
                 } else {
@@ -468,13 +687,14 @@ impl Dialog {
                                 clips.len(),
                             ));
                             if ui.add_enabled(erkannt && !clips.is_empty(), knopf).clicked()
-                                && let (Some((_, b, h)), Some(ziel)) = (&self.bild, ordner())
+                                && let (Some(_), Some(ziel)) = (&self.bild, ordner())
                             {
                                 self.lauf = Some(Lauf::starten(
                                     clips.to_vec(),
-                                    schriften.fuer(*b, *h),
-                                    g.art,
+                                    schriften.alle.clone(),
+                                    Some(g.art),
                                     *region,
+                                    schriften.bereiche.clone(),
                                     ziel,
                                     ui.ctx(),
                                 ));
@@ -516,6 +736,13 @@ impl Dialog {
         self.offen = offen;
         if let Some(i) = lernen {
             self.lernen(i, tr, schriften, region);
+        }
+        if let (Some(neu), Some((_, b, h))) = (neuer_bereich, &self.bild) {
+            schriften.bereich_setzen(*b, *h, neu);
+            self.meldung = schriften.speichern().err().map(|e| (e, true));
+            self.eingaben.clear();
+            self.texturen.clear();
+            self.lesen(schriften, region);
         }
         wunsch
     }
@@ -571,7 +798,7 @@ mod tests {
     fn lernen_und_lesen_ueber_den_player() {
         let (b, h) = (1280, 720);
         let lern = beispiel::bild(&["08/01/2022 16:38:13", "N48200222E009579422 073KM/H"], b, h, 1);
-        let g = bild_lesen(&lern, b, h, &Schrift::default(), None, &dc_ocr::OCR_REGION);
+        let g = bild_lesen(&lern, b, h, &Schrift::default(), None, &dc_ocr::OCR_REGION, None);
         assert_eq!(g.zeilen.len(), 2);
         assert!(g.lesung.kmh.is_none(), "ohne Schrift nichts");
         let mut s = Schrift::default();
@@ -580,7 +807,7 @@ mod tests {
         // anderes Bild, andere Werte
         // (Minuten unter 60 – sonst ist es keine gültige Koordinate)
         let neu = beispiel::bild(&["12/12/2021 09:45:57", "N51234567E007354321 120KM/H"], b, h, 9);
-        let g2 = bild_lesen(&neu, b, h, &s, Some(g.art), &dc_ocr::OCR_REGION);
+        let g2 = bild_lesen(&neu, b, h, &s, Some(g.art), &dc_ocr::OCR_REGION, None);
         assert_eq!(g2.lesung.kmh, Some(120.0));
         assert!((g2.lesung.lat.unwrap() - (51.0 + 23.4567 / 60.0)).abs() < 1e-4, "{:?}", g2.lesung);
         assert!((g2.lesung.lon.unwrap() - (7.0 + 35.4321 / 60.0)).abs() < 1e-4, "{:?}", g2.lesung);
@@ -598,10 +825,62 @@ mod tests {
         let s2 = Schriften::laden(Some(p));
         assert_eq!(s2.fuer(1920, 1080), sch);
         assert_eq!(s2.fuer(1280, 720), Schrift::default());
+        // Lesebereich von Hand, daneben gespeichert
+        let mut s3 = Schriften::laden(Some(d.join("schriften.json")));
+        let x = Bereich { x: 0.1, y: 0.8, b: 0.5, h: 0.1 };
+        s3.bereich_setzen(1920, 1080, Some(x));
+        s3.speichern().unwrap();
+        let mut s4 = Schriften::laden(Some(d.join("schriften.json")));
+        assert_eq!((s4.bereich(1920, 1080), s4.bereich(1280, 720)), (Some(x), None));
+        s4.bereich_setzen(1920, 1080, None);
+        assert_eq!(s4.bereich(1920, 1080), None);
         std::fs::remove_dir_all(d).unwrap();
         // Region um die Demo-Runde
         let r = region(&dp_bibliothek::demo().fahrten);
         assert!(r.lat_min < 51.5 && r.lat_max > 51.5 && r.lon_min < 7.5 && r.lon_max > 7.5);
         assert_eq!(region(&[]), dc_ocr::OCR_REGION);
+    }
+
+    #[test]
+    fn startzeit_aus_den_lesungen() {
+        // eindeutig: Uhrzeit minus Zeit im Video, Median
+        let l = vec![(0.0, vec![1000.0]), (1.0, vec![1001.0]), (2.0, vec![1005.0])];
+        assert_eq!(startzeit(&l, None), Some(1000.0));
+        // mehrdeutig: ohne Bezug nichts, mit Bezug die nähere Lesart
+        let tag = 86_400.0 * 30.0;
+        let m = vec![(10.0, vec![5010.0, 5010.0 + tag])];
+        assert_eq!(startzeit(&m, None), None);
+        assert_eq!(startzeit(&m, Some(5000.0 + tag - 300.0)), Some(5000.0 + tag));
+        assert_eq!(startzeit(&[], Some(1.0)), None);
+    }
+
+    #[test]
+    fn kandidaten_fuer_den_automatischen_lauf() {
+        let d = std::env::temp_dir().join(format!("dp-ocr-kandidaten-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let video = d.join("FILE0001.MOV");
+        std::fs::write(&video, b"Video ohne Telemetrie").unwrap();
+        let mut bib = dp_bibliothek::demo();
+        let c = &mut bib.clips[0];
+        (c.quelle, c.analyse.breite, c.analyse.hoehe) = (dp_bibliothek::Quelle::Datei(video.clone()), 1280, 720);
+        let mut schriften = Schriften::default();
+        let ocr = d.join("ocr");
+        // ohne gelernte Schrift nichts
+        assert!(kandidaten(&bib, &schriften, &ocr).is_empty());
+        let mut sch = Schrift::default();
+        sch.muster.insert('7', Vec::new());
+        schriften.setzen(1280, 720, sch);
+        let k = kandidaten(&bib, &schriften, &ocr);
+        assert_eq!(k.len(), 1);
+        assert_eq!((k[0].pfad.clone(), k[0].bezug_s), (video.clone(), bib.clips[0].start_s));
+        // schon gelesen (auch ohne Treffer): nicht noch einmal
+        std::fs::create_dir_all(&ocr).unwrap();
+        std::fs::write(dp_bibliothek::ocr_pfad(&ocr, &video).unwrap(), "{}").unwrap();
+        assert!(kandidaten(&bib, &schriften, &ocr).is_empty());
+        // mit eigener Telemetrie nicht
+        std::fs::remove_dir_all(&ocr).unwrap();
+        bib.clips[0].analyse.telemetrie_quelle = Some("novatek".into());
+        assert!(kandidaten(&bib, &schriften, &ocr).is_empty());
+        std::fs::remove_dir_all(d).unwrap();
     }
 }
