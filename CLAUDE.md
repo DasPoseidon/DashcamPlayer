@@ -67,7 +67,7 @@ xvfb-run -a -s "-screen 0 1600x1000x24" ./target/debug/dashcam-player --demo --a
 ```
 
 Weitere Schalter für Bildschirmfotos: `--marken IN,OUT`, `--thema hell|dunkel|system`, `--fenstergroesse 400x800 --bereich fahrten|video|karte`
-(schmale Ansicht unter 720 Punkten Breite), `--fenster einstellungen|zuschnitt|import|hier|ereignisse|vergleich|kalender` (bei
+(schmale Ansicht unter 720 Punkten Breite), `--fenster einstellungen|zuschnitt|import|hier|ereignisse|vergleich|kalender|ocr` (bei
 `import` ist ORDNER die Karte); `DP_KARTEN=/pfad` lässt die Kartensuche einen Ordner wie eine eingesteckte Karte behandeln. Neue Fenster
 `.order(egui::Order::Foreground)` geben – sonst liegen sie hinter den Perspektiven-Fenstern. `ui.put` verschiebt in
 egui 0.38 den Layout-Cursor – für Überlagerungen eine Kind-Ebene (`ui.new_child`) nehmen. Die Standardschrift

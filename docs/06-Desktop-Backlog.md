@@ -37,6 +37,7 @@ in der Tabelle mit „(Windows)“ ergänzen, z. B. „erledigt (Windows)“.
 | D-7 | offen | Erscheinungsbild folgt dem Systemthema (hell/dunkel) |
 | D-8 | offen | Nachtest nach den Korrekturen aus dem Bericht 2026-12-02 |
 | D-9 | offen | Portable Ausgaben (AppImage, Windows-ZIP, Einzel-EXE) ausprobieren |
+| D-10 | offen | OCR-Rückfall mit echten Clips ohne eingebettete Telemetrie |
 
 ### D-1 Leistung mit echter Hardware
 
@@ -129,3 +130,15 @@ Die Dateien liegen als Artefakte am letzten Lauf von „Release“ (GitHub → A
    starten – kein Konsolenfenster, Symbol vorhanden, echte Clips abspielbar, `DashcamPlayer-Daten/` entsteht
    im Ordner. Dasselbe mit der Einzel-EXE (ohne `portable.txt` → `%APPDATA%`).
 Ergebnis: läuft / läuft nicht (Fehlermeldung), Größe der Dateien, Startzeit.
+
+### D-10 OCR-Rückfall (Linux oder Windows)
+
+Braucht Clips einer Kamera, die Tempo/Koordinaten **nur ins Bild** schreibt (keine GPS-Spur in der Datei; in der
+Fahrtenliste fehlt die Karte). Ohne solche Clips: „blockiert: keine Clips ohne Telemetrie“.
+1. Fahrt öffnen, an eine Stelle mit gut lesbarer Einblendung springen, rechts „GPS aus der Einblendung lesen …“.
+2. Werden die Zeilen gefunden (Bildausschnitte im Dialog)? Wie viele Zeichen je Zeile im Vergleich zum echten Text?
+   Eine Zeile richtig eintippen (unklare Zeichen „?“), „Lernen“, dann an anderen Stellen „Aktuelles Bild lesen“:
+   wie viele Zeichen werden richtig erkannt? Tempo und Position plausibel?
+3. „Ganze Fahrt lesen“: Dauer je Minute Video, Anteil Sekunden mit Werten, danach Karte/HUD prüfen (Ausreißer?).
+4. Kamera, Auflösung, Schriftfarbe notieren. **Keine Bildausschnitte, Koordinaten oder Kennzeichen ins Repository** –
+   nur Zählungen und Beschreibung.

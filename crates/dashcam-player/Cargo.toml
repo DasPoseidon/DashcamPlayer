@@ -37,6 +37,7 @@ dp-schnitt = { workspace = true, optional = true }
 dc-begleit.workspace = true
 dc-heuristik.workspace = true
 dc-format.workspace = true
+dc-ocr.workspace = true
 
 [lints]
 workspace = true

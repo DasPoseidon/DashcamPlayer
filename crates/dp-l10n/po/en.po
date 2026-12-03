@@ -928,3 +928,78 @@ msgstr "Data"
 
 msgid "Portabler Betrieb: alles liegt neben dem Programm."
 msgstr "Portable mode: everything is stored next to the program."
+
+msgid "GPS aus der Einblendung lesen …"
+msgstr "Read GPS from the overlay …"
+
+msgid "GPS aus der Einblendung lesen"
+msgstr "Read GPS from the overlay"
+
+msgid "Für Kameras, die Tempo und Position nur ins Bild schreiben: liest die Einblendung (OCR)."
+msgstr "For cameras that only write speed and position into the picture: reads the overlay (OCR)."
+
+msgid "Der Player lernt die Schrift der Kamera: Eine Zeile einmal richtig eintippen und „Lernen“ drücken – für Zeichen, die nicht dazugehören, „?“ eingeben. Danach die ganze Fahrt lesen."
+msgstr "The player learns the camera's font: type one line correctly once and press “Learn” – enter “?” for characters that do not belong. Then read the whole trip."
+
+msgid "Aktuelles Bild lesen"
+msgstr "Read current frame"
+
+msgid "Kein Bild – erst eine Fahrt abspielen."
+msgstr "No frame – play a trip first."
+
+msgid "Keine Einblendung gefunden. Eine andere Schrift-Art wählen oder ein anderes Bild."
+msgstr "No overlay found. Choose another text style or another frame."
+
+msgid "Erkannt"
+msgstr "Recognised"
+
+msgid "Lernen"
+msgstr "Learn"
+
+msgid "Position"
+msgstr "Position"
+
+msgid "Noch keine Werte erkannt."
+msgstr "No values recognised yet."
+
+msgid "Das Lesen ganzer Fahrten braucht FFmpeg."
+msgstr "Reading whole trips needs FFmpeg."
+
+msgid "{n} Zeichen"
+msgstr "{n} characters"
+
+msgid "{n} Sekunde mit Werten gelesen"
+msgstr "{n} second with values read"
+
+msgid "{n} Sekunden mit Werten gelesen"
+msgstr "{n} seconds with values read"
+
+msgid "{n} Muster gelernt"
+msgstr "{n} patterns learnt"
+
+msgid "{t} Zeichen eingegeben, {b} im Bild – für Zeichen, die nicht dazugehören, „?“ eingeben."
+msgstr "{t} characters entered, {b} in the picture – enter “?” for characters that do not belong."
+
+msgid "Ganze Fahrt lesen ({n} Datei, 1 Bild je Sekunde)"
+msgstr "Read whole trip ({n} file, 1 frame per second)"
+
+msgid "Ganze Fahrt lesen ({n} Dateien, 1 Bild je Sekunde)"
+msgstr "Read whole trip ({n} files, 1 frame per second)"
+
+msgid "automatisch"
+msgstr "automatic"
+
+msgid "weiße Schrift"
+msgstr "white text"
+
+msgid "weiße Schrift, heller Grund"
+msgstr "white text, bright background"
+
+msgid "weiße Schrift, sehr heller Grund"
+msgstr "white text, very bright background"
+
+msgid "farbige Schrift"
+msgstr "coloured text"
+
+msgid "grau"
+msgstr "grey"

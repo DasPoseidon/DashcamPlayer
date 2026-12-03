@@ -160,7 +160,7 @@ fn zuschnitte_als_eigene_fahrten() {
     let b = zuschnitt::begleitdatei(&demo().fahrten[0], 10.0, 20.0, "x").unwrap();
     std::fs::write(dc_begleit::pfad_fuer(&video), b.schreiben()).unwrap();
     let mut a = DateiAnalyse::default();
-    begleitdatei_ergaenzen(&mut a, &video);
+    begleitdatei_ergaenzen(&mut a, &video, None);
     assert!(a.spur.as_ref().is_some_and(|s| s.punkte.len() > 50), "Spur aus der Begleitdatei");
     std::fs::remove_dir_all(k).unwrap();
 }

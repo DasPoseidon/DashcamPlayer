@@ -121,7 +121,7 @@ fn dateien_finden(ordner: &Path, aus: &mut Vec<PathBuf>, begleit: &mut Vec<PathB
 }
 
 /// Wie eingelesen wird.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Optionen {
     /// Größte Lücke zwischen Clips, die noch zur selben Fahrt zählt (s).
     pub max_luecke_s: f64,
@@ -129,11 +129,13 @@ pub struct Optionen {
     pub telemetrie: bool,
     /// Ab welcher Stärke Ereignisse gezeigt werden.
     pub schwellen: Schwellen,
+    /// Ordner mit per OCR gelesenen Spuren (Zwischenspeicher), siehe [`ocr_pfad`].
+    pub ocr_ordner: Option<PathBuf>,
 }
 
 impl Default for Optionen {
     fn default() -> Self {
-        Self { max_luecke_s: 300.0, telemetrie: true, schwellen: Schwellen::default() }
+        Self { max_luecke_s: 300.0, telemetrie: true, schwellen: Schwellen::default(), ocr_ordner: None }
     }
 }
 
@@ -189,17 +191,29 @@ pub fn stand(ordner: &[PathBuf]) -> u64 {
     h
 }
 
+/// Ablage einer per OCR gelesenen Spur für `video` im Ordner `ocr` (Name nach dem Dateiinhalt, wie der
+/// Analyse-Zwischenspeicher – ein umbenanntes Video behält seine Spur).
+pub fn ocr_pfad(ocr: &Path, video: &Path) -> Option<PathBuf> {
+    speicher::schluessel(video).map(|k| ocr.join(format!("{k:016x}{}", dc_begleit::ENDUNG)))
+}
+
 /// Begleitdatei neben dem Video (`clip.mp4.gps.json`, z. B. von einem Zuschnitt): Liefert das Video selbst keine
 /// GPS-Spur (beim verlustfreien Schneiden gehen herstellereigene Telemetrie-Blöcke verloren), kommen Spur, HUD und
 /// Ereignisse aus der Begleitdatei.
-pub fn begleitdatei_ergaenzen(a: &mut DateiAnalyse, video: &Path) {
+pub fn begleitdatei_ergaenzen(a: &mut DateiAnalyse, video: &Path, ocr: Option<&Path>) {
     if a.spur.is_some() {
         return;
     }
     let neben = PathBuf::from(format!("{}{}", video.to_string_lossy(), dc_begleit::ENDUNG));
-    if !neben.is_file() {
-        return;
-    }
+    // sonst: per OCR aus der Einblendung gelesen (im Zwischenspeicher, nie neben dem Video)
+    let neben = if neben.is_file() {
+        neben
+    } else {
+        match ocr.and_then(|o| ocr_pfad(o, video)).filter(|p| p.is_file()) {
+            Some(p) => p,
+            None => return,
+        }
+    };
     let b = analysieren_begleitdatei(&neben);
     if b.spur.is_none() {
         return;
@@ -279,7 +293,7 @@ pub fn einlesen_ordner(
         let rolle = erkenne_rolle(name).unwrap_or(Rolle::Front);
         let (mut analyse, aus_speicher) = a.expect("jede Datei ausgewertet");
         if optionen.telemetrie {
-            begleitdatei_ergaenzen(&mut analyse, pfad);
+            begleitdatei_ergaenzen(&mut analyse, pfad, optionen.ocr_ordner.as_deref());
         }
         if aus_speicher {
             bib.statistik.aus_speicher += 1;

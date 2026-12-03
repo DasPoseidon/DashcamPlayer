@@ -93,6 +93,9 @@ pub struct App {
     limits: Option<crate::limits::Limits>,
     ereignis_filter: [bool; 5],
     import: Option<import::Dialog>,
+    /// OCR-Rückfall (L-6.5): Dialog und gelernte Schriften.
+    ocr: Option<crate::ocr::Dialog>,
+    schriften: crate::ocr::Schriften,
     /// Im nächsten Bild zu dieser Fahrt und Stelle (s ab Fahrtbeginn) wechseln.
     zur_stelle: Option<(usize, f64)>,
     /// Nach dem Schließen des Zuschnitt-Dialogs die Liste auffrischen (neue Zuschnitte zeigen).
@@ -193,6 +196,12 @@ impl App {
             import: None,
             nach_zuschnitt_auffrischen: false,
             zur_stelle: None,
+            ocr: (start.fenster.as_deref() == Some("ocr")).then(crate::ocr::Dialog::neu),
+            schriften: crate::ocr::Schriften::laden(if start.ohne_einstellungen {
+                None
+            } else {
+                crate::ocr::Schriften::pfad()
+            }),
             bereich: match start.bereich.as_deref() {
                 Some("karte") => Bereich::Karte,
                 Some("video") => Bereich::Video,
@@ -339,6 +348,7 @@ impl App {
             max_luecke_s: self.einstellungen.max_luecke_s,
             telemetrie: a.telemetrie_lesen,
             schwellen: self.einstellungen.schwellen,
+            ocr_ordner: crate::ocr::ordner(),
         };
         let zuschnitte = self.zuschnitt_ordner().filter(|z| !ordner.iter().any(|o| z.starts_with(o)));
         std::thread::spawn(move || {
@@ -1874,6 +1884,18 @@ impl eframe::App for App {
                                 });
                             }
                             ui.heading(tr.t("Strecke"));
+                            // ohne GPS: aus der Einblendung im Bild lesen (OCR-Rückfall, L-6.5)
+                            if fahrt.gps.is_empty()
+                                && self.ocr.is_none()
+                                && ui
+                                    .button(tr.t("GPS aus der Einblendung lesen …"))
+                                    .on_hover_text(tr.t(
+                                        "Für Kameras, die Tempo und Position nur ins Bild schreiben: liest die Einblendung (OCR).",
+                                    ))
+                                    .clicked()
+                            {
+                                self.ocr = Some(crate::ocr::Dialog::neu());
+                            }
                             let aktion = self.karte.zeichnen(ui, &tr, &fahrt.gps, t);
                             if let Some(z) = aktion.sprung {
                                 sprung = Some(z);
@@ -2257,6 +2279,36 @@ impl eframe::App for App {
                     }
                     ui.add_space(6.0);
                 });
+            }
+        }
+        if let Some(d) = &mut self.ocr {
+            // Bild der Frontperspektive (sonst der ersten); für Bildschirmfotos ein Beispielbild
+            let beispiel = (self.start.fenster.as_deref() == Some("ocr")).then(crate::ocr::beispielbild);
+            let bild = beispiel.as_ref().or_else(|| {
+                let p = w.perspektiven.iter().find(|p| p.rolle == Rolle::Front).or(w.perspektiven.first());
+                p.and_then(|p| p.letztes.as_ref())
+            });
+            // Dateien der Hauptperspektive dieser Fahrt
+            let spur = fahrt.spuren.iter().find(|s| s.rolle == Rolle::Front).or(fahrt.spuren.first());
+            let clips: Vec<(PathBuf, f64)> = spur
+                .map(|s| {
+                    s.teile
+                        .iter()
+                        .filter_map(|t| match &bib.clips[t.clip].quelle {
+                            dp_bibliothek::Quelle::Datei(p) => Some((p.clone(), t.dauer_s)),
+                            _ => None,
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let region = crate::ocr::region(&bib.fahrten);
+            if let Some(crate::ocr::Wunsch::Auffrischen) =
+                d.zeigen(&ctx, &tr, bild, &mut self.schriften, &region, &clips)
+            {
+                self.nach_zuschnitt_auffrischen = true;
+            }
+            if !d.offen {
+                self.ocr = None;
             }
         }
         if let Some(d) = &mut self.zuschnitt {
@@ -2720,6 +2772,7 @@ mod uebersetzung {
             include_str!("lesezeichen.rs"),
             include_str!("offline.rs"),
             include_str!("ortsnamen.rs"),
+            include_str!("ocr.rs"),
             include_str!("vorschlaege.rs"),
             include_str!("limits.rs"),
         ];
@@ -2766,6 +2819,7 @@ mod uebersetzung {
             include_str!("import.rs"),
             include_str!("offline.rs"),
             include_str!("ortsnamen.rs"),
+            include_str!("ocr.rs"),
             include_str!("farben.rs"),
         ];
         for q in quellen {
