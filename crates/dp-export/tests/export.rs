@@ -38,6 +38,7 @@ fn auftrag(ziel: PathBuf, sekunden: f64) -> Auftrag {
             l.rechteck(Rechteck::neu(0.0, 90.0, 320.0, 30.0), [0, 0, 0, 160]);
             l.text_mit_schatten(6.0, 94.0, &format!("{t:.1} s"), 20.0, [255, 255, 255, 255]);
         })),
+        ton: Vec::new(),
     }
 }
 
@@ -102,7 +103,7 @@ fn lauf_im_hintergrund() {
 fn mpeg4_als_rueckfall() {
     use dp_export::Kodierer;
     let pfad = ziel("mpeg4.mp4");
-    let mut k = Kodierer::neu_mit(&pfad, 64, 48, 25.0, 50, &["gibt-es-nicht", "mpeg4"]).unwrap();
+    let mut k = Kodierer::neu_mit(&pfad, 64, 48, 25.0, 50, &["gibt-es-nicht", "mpeg4"], false).unwrap();
     assert_eq!(k.name(), "mpeg4");
     let mut l = Leinwand::neu(64, 48);
     for i in 0..25 {
@@ -116,7 +117,7 @@ fn mpeg4_als_rueckfall() {
         n += 1;
     }
     assert_eq!(n, 25);
-    assert!(Kodierer::neu_mit(&pfad, 64, 48, 25.0, 50, &["gibt-es-nicht"]).is_err());
+    assert!(Kodierer::neu_mit(&pfad, 64, 48, 25.0, 50, &["gibt-es-nicht"], false).is_err());
     let _ = std::fs::remove_file(&pfad);
 }
 
@@ -138,4 +139,58 @@ fn zeitstempel_bleiben_erhalten() {
     }
     assert_eq!(zeiten, [0, 1, 2, 6, 7, 8, 9]);
     let _ = std::fs::remove_file(&pfad);
+}
+
+/// Ton: zwei „Aufnahmen“ mit Sinuston und Lücke dazwischen; der Export hat eine Tonspur über die ganze Länge, in der
+/// Lücke Stille, sonst Ton.
+#[test]
+fn ton_mit_luecke() {
+    use dp_export::{Kodierer, TON_RATE};
+    use dp_wiedergabe::tondatei::TonDatei;
+    let aufnahme = |name: &str| {
+        let p = ziel(name);
+        let mut k = Kodierer::mit_ton(&p, 64, 48, 10.0, 30).unwrap();
+        let l = Leinwand::neu(64, 48);
+        for _ in 0..20 {
+            k.bild(&l).unwrap();
+        }
+        // 2 s Sinus 440 Hz, Stereo
+        let proben: Vec<f32> = (0..2 * TON_RATE as usize)
+            .flat_map(|i| {
+                let v = (i as f32 * 440.0 * std::f32::consts::TAU / TON_RATE as f32).sin() * 0.5;
+                [v, v]
+            })
+            .collect();
+        k.ton(&proben).unwrap();
+        k.abschliessen().unwrap();
+        p
+    };
+    let (a, b) = (aufnahme("ton_a.mp4"), aufnahme("ton_b.mp4"));
+    let pfad = ziel("ton_export.mp4");
+    let mut auftrag = auftrag(pfad.clone(), 4.0);
+    auftrag.von_s = 1.0;
+    auftrag.bis_s = 5.0;
+    // a: 0–2 s, Lücke 2–3 s, b: 3–5 s
+    auftrag.ton = vec![(a.clone(), 0.0, 2.0), (b.clone(), 3.0, 2.0)];
+    exportieren(auftrag, &mut |_| true).unwrap();
+
+    let mut t = TonDatei::oeffnen(&pfad, TON_RATE, 2).unwrap().expect("Tonspur");
+    let mut alle = Vec::new();
+    while let Some((_, p)) = t.naechstes().unwrap() {
+        alle.extend(p);
+    }
+    let sekunden = alle.len() as f64 / 2.0 / f64::from(TON_RATE);
+    assert!((sekunden - 4.0).abs() < 0.1, "{sekunden}");
+    // Lautstärke je halbe Sekunde (Export beginnt bei 1 s): 1–2 laut, 2–3 still, 3–5 laut
+    let pegel = |von: f64| {
+        let i = (von * f64::from(TON_RATE)) as usize * 2;
+        let n = (0.25 * f64::from(TON_RATE)) as usize * 2;
+        (alle[i..i + n].iter().map(|x| x * x).sum::<f32>() / n as f32).sqrt()
+    };
+    assert!(pegel(0.25) > 0.2, "{}", pegel(0.25));
+    assert!(pegel(1.4) < 0.02, "{}", pegel(1.4));
+    assert!(pegel(2.5) > 0.2, "{}", pegel(2.5));
+    for p in [a, b, pfad] {
+        let _ = std::fs::remove_file(p);
+    }
 }

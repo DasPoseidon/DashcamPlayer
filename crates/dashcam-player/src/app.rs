@@ -656,6 +656,10 @@ impl App {
                     markierungen: &self.markierungen.alle,
                     perspektiven: self.einstellungen.perspektiven.clone(),
                     meilen: self.einstellungen.meilen,
+                    ton_rolle: self.wiedergabe.as_ref().and_then(|w| {
+                        let (r, i) = w.ton_rollen();
+                        r.get(i).copied()
+                    }),
                 },
             ));
         }
@@ -3737,6 +3741,10 @@ impl eframe::App for App {
                                     markierungen: &self.markierungen.alle,
                                     perspektiven: self.einstellungen.perspektiven.clone(),
                                     meilen: self.einstellungen.meilen,
+                                    ton_rolle: {
+                                        let (r, i) = w.ton_rollen();
+                                        r.get(i).copied()
+                                    },
                                 },
                             ));
                         }

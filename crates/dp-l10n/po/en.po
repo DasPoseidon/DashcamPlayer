@@ -1771,3 +1771,12 @@ msgstr "No proxies to create – already there or recordings small enough."
 
 msgid "Proxies: {n} nicht erstellt, z. B. {f}"
 msgstr "Proxies: {n} not created, e.g. {f}"
+
+msgid "Ton ({perspektive})"
+msgstr "Audio ({perspektive})"
+
+msgid "Wie in der Wiedergabe gewählt; Lücken bleiben still."
+msgstr "As chosen for playback; gaps stay silent."
+
+msgid "Im Ausschnitt gibt es keine Datei mit Ton."
+msgstr "There is no file with audio in the range."

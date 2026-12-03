@@ -38,6 +38,8 @@ pub struct Wahl {
     pub strecke: bool,
     /// Markierungen (L-15.2) im Ausschnitt verpixeln.
     pub verpixeln: bool,
+    /// Ton der Perspektive, die auch in der Wiedergabe zu hören ist.
+    pub ton: bool,
     /// Ordner der letzten Zieldatei.
     pub ordner: Option<PathBuf>,
 }
@@ -52,6 +54,7 @@ impl Default for Wahl {
             uhrzeit: true,
             strecke: true,
             verpixeln: true,
+            ton: true,
             ordner: None,
         }
     }
@@ -74,6 +77,8 @@ struct Spur {
     ausrichtung: Ausrichtung,
     /// Markierungen dieser Perspektive rund um den Ausschnitt.
     markierungen: Vec<Markierung>,
+    /// Dateien mit Ton: Pfad, Beginn und Dauer in der Fahrt (s).
+    ton: Vec<(PathBuf, f64, f64)>,
 }
 
 impl Spur {
@@ -260,6 +265,8 @@ pub struct Vorgaben<'a> {
     pub markierungen: &'a [Markierung],
     pub perspektiven: BTreeMap<String, String>,
     pub meilen: bool,
+    /// Perspektive, deren Ton in der Wiedergabe gewählt ist.
+    pub ton_rolle: Option<Rolle>,
 }
 
 pub struct Dialog {
@@ -273,6 +280,8 @@ pub struct Dialog {
     ziel: Option<PathBuf>,
     einblendung: Einblendung,
     perspektiven: BTreeMap<String, String>,
+    /// Index in `spuren` der Perspektive, deren Ton exportiert wird.
+    ton_spur: Option<usize>,
     vorschau: Option<egui::TextureHandle>,
     /// Wofür die Vorschau zuletzt gezeichnet wurde (Zeit, Wahl, Auswahl).
     vorschau_fuer: Option<(i64, Wahl, Vec<bool>)>,
@@ -285,7 +294,7 @@ pub struct Dialog {
 
 impl Dialog {
     pub fn neu(bib: &Bibliothek, fahrt: &Fahrt, von_s: f64, bis_s: f64, vorgaben: Vorgaben) -> Self {
-        let Vorgaben { wahl, ausrichtung, markierungen, perspektiven, meilen } = vorgaben;
+        let Vorgaben { wahl, ausrichtung, markierungen, perspektiven, meilen, ton_rolle } = vorgaben;
         let spuren: Vec<Spur> = fahrt
             .spuren
             .iter()
@@ -308,9 +317,22 @@ impl Dialog {
                         .filter(|m| m.rolle == s.rolle.name() && (von_k..=bis_k).contains(&m.zeit_s))
                         .cloned()
                         .collect(),
+                    ton: mit_video
+                        .iter()
+                        .filter(|t| t.start_s < bis_s && t.start_s + t.dauer_s > von_s)
+                        .filter_map(|t| match &bib.clips[t.clip].quelle {
+                            Quelle::Datei(p) => Some((p.clone(), t.start_s, t.dauer_s)),
+                            _ => None,
+                        })
+                        .collect(),
                 })
             })
             .collect();
+        let mit_ton = |r: Rolle| spuren.iter().position(|s| s.rolle == r && !s.ton.is_empty());
+        let ton_spur = ton_rolle
+            .and_then(mit_ton)
+            .or_else(|| mit_ton(Rolle::Front))
+            .or_else(|| spuren.iter().position(|s| !s.ton.is_empty()));
         let einblendung = Einblendung::neu(fahrt, von_s, bis_s, &wahl, meilen);
         Self {
             offen: true,
@@ -323,6 +345,7 @@ impl Dialog {
             ziel: None,
             einblendung,
             perspektiven,
+            ton_spur,
             vorschau: None,
             vorschau_fuer: None,
             #[cfg(feature = "ffmpeg")]
@@ -459,6 +482,10 @@ impl Dialog {
             })
             .collect();
         let einblendung = self.einblendung.clone();
+        let ton = match self.ton_spur {
+            Some(i) if self.wahl.ton => self.spuren[i].ton.clone(),
+            _ => Vec::new(),
+        };
         let auftrag = Auftrag {
             ziel,
             breite: b,
@@ -469,6 +496,7 @@ impl Dialog {
             qualitaet: self.wahl.qualitaet,
             quellen,
             einblendung: Some(Box::new(move |l, t| einblendung.zeichnen(l, t))),
+            ton,
         };
         self.ergebnis = None;
         self.fortschritt = 0.0;
@@ -564,6 +592,17 @@ impl Dialog {
                         ui.checkbox(&mut self.wahl.tempo, tr.t("Tempo"));
                         ui.checkbox(&mut self.wahl.uhrzeit, tr.t("Uhrzeit"));
                         ui.checkbox(&mut self.wahl.strecke, tr.t("Strecke"));
+                    });
+                    ui.horizontal(|ui| match self.ton_spur {
+                        Some(i) => {
+                            let r = texte::rolle(tr, self.spuren[i].rolle, &self.perspektiven);
+                            ui.checkbox(&mut self.wahl.ton, tr.tf("Ton ({perspektive})", &[("perspektive", r)]))
+                                .on_hover_text(tr.t("Wie in der Wiedergabe gewählt; Lücken bleiben still."));
+                        }
+                        None => {
+                            ui.add_enabled(false, egui::Checkbox::new(&mut false, tr.t("Ton")))
+                                .on_disabled_hover_text(tr.t("Im Ausschnitt gibt es keine Datei mit Ton."));
+                        }
                     });
                     let n: usize = self.gewaehlt().iter().map(|s| s.markierungen.len()).sum();
                     ui.horizontal(|ui| {
@@ -690,6 +729,7 @@ mod tests {
                 markierungen: std::slice::from_ref(&m),
                 perspektiven: BTreeMap::new(),
                 meilen: false,
+                ton_rolle: None,
             },
         );
         assert!(d.spuren.len() >= 2);

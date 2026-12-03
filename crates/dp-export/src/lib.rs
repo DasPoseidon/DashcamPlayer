@@ -9,12 +9,14 @@ mod zusammensetzen;
 
 #[cfg(feature = "ffmpeg")]
 mod kodierer;
+#[cfg(feature = "ffmpeg")]
+mod ton;
 
 pub use leinwand::{Farbe, Lage, Leinwand, Rechteck};
 pub use zusammensetzen::{Bereiche, Quelle, Zusammensetzer, aus_anteilen, raster};
 
 #[cfg(feature = "ffmpeg")]
-pub use kodierer::{KANDIDATEN, Kodierer};
+pub use kodierer::{KANDIDATEN, Kodierer, TON_KANAELE, TON_RATE};
 #[cfg(feature = "ffmpeg")]
 pub use lauf::{Auftrag, Ergebnis, Lauf, QuellenAuftrag, Stand, exportieren};
 
@@ -70,6 +72,8 @@ mod lauf {
         pub qualitaet: u8,
         pub quellen: Vec<QuellenAuftrag>,
         pub einblendung: Option<Einblendung>,
+        /// Ton: Dateien mit Beginn und Dauer auf der Uhr (s); leer = ohne Tonspur.
+        pub ton: Vec<(PathBuf, f64, f64)>,
     }
 
     /// Ergebnis eines fertigen Exports.
@@ -90,7 +94,8 @@ mod lauf {
     /// Den Auftrag im aktuellen Thread ausführen. `fortschritt` bekommt den Anteil 0–1 und liefert `false` zum
     /// Abbrechen; bei Abbruch oder Fehler bleibt keine halbe Datei liegen.
     pub fn exportieren(auftrag: Auftrag, fortschritt: &mut dyn FnMut(f32) -> bool) -> Result<Ergebnis, Fehler> {
-        let Auftrag { ziel, breite, hoehe, bilder_je_s, von_s, bis_s, qualitaet, quellen, mut einblendung } = auftrag;
+        let Auftrag { ziel, breite, hoehe, bilder_je_s, von_s, bis_s, qualitaet, quellen, mut einblendung, ton } =
+            auftrag;
         if bis_s <= von_s || bilder_je_s <= 0.0 {
             return Err(Fehler("leerer Ausschnitt".into()));
         }
@@ -108,7 +113,12 @@ mod lauf {
                 let l = zs.bild_bei(von_s)?;
                 (l.breite(), l.hoehe())
             };
-            let mut k = Kodierer::neu(&teil, b, h, bilder_je_s, qualitaet)?;
+            let mut tonleser = (!ton.is_empty()).then(|| crate::ton::TonLeser::neu(ton, von_s));
+            let mut k = if tonleser.is_some() {
+                Kodierer::mit_ton(&teil, b, h, bilder_je_s, qualitaet)?
+            } else {
+                Kodierer::neu(&teil, b, h, bilder_je_s, qualitaet)?
+            };
             let anzahl = ((bis_s - von_s) * bilder_je_s).round().max(1.0) as u64;
             for i in 0..anzahl {
                 let t = von_s + i as f64 / bilder_je_s;
@@ -117,9 +127,15 @@ mod lauf {
                     e(l, t);
                 }
                 k.bild(l)?;
+                if let Some(tl) = tonleser.as_mut() {
+                    tl.bis(&mut k, t + 1.0 / bilder_je_s)?;
+                }
                 if !fortschritt((i + 1) as f32 / anzahl as f32) {
                     return Err(Fehler("abgebrochen".into()));
                 }
+            }
+            if let Some(tl) = tonleser.as_mut() {
+                tl.bis(&mut k, von_s + anzahl as f64 / bilder_je_s)?;
             }
             let name = k.name();
             let bilder = k.abschliessen()?;

@@ -239,7 +239,8 @@ Ohne echte Clips mit der Demo möglich (Zuschnitt braucht echte Clips).
     (unter Windows vermutlich `h264_mf` oder `mpeg4`)? Läuft die Datei in VLC und im Browser, ist sie synchron, wie
     lange dauert eine Minute? Gedrehte/gespiegelte Perspektive richtig? Eine Markierung auf ein Kennzeichen setzen,
     „Markierungen verpixeln“ an: ist es im Video unkenntlich, solange die Markierung sichtbar ist? Abbrechen während
-    des Laufs: bleibt keine halbe Datei liegen?
+    des Laufs: bleibt keine halbe Datei liegen? Ton an: passt er lippensynchron zum Bild, auch über die Grenze zweier
+    Clips hinweg?
 21. Proxies mit echten Clips (mehrere hochauflösende Perspektiven, möglichst schwacher Rechner): Einstellungen →
     Wiedergabe → „Für diese Fahrt erstellen“. Wie lange dauert eine Minute Video, wie groß werden sie? Mit „Proxy“
     abspielen: steht „· Proxy“ im Titel, läuft es flüssiger (Hänger), stimmen Bild und Ton zeitlich überein? Mit

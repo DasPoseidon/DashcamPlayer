@@ -11,6 +11,43 @@ use std::path::Path;
 pub const KANDIDATEN: &[&str] =
     &["libx264", "h264_nvenc", "h264_amf", "h264_qsv", "h264_mf", "h264_videotoolbox", "libopenh264", "mpeg4"];
 
+/// Abtastrate und Kanäle der Tonspur.
+pub const TON_RATE: u32 = 48_000;
+pub const TON_KANAELE: u16 = 2;
+
+/// AAC-Tonspur des Kodierers.
+struct TonSpur {
+    enc: ff::encoder::Audio,
+    strom: usize,
+    /// Noch nicht kodierte Proben (verschränkt).
+    puffer: Vec<f32>,
+    pts: i64,
+    /// Proben je Rahmen (je Kanal).
+    groesse: usize,
+}
+
+fn ton_anlegen(aus: &mut ff::format::context::Output, global: bool) -> Result<TonSpur, Fehler> {
+    let codec = ff::encoder::find(ff::codec::Id::AAC).ok_or_else(|| Fehler("kein AAC-Kodierer".into()))?;
+    let mut ctx = ff::codec::context::Context::new_with_codec(codec).encoder().audio().map_err(fehler("Ton"))?;
+    ctx.set_rate(TON_RATE as i32);
+    ctx.set_channel_layout(ff::ChannelLayout::default(i32::from(TON_KANAELE)));
+    ctx.set_format(ff::format::Sample::F32(ff::format::sample::Type::Planar));
+    ctx.set_bit_rate(160_000);
+    ctx.set_time_base((1, TON_RATE as i32));
+    if global {
+        ctx.set_flags(ff::codec::Flags::GLOBAL_HEADER);
+    }
+    let enc = ctx.open_as(codec).map_err(fehler("Ton"))?;
+    let mut strom = aus.add_stream(codec).map_err(fehler("Tonspur"))?;
+    strom.set_parameters(&enc);
+    strom.set_time_base((1, TON_RATE as i32));
+    let groesse = match enc.frame_size() {
+        0 => 1024,
+        n => n as usize,
+    };
+    Ok(TonSpur { strom: strom.index(), enc, puffer: Vec::new(), pts: 0, groesse })
+}
+
 fn fehler(was: &str) -> impl Fn(ff::Error) -> Fehler + '_ {
     move |e| Fehler(format!("{was}: {e}"))
 }
@@ -26,13 +63,19 @@ pub struct Kodierer {
     zeitbasis: ff::Rational,
     nr: i64,
     naechster_pts: i64,
+    ton: Option<TonSpur>,
     name: &'static str,
 }
 
 impl Kodierer {
     /// Datei `pfad` (MP4) anlegen. `qualitaet` 0–100 (höher = größere Datei, weniger Artefakte).
     pub fn neu(pfad: &Path, breite: u32, hoehe: u32, bilder_je_s: f64, qualitaet: u8) -> Result<Self, Fehler> {
-        Self::neu_mit(pfad, breite, hoehe, bilder_je_s, qualitaet, KANDIDATEN)
+        Self::neu_mit(pfad, breite, hoehe, bilder_je_s, qualitaet, KANDIDATEN, false)
+    }
+
+    /// Wie [`Kodierer::neu`], dazu eine AAC-Tonspur (48 kHz, Stereo), gefüllt über [`Kodierer::ton`].
+    pub fn mit_ton(pfad: &Path, breite: u32, hoehe: u32, bilder_je_s: f64, qualitaet: u8) -> Result<Self, Fehler> {
+        Self::neu_mit(pfad, breite, hoehe, bilder_je_s, qualitaet, KANDIDATEN, true)
     }
 
     /// Wie [`Kodierer::neu`], aber nur mit den genannten Kodierern (in dieser Reihenfolge).
@@ -43,6 +86,7 @@ impl Kodierer {
         bilder_je_s: f64,
         qualitaet: u8,
         kandidaten: &[&'static str],
+        mit_ton: bool,
     ) -> Result<Self, Fehler> {
         ff::init().map_err(fehler("FFmpeg"))?;
         ff::util::log::set_level(ff::util::log::Level::Error);
@@ -85,6 +129,7 @@ impl Kodierer {
             strom.set_parameters(&enc);
             strom.set_time_base(zeitbasis);
             let strom = strom.index();
+            let ton = if mit_ton { Some(ton_anlegen(&mut aus, global)?) } else { None };
             aus.write_header().map_err(fehler("Dateikopf"))?;
             let skalierer = ff::software::scaling::Context::get(
                 Pixel::RGBA,
@@ -106,6 +151,7 @@ impl Kodierer {
                 zeitbasis,
                 nr: 0,
                 naechster_pts: 0,
+                ton,
                 name,
             });
         }
@@ -144,6 +190,55 @@ impl Kodierer {
         self.pakete()
     }
 
+    /// Ton anhängen: Proben mit [`TON_RATE`] und [`TON_KANAELE`] Kanälen (verschränkt), lückenlos fortlaufend ab dem
+    /// Beginn der Datei. Ohne Tonspur wirkungslos.
+    pub fn ton(&mut self, proben: &[f32]) -> Result<(), Fehler> {
+        let Some(t) = self.ton.as_mut() else { return Ok(()) };
+        t.puffer.extend_from_slice(proben);
+        let k = usize::from(TON_KANAELE);
+        // nach jedem Rahmen die Pakete abholen – sonst nimmt der Kodierer keine weiteren an
+        while let Some(t) = self.ton.as_mut().filter(|t| t.puffer.len() >= t.groesse * k) {
+            let n = t.groesse;
+            Self::ton_rahmen(t, n)?;
+            self.ton_pakete()?;
+        }
+        Ok(())
+    }
+
+    /// Einen Rahmen aus `n` Proben je Kanal vom Anfang des Puffers kodieren.
+    fn ton_rahmen(t: &mut TonSpur, n: usize) -> Result<(), Fehler> {
+        let k = usize::from(TON_KANAELE);
+        let mut rahmen = ff::frame::Audio::new(
+            ff::format::Sample::F32(ff::format::sample::Type::Planar),
+            n,
+            ff::ChannelLayout::default(i32::from(TON_KANAELE)),
+        );
+        rahmen.set_rate(TON_RATE);
+        for kanal in 0..k {
+            let ebene = rahmen.plane_mut::<f32>(kanal);
+            for (i, wert) in ebene.iter_mut().enumerate().take(n) {
+                *wert = t.puffer[i * k + kanal];
+            }
+        }
+        t.puffer.drain(..n * k);
+        rahmen.set_pts(Some(t.pts));
+        t.pts += n as i64;
+        t.enc.send_frame(&rahmen).map_err(fehler("Ton kodieren"))
+    }
+
+    fn ton_pakete(&mut self) -> Result<(), Fehler> {
+        let Some(t) = self.ton.as_mut() else { return Ok(()) };
+        let quelle = ff::Rational::new(1, TON_RATE as i32);
+        let ziel = self.aus.stream(t.strom).map(|s| s.time_base()).unwrap_or(quelle);
+        let mut paket = ff::Packet::empty();
+        while t.enc.receive_packet(&mut paket).is_ok() {
+            paket.set_stream(t.strom);
+            paket.rescale_ts(quelle, ziel);
+            paket.write_interleaved(&mut self.aus).map_err(fehler("Schreiben"))?;
+        }
+        Ok(())
+    }
+
     fn pakete(&mut self) -> Result<(), Fehler> {
         let ziel_basis = self.aus.stream(self.strom).map(|s| s.time_base()).unwrap_or(self.zeitbasis);
         let mut paket = ff::Packet::empty();
@@ -163,6 +258,17 @@ impl Kodierer {
     pub fn abschliessen(mut self) -> Result<u64, Fehler> {
         self.enc.send_eof().map_err(fehler("Kodieren"))?;
         self.pakete()?;
+        if let Some(t) = self.ton.as_mut() {
+            let rest = t.puffer.len() / usize::from(TON_KANAELE);
+            if rest > 0 {
+                Self::ton_rahmen(t, rest)?;
+            }
+        }
+        self.ton_pakete()?;
+        if let Some(t) = self.ton.as_mut() {
+            t.enc.send_eof().map_err(fehler("Ton kodieren"))?;
+        }
+        self.ton_pakete()?;
         self.aus.write_trailer().map_err(fehler("Dateiende"))?;
         Ok(self.nr as u64)
     }
