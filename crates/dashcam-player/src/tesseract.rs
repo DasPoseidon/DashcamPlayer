@@ -69,12 +69,22 @@ impl Tesseract {
     /// Text der Zeile im Kasten `k` eines Bildes (RGBA `b`×`h`); `None`, wenn Tesseract nichts liefert oder nicht
     /// startet.
     pub fn zeile(&self, rgba: &[u8], b: usize, h: usize, k: &Kasten, v: Variante) -> Option<String> {
-        let (grau, gb, gh) = ausschnitt(rgba, b, h, k, v)?;
+        self.lesen(rgba, b, h, k, v, "7")
+    }
+
+    /// Text eines ganzen Streifens (mehrere Zeilen möglich, ohne vorher gefundene Zeilen) – Rückfall, wenn die
+    /// Zeilensuche nichts findet.
+    pub fn streifen(&self, rgba: &[u8], b: usize, h: usize, k: &Kasten, v: Variante) -> Option<String> {
+        self.lesen(rgba, b, h, k, v, "11")
+    }
+
+    fn lesen(&self, rgba: &[u8], b: usize, h: usize, k: &Kasten, v: Variante, psm: &str) -> Option<String> {
+        let (grau, gb, gh) = if psm == "7" { ausschnitt(rgba, b, h, k, v)? } else { roh(rgba, b, h, k, v)? };
         let mut pgm = format!("P5\n{gb} {gh}\n255\n").into_bytes();
         pgm.extend_from_slice(&grau);
         let mut befehl = Command::new(&self.exe);
         befehl
-            .args(["stdin", "stdout", "--psm", "7", "-l", "eng", "-c"])
+            .args(["stdin", "stdout", "--psm", psm, "-l", "eng", "-c"])
             .arg(format!("tessedit_char_whitelist={ZEICHEN} "))
             // ein Faden je Aufruf: schneller für kleine Bilder und lässt den Rest des Rechners in Ruhe
             .env("OMP_THREAD_LIMIT", "1")
@@ -98,6 +108,41 @@ impl Tesseract {
     }
 }
 
+/// Streifen ohne Rand und unvergrößert (Schrifthöhe unbekannt).
+fn roh(rgba: &[u8], b: usize, h: usize, k: &Kasten, v: Variante) -> Option<(Vec<u8>, usize, usize)> {
+    let (x1, y1) = (k.x1.min(b), k.y1.min(h));
+    if x1 <= k.x0 || y1 <= k.y0 || rgba.len() < b * h * 4 {
+        return None;
+    }
+    let mut aus = Vec::with_capacity((x1 - k.x0) * (y1 - k.y0));
+    for y in k.y0..y1 {
+        for x in k.x0..x1 {
+            aus.push(wert(&rgba[(y * b + x) * 4..][..3], v));
+        }
+    }
+    Some((aus, x1 - k.x0, y1 - k.y0))
+}
+
+/// Grauwert eines Pixels in der Aufbereitung `v`.
+fn wert(p: &[u8], v: Variante) -> u8 {
+    let (r, g, bl) = (p[0] as i32, p[1] as i32, p[2] as i32);
+    let hell = ((r * 299 + g * 587 + bl * 114) / 1000) as u8;
+    match v {
+        Variante::Grau => hell,
+        Variante::Hell => {
+            if hell >= 190 {
+                0
+            } else {
+                255
+            }
+        }
+        Variante::Farbig => {
+            let (max, min) = (r.max(g).max(bl), r.min(g).min(bl));
+            if max >= 140 && max - min >= 70 { 0 } else { 255 }
+        }
+    }
+}
+
 /// Ausschnitt um die Zeile (mit Rand, damit abgeschnittene Zeichen am Ende dabei sind), als Graustufen, vergrößert
 /// auf etwa [`ZIEL_HOEHE`]: (Pixel, Breite, Höhe). Bei [`Variante::Hell`] und [`Variante::Farbig`] dunkle Schrift
 /// auf Weiß.
@@ -109,25 +154,7 @@ pub fn ausschnitt(rgba: &[u8], b: usize, h: usize, k: &Kasten, v: Variante) -> O
     if x1 <= x0 || y1 <= y0 || rgba.len() < b * h * 4 {
         return None;
     }
-    let wert = |x: usize, y: usize| -> u8 {
-        let p = &rgba[(y * b + x) * 4..][..3];
-        let (r, g, bl) = (p[0] as i32, p[1] as i32, p[2] as i32);
-        let hell = ((r * 299 + g * 587 + bl * 114) / 1000) as u8;
-        match v {
-            Variante::Grau => hell,
-            Variante::Hell => {
-                if hell >= 190 {
-                    0
-                } else {
-                    255
-                }
-            }
-            Variante::Farbig => {
-                let (max, min) = (r.max(g).max(bl), r.min(g).min(bl));
-                if max >= 140 && max - min >= 70 { 0 } else { 255 }
-            }
-        }
-    };
+    let wert = |x: usize, y: usize| wert(&rgba[(y * b + x) * 4..][..3], v);
     let f = (ZIEL_HOEHE / zh as f32).clamp(1.0, 4.0);
     let (qb, qh) = (x1 - x0, y1 - y0);
     let (gb, gh) = (((qb as f32) * f).round() as usize, ((qh as f32) * f).round() as usize);
@@ -151,11 +178,11 @@ pub fn ausschnitt(rgba: &[u8], b: usize, h: usize, k: &Kasten, v: Variante) -> O
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// Bild mit gelber und weißer Schrift über unruhigem Grund (wie eine Einblendung).
-    pub fn einblendung(text: &str, farbe: [u8; 4], b: u32, h: u32) -> Vec<u8> {
+    pub(crate) fn einblendung(text: &str, farbe: [u8; 4], b: u32, h: u32) -> Vec<u8> {
         let mut l = dp_export::Leinwand::neu(b, h);
         l.fuellen([90, 110, 100, 255]);
         let mut z = 7u32;

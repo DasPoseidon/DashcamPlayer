@@ -247,12 +247,29 @@ pub fn bild_lesen(
             reihe.retain(|v| *v != z);
             reihe.insert(0, z);
         }
+        // ohne brauchbare Zeile: die Streifen des Lesebereichs ganz
+        let ohne_zeilen = zeilen.iter().all(|(z, _)| z.glyphen.len() < TESS_AB_ZEICHEN);
         for v in reihe {
             let texte: Vec<Option<String>> = zeilen
                 .iter()
                 .map(|(z, _)| (z.glyphen.len() >= TESS_AB_ZEICHEN).then(|| t.zeile(rgba, b, h, &z.kasten, v)).flatten())
                 .collect();
-            let text = texte.iter().flatten().cloned().collect::<Vec<_>>().join(" ");
+            let mut text = texte.iter().flatten().cloned().collect::<Vec<_>>().join(" ");
+            if ohne_zeilen {
+                let streifen: Vec<String> = bereiche
+                    .iter()
+                    .filter_map(|x| {
+                        let k = Kasten {
+                            x0: (x.x * b as f64) as usize,
+                            y0: (x.y * h as f64) as usize,
+                            x1: ((x.x + x.b) * b as f64) as usize,
+                            y1: ((x.y + x.h) * h as f64) as usize,
+                        };
+                        t.streifen(rgba, b, h, &k, v)
+                    })
+                    .collect();
+                text = streifen.join(" ");
+            }
             let l = dc_ocr::auswerten(&text, region);
             if l.treffer() > lesung.treffer() {
                 lesung = l;
@@ -1649,6 +1666,50 @@ mod tests {
         assert_eq!(g2.lesung.kmh, Some(120.0));
         assert!((g2.lesung.lat.unwrap() - (51.0 + 23.4567 / 60.0)).abs() < 1e-4, "{:?}", g2.lesung);
         assert!((g2.lesung.lon.unwrap() - (7.0 + 35.4321 / 60.0)).abs() < 1e-4, "{:?}", g2.lesung);
+    }
+
+    #[test]
+    fn tesseract_liest_ohne_gelernte_schrift() {
+        let Some(t) = Tesseract::finden("") else {
+            eprintln!("Tesseract nicht installiert – übersprungen");
+            return;
+        };
+        let (b, h) = (1280, 720);
+        let rgba = crate::tesseract::tests::einblendung(
+            "10/04/2023 17:47:34 N 51.500000 E 7.500000 43KM/H",
+            [240, 220, 30, 255],
+            b,
+            h,
+        );
+        let (b, h) = (b as usize, h as usize);
+        let leer = Schrift::default();
+        let ohne = bild_lesen(&rgba, b, h, &leer, None, &dc_ocr::OCR_REGION, None, None);
+        assert_eq!(ohne.lesung.lat, None);
+        let g = bild_lesen(&rgba, b, h, &leer, None, &dc_ocr::OCR_REGION, None, Some((&t, None)));
+        assert_eq!((g.lesung.lat, g.lesung.lon, g.lesung.kmh), (Some(51.5), Some(7.5), Some(43.0)));
+        assert!(g.tess_variante.is_some());
+        assert!(!g.zeiten.is_empty(), "Uhrzeit auch");
+        // auch wenn die Zeilensuche nichts findet (nur der Streifen unten): Rückfall auf den ganzen Streifen
+        let unten = Bereich { x: 0.0, y: 0.85, b: 1.0, h: 0.15 };
+        let g = bild_lesen(
+            &rgba,
+            b,
+            h,
+            &leer,
+            Some(Aufbereitung::WeissMax),
+            &dc_ocr::OCR_REGION,
+            Some(unten),
+            Some((&t, None)),
+        );
+        assert_eq!(g.lesung.kmh, Some(43.0), "{:?}", g.zeilen.iter().map(|(_, t)| t).collect::<Vec<_>>());
+        // Vorbelegen im Dialog: Zeichen der Zeile orange
+        if let Some((z, _)) = g.zeilen.iter().find(|(z, _)| z.glyphen.len() >= 20)
+            && let Some(Some(text)) = g.zeilen.iter().position(|(y, _)| y == z).and_then(|i| g.tess.get(i))
+        {
+            let mut e = Eingabe::aus(&leer, &leer, z);
+            e.uebernehmen(&leer, z, text);
+            assert!(e.zellen.iter().any(|c| matches!(c, Zelle::Geraten(_))));
+        }
     }
 
     #[test]
