@@ -22,6 +22,36 @@ pub struct Perspektive {
     pub versatz: egui::Vec2,
     /// Zeitversatz (s, L-3.9): gezeigt wird das Bild zur Uhrzeit minus diesem Wert.
     pub zeitversatz: f64,
+    /// Zeigt gerade den Proxy statt des Originals (L-3.6).
+    pub proxy: bool,
+    quellen: Quellen,
+}
+
+/// Woraus der Strom einer Perspektive entsteht: Teile, Bildgröße, Originale und (falls erstellt) Proxies.
+struct Quellen {
+    teile: Vec<(f64, f64)>,
+    bild: (u32, u32, f64),
+    original: Vec<Quelle>,
+    /// Je Teil der Proxy oder – wo keiner existiert – das Original; `None`, wenn es gar keinen Proxy gibt.
+    proxy: Option<Vec<Quelle>>,
+}
+
+fn strom_starten(q: &Quellen, proxy: bool, hardware: bool) -> Result<Strom, Fehler> {
+    let quellen = if proxy { q.proxy.clone().unwrap_or_else(|| q.original.clone()) } else { q.original.clone() };
+    let (teile, bild) = (q.teile.clone(), q.bild);
+    // Proxies sind klein – Hardware-Dekodierung lohnt dort nicht
+    let hw = hardware && !proxy;
+    Strom::starten(move || {
+        let k = Kette::neu(&teile, bild, Box::new(move |i| oeffnen(&quellen[i], hw, MAX_BREITE)));
+        Ok(Box::new(k) as Box<dyn Dekoder>)
+    })
+}
+
+fn proxy_quellen(bib: &Bibliothek, clips: &[usize], ordner: Option<&std::path::Path>) -> Option<Vec<Quelle>> {
+    let v: Vec<Option<Quelle>> = clips.iter().map(|&c| crate::proxies::vorhanden(ordner, &bib.clips[c])).collect();
+    v.iter()
+        .any(Option::is_some)
+        .then(|| v.into_iter().zip(clips).map(|(p, &c)| p.unwrap_or_else(|| bib.clips[c].quelle.clone())).collect())
 }
 
 pub struct Wiedergabe {
@@ -34,6 +64,11 @@ pub struct Wiedergabe {
     /// Welche davon zu hören ist (L-3.7; Standard: Front, sonst die erste).
     ton_wahl: usize,
     ton: Ton,
+    hardware: bool,
+    /// Lastmessung für die Proxy-Automatik: Zeitpunkt und Summe aus Hängern und verworfenen Bildern.
+    messung: Option<(Instant, u64)>,
+    /// Große Last gemessen (gilt bis zur nächsten Pause).
+    pub last_hoch: bool,
 }
 
 /// Dateien einer Perspektive für den Ton: Pfad, Beginn in der Fahrt, Dauer.
@@ -70,7 +105,8 @@ pub fn oeffnen(q: &Quelle, hardware: bool, max_breite: u32) -> Result<Box<dyn De
 
 impl Wiedergabe {
     /// `hardware`: Hardware-Dekodierung versuchen (Rückfall auf Software ohne passendes Gerät).
-    pub fn neu(bib: &Bibliothek, fahrt: usize, hardware: bool) -> Self {
+    /// `proxies`: Ordner der Proxies (L-3.6); vorhandene werden je nach Modus statt der Originale gezeigt.
+    pub fn neu(bib: &Bibliothek, fahrt: usize, hardware: bool, proxies: Option<&std::path::Path>) -> Self {
         let f = &bib.fahrten[fahrt];
         let mut ton_quellen: Vec<(Rolle, TonDateien)> = Vec::new();
         let perspektiven = f
@@ -90,16 +126,16 @@ impl Wiedergabe {
                 if !dateien.is_empty() {
                     ton_quellen.push((s.rolle, dateien));
                 }
-                let teile: Vec<(f64, f64)> = mit_video.iter().map(|t| (t.start_s, t.dauer_s)).collect();
-                let quellen: Vec<Quelle> = mit_video.iter().map(|t| bib.clips[t.clip].quelle.clone()).collect();
+                let clips: Vec<usize> = mit_video.iter().map(|t| t.clip).collect();
                 let a = &bib.clips[erster.clip].analyse;
                 let (b, h) = (u32::from(a.breite).max(2), u32::from(a.hoehe).max(2));
-                let fps = a.bilder_je_s.unwrap_or(30.0);
-                let strom = Strom::starten(move || {
-                    let k =
-                        Kette::neu(&teile, (b, h, fps), Box::new(move |i| oeffnen(&quellen[i], hardware, MAX_BREITE)));
-                    Ok(Box::new(k) as Box<dyn Dekoder>)
-                });
+                let quellen = Quellen {
+                    teile: mit_video.iter().map(|t| (t.start_s, t.dauer_s)).collect(),
+                    bild: (b, h, a.bilder_je_s.unwrap_or(30.0)),
+                    original: clips.iter().map(|&c| bib.clips[c].quelle.clone()).collect(),
+                    proxy: proxy_quellen(bib, &clips, proxies),
+                };
+                let strom = strom_starten(&quellen, false, hardware);
                 Some(Perspektive {
                     rolle: s.rolle,
                     strom,
@@ -111,6 +147,8 @@ impl Wiedergabe {
                     zoom: 1.0,
                     versatz: egui::Vec2::ZERO,
                     zeitversatz: 0.0,
+                    proxy: false,
+                    quellen,
                 })
             })
             .collect();
@@ -123,6 +161,73 @@ impl Wiedergabe {
             ton_quellen,
             ton_wahl,
             ton: Ton::Aus,
+            hardware,
+            messung: None,
+            last_hoch: false,
+        }
+    }
+
+    /// Nach dem Erstellen von Proxies: neu nachsehen, welche es gibt (der laufende Strom bleibt).
+    pub fn proxies_auffrischen(&mut self, bib: &Bibliothek, ordner: Option<&std::path::Path>) {
+        let Some(f) = bib.fahrten.get(self.fahrt) else { return };
+        for p in &mut self.perspektiven {
+            let Some(s) = f.spuren.iter().find(|s| s.rolle == p.rolle) else { continue };
+            let clips: Vec<usize> = s.teile.iter().filter(|t| !t.nur_telemetrie).map(|t| t.clip).collect();
+            p.quellen.proxy = proxy_quellen(bib, &clips, ordner);
+        }
+    }
+
+    /// Last messen: wächst die Zahl der Hänger und verworfenen Bilder während der Wiedergabe deutlich, gilt die
+    /// Last als groß – bis zur nächsten Pause.
+    fn last_messen(&mut self) {
+        if !self.uhr.laeuft() {
+            self.last_hoch = false;
+            self.messung = None;
+            return;
+        }
+        let summe: u64 = self
+            .perspektiven
+            .iter()
+            .filter_map(|p| p.strom.as_ref().ok())
+            .map(|s| s.statistik.haenger + s.statistik.verworfen)
+            .sum();
+        let jetzt = Instant::now();
+        match self.messung {
+            Some((seit, alt)) if jetzt.duration_since(seit).as_secs_f64() >= 2.0 => {
+                // nach einem Neustart eines Stroms beginnt die Zählung neu (dann kleiner als vorher)
+                let zuwachs = summe.saturating_sub(alt);
+                if zuwachs > 4 * self.perspektiven.len().max(1) as u64 {
+                    self.last_hoch = true;
+                }
+                self.messung = Some((jetzt, summe));
+            }
+            None => self.messung = Some((jetzt, summe)),
+            _ => {}
+        }
+    }
+
+    /// Je Perspektive Proxy oder Original wählen (L-3.6). `fokus`: die fokussierte (maximierte) Perspektive – sie
+    /// zeigt im Modus Auto immer das Original, ebenso jede Ansicht, solange angehalten ist.
+    pub fn proxies_waehlen(&mut self, modus: crate::proxies::Modus, fokus: Option<usize>) {
+        use crate::proxies::Modus;
+        self.last_messen();
+        let (laeuft, hoch, t) = (self.uhr.laeuft(), self.last_hoch, self.zeit());
+        for (i, p) in self.perspektiven.iter_mut().enumerate() {
+            let soll = p.quellen.proxy.is_some()
+                && match modus {
+                    Modus::Original => false,
+                    Modus::Proxy => true,
+                    Modus::Auto => laeuft && hoch && fokus != Some(i),
+                };
+            if soll == p.proxy {
+                continue;
+            }
+            p.proxy = soll;
+            p.strom = strom_starten(&p.quellen, soll, self.hardware);
+            if let Ok(s) = &mut p.strom {
+                s.suchen((t - p.zeitversatz).max(0.0));
+            }
+            p.gezeigt = -1.0;
         }
     }
 
@@ -301,7 +406,7 @@ mod tests {
         let bib = dp_bibliothek::demo();
         let fahrt =
             (0..bib.fahrten.len()).find(|i| bib.fahrten[*i].spuren.len() > 1).expect("Demo mit mehreren Perspektiven");
-        let mut w = Wiedergabe::neu(&bib, fahrt, false);
+        let mut w = Wiedergabe::neu(&bib, fahrt, false, None);
         let ctx = egui::Context::default();
         let rolle = w.perspektiven[0].rolle;
         let mut a = BTreeMap::new();
@@ -322,5 +427,38 @@ mod tests {
         assert!((a0 - a1).abs() < 0.1, "{a0} {a1} t={t}");
         // Texturen des Tests verwerfen (egui verlangt, dass die Änderungen abgeholt werden)
         ctx.run_ui(egui::RawInput::default(), |_| {}).textures_delta.clear();
+    }
+
+    #[test]
+    fn proxy_oder_original() {
+        use crate::proxies::Modus;
+        let bib = dp_bibliothek::demo();
+        let mut w = Wiedergabe::neu(&bib, 0, false, None);
+        assert!(w.perspektiven.iter().all(|p| !p.proxy && p.quellen.proxy.is_none()));
+        // ohne Proxy ändert kein Modus etwas
+        w.proxies_waehlen(Modus::Proxy, None);
+        assert!(w.perspektiven.iter().all(|p| !p.proxy));
+        // erste Perspektive bekommt einen (Testbild-)Proxy
+        let n = w.perspektiven[0].quellen.original.len();
+        w.perspektiven[0].quellen.proxy =
+            Some(vec![Quelle::Testbild { farbe: [1, 2, 3], breite: 64, hoehe: 36, bilder_je_s: 30.0 }; n]);
+        w.proxies_waehlen(Modus::Proxy, None);
+        assert!(w.perspektiven[0].proxy && w.perspektiven[0].strom.is_ok());
+        w.proxies_waehlen(Modus::Original, None);
+        assert!(!w.perspektiven[0].proxy);
+        // Auto: angehalten immer Original; laufend erst bei großer Last, und nie für die fokussierte
+        w.proxies_waehlen(Modus::Auto, None);
+        assert!(!w.perspektiven[0].proxy);
+        w.umschalten();
+        w.proxies_waehlen(Modus::Auto, None);
+        assert!(!w.perspektiven[0].proxy);
+        w.last_hoch = true;
+        w.proxies_waehlen(Modus::Auto, Some(0));
+        assert!(!w.perspektiven[0].proxy);
+        w.proxies_waehlen(Modus::Auto, None);
+        assert!(w.perspektiven[0].proxy);
+        w.umschalten();
+        w.proxies_waehlen(Modus::Auto, None);
+        assert!(!w.perspektiven[0].proxy && !w.last_hoch);
     }
 }

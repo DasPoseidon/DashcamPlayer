@@ -22,6 +22,7 @@ mod offline;
 mod ortsnamen;
 mod pfade;
 mod profile;
+mod proxies;
 mod texte;
 mod tonsignale;
 mod videoexport;

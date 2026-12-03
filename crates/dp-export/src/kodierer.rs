@@ -25,6 +25,7 @@ pub struct Kodierer {
     strom: usize,
     zeitbasis: ff::Rational,
     nr: i64,
+    naechster_pts: i64,
     name: &'static str,
 }
 
@@ -104,6 +105,7 @@ impl Kodierer {
                 strom,
                 zeitbasis,
                 nr: 0,
+                naechster_pts: 0,
                 name,
             });
         }
@@ -115,8 +117,14 @@ impl Kodierer {
         self.name
     }
 
-    /// Ein Bild anhängen (Größe wie beim Anlegen).
+    /// Ein Bild anhängen (Größe wie beim Anlegen), eine Bilddauer nach dem vorigen.
     pub fn bild(&mut self, l: &Leinwand) -> Result<(), Fehler> {
+        self.bild_zu(l, None)
+    }
+
+    /// Ein Bild zur Zeit `zeit_s` (ab Beginn der Datei) anhängen – so bleibt die Zeitachse einer Vorlage mit
+    /// schwankender Bildrate erhalten. Zeiten vor dem vorigen Bild rücken eine Bilddauer dahinter.
+    pub fn bild_zu(&mut self, l: &Leinwand, zeit_s: Option<f64>) -> Result<(), Fehler> {
         let (b, h) = (self.rgba.width() as usize, self.rgba.height() as usize);
         if (l.breite() as usize, l.hoehe() as usize) != (b, h) {
             return Err(Fehler("Bildgröße passt nicht zum Kodierer".into()));
@@ -127,7 +135,10 @@ impl Kodierer {
             ziel[y * schritt..y * schritt + b * 4].copy_from_slice(zeile);
         }
         self.skalierer.run(&self.rgba, &mut self.yuv).map_err(fehler("Farbumwandlung"))?;
-        self.yuv.set_pts(Some(self.nr));
+        let basis = f64::from(self.zeitbasis.numerator()) / f64::from(self.zeitbasis.denominator().max(1));
+        let pts = zeit_s.map_or(self.naechster_pts, |z| ((z / basis).round() as i64).max(self.naechster_pts));
+        self.yuv.set_pts(Some(pts));
+        self.naechster_pts = pts + 1;
         self.nr += 1;
         self.enc.send_frame(&self.yuv).map_err(fehler("Kodieren"))?;
         self.pakete()

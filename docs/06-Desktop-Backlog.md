@@ -39,7 +39,7 @@ in der Tabelle mit „(Windows)“ ergänzen, z. B. „erledigt (Windows)“.
 | D-9 | offen | Portable Ausgaben (AppImage, Windows-ZIP, Einzel-EXE) ausprobieren |
 | D-10 | offen | OCR-Rückfall mit echten Clips ohne eingebettete Telemetrie |
 | D-11 | offen | Ton echter Clips: hörbar, synchron zum Bild, über Dateigrenzen; Zeitversatz je Perspektive; laute Stellen/Hupen |
-| D-12 | offen | Bedienung neuer Funktionen: eigene Layouts, Notizen/Schlagwörter, Namensvorlage für Zuschnitte, Duplikate, Einlesen abbrechen, Vergleich vorgemerkter Fahrten, GPS-Korrektur, Fahrten trennen/zusammenführen, Einrasten, Überschreib-Schätzung und Import-Ordnerstruktur, Profile, Vorschläge zum Nachsichern, Diagramme, Markierungen im Bild, Videoexport |
+| D-12 | offen | Bedienung neuer Funktionen: eigene Layouts, Notizen/Schlagwörter, Namensvorlage für Zuschnitte, Duplikate, Einlesen abbrechen, Vergleich vorgemerkter Fahrten, GPS-Korrektur, Fahrten trennen/zusammenführen, Einrasten, Überschreib-Schätzung und Import-Ordnerstruktur, Profile, Vorschläge zum Nachsichern, Diagramme, Markierungen im Bild, Videoexport, Proxies |
 
 ### D-1 Leistung mit echter Hardware
 
@@ -240,3 +240,8 @@ Ohne echte Clips mit der Demo möglich (Zuschnitt braucht echte Clips).
     lange dauert eine Minute? Gedrehte/gespiegelte Perspektive richtig? Eine Markierung auf ein Kennzeichen setzen,
     „Markierungen verpixeln“ an: ist es im Video unkenntlich, solange die Markierung sichtbar ist? Abbrechen während
     des Laufs: bleibt keine halbe Datei liegen?
+21. Proxies mit echten Clips (mehrere hochauflösende Perspektiven, möglichst schwacher Rechner): Einstellungen →
+    Wiedergabe → „Für diese Fahrt erstellen“. Wie lange dauert eine Minute Video, wie groß werden sie? Mit „Proxy“
+    abspielen: steht „· Proxy“ im Titel, läuft es flüssiger (Hänger), stimmen Bild und Ton zeitlich überein? Mit
+    „Auto“: wechseln die Ansichten erst bei Last auf Proxy, zeigt Anhalten bzw. Maximieren sofort das Original? Sieht
+    man beim Umschalten einen Sprung oder ein schwarzes Bild?

@@ -93,6 +93,14 @@ pub struct App {
     marken: (Option<f64>, Option<f64>),
     zuschnitt: Option<zuschnitt::Dialog>,
     videoexport: Option<crate::videoexport::Dialog>,
+    /// Proxies erstellen (L-3.6) im Hintergrund.
+    #[cfg(feature = "ffmpeg")]
+    proxy_lauf: Option<crate::proxies::Lauf>,
+    /// Für welche Fahrt die Automatik schon Proxies angestoßen hat.
+    #[cfg(feature = "ffmpeg")]
+    proxy_auto_fahrt: Option<usize>,
+    /// Platz und Zahl der Proxies (für die Einstellungen; `None` = neu zählen).
+    proxy_belegt: Option<(u64, usize)>,
     /// Bibliothek filtern: nur dieser Tag (Tage seit 1970), nur gesicherte Fahrten.
     filter: dp_bibliothek::filter::Filter,
     /// Filter „nur im Kartenausschnitt“ (der Ausschnitt kommt jedes Bild aus der Karte).
@@ -261,6 +269,11 @@ impl App {
             marken: (None, None),
             zuschnitt: None,
             videoexport: None,
+            #[cfg(feature = "ffmpeg")]
+            proxy_lauf: None,
+            #[cfg(feature = "ffmpeg")]
+            proxy_auto_fahrt: None,
+            proxy_belegt: None,
             filter: Default::default(),
             filter_ausschnitt: false,
             kalender: None,
@@ -616,7 +629,7 @@ impl App {
 
     fn fahrt_waehlen(&mut self, i: usize) {
         let Some(b) = &self.bibliothek else { return };
-        let mut w = Wiedergabe::neu(b, i, self.einstellungen.hardware_dekodierung);
+        let mut w = Wiedergabe::neu(b, i, self.einstellungen.hardware_dekodierung, crate::proxies::ordner().as_deref());
         w.tempo(self.tempo);
         if let Some(z) = self.start.zeit {
             w.suchen(z);
@@ -1083,7 +1096,12 @@ impl App {
             .iter()
             .filter_map(|&(f, t)| {
                 let v = dp_bibliothek::vergleich::Vergleich::neu(&bib.fahrten[a].gps, a0, &bib.fahrten[f].gps, t)?;
-                let mut w = Wiedergabe::neu(bib, f, self.einstellungen.hardware_dekodierung);
+                let mut w = Wiedergabe::neu(
+                    bib,
+                    f,
+                    self.einstellungen.hardware_dekodierung,
+                    crate::proxies::ordner().as_deref(),
+                );
                 w.suchen(t);
                 let kurve = dp_bibliothek::vergleich::tempo_ueber_strecke(&bib.fahrten[f].gps, t);
                 Some(VergleichAndere { v, fahrt: f, w, letzte_t: t, t: Some(t), kurve })
@@ -1492,6 +1510,57 @@ impl App {
 
     /// Statusleiste (L-17.2): was gerade im Hintergrund läuft, und die Automatiken – ein Klick pausiert oder
     /// schaltet sie wieder ein.
+    /// Proxies für die geöffnete Fahrt oder alle Fahrten im Hintergrund erstellen (L-3.6). `still`: ohne Meldung,
+    /// wenn nichts zu tun ist (Automatik).
+    #[cfg(feature = "ffmpeg")]
+    fn proxies_starten(&mut self, alle: bool, still: bool, ctx: &egui::Context) {
+        let (Some(bib), Some(ordner)) = (&self.bibliothek, crate::proxies::ordner()) else { return };
+        let clips: Vec<usize> = if alle {
+            (0..bib.clips.len()).collect()
+        } else {
+            self.wiedergabe.as_ref().map(|w| crate::proxies::clips_der_fahrt(bib, w.fahrt)).unwrap_or_default()
+        };
+        let auftraege = crate::proxies::fehlende(bib, clips, &ordner);
+        if auftraege.is_empty() {
+            if !still {
+                self.meldung = Some(
+                    self.tr.t("Keine Proxies zu erstellen – schon vorhanden oder Aufnahmen klein genug.").to_owned(),
+                );
+            }
+            return;
+        }
+        self.proxy_lauf = Some(crate::proxies::Lauf::starten(auftraege, Some(ctx.clone())));
+    }
+
+    /// Automatik und Ende des Proxy-Laufs.
+    #[cfg(feature = "ffmpeg")]
+    fn proxies_pruefen(&mut self, ctx: &egui::Context) {
+        if self.einstellungen.automatik.proxies_erstellen
+            && self.proxy_lauf.is_none()
+            && let Some(f) = self.wiedergabe.as_ref().map(|w| w.fahrt)
+            && self.proxy_auto_fahrt != Some(f)
+        {
+            self.proxy_auto_fahrt = Some(f);
+            self.proxies_starten(false, true, ctx);
+        }
+        let Some(l) = &self.proxy_lauf else { return };
+        if !l.stand().2 {
+            return;
+        }
+        let fehler = l.fehler();
+        if let Some(erster) = fehler.first() {
+            self.meldung = Some(self.tr.tf(
+                "Proxies: {n} nicht erstellt, z. B. {f}",
+                &[("n", fehler.len().to_string()), ("f", erster.clone())],
+            ));
+        }
+        self.proxy_lauf = None;
+        self.proxy_belegt = None;
+        if let (Some(w), Some(b)) = (&mut self.wiedergabe, &self.bibliothek) {
+            w.proxies_auffrischen(b, crate::proxies::ordner().as_deref());
+        }
+    }
+
     fn statusleiste(&mut self, ui: &mut egui::Ui) {
         let tr = self.tr.clone();
         let mut geaendert = false;
@@ -1526,6 +1595,18 @@ impl App {
             if let Some((l, m)) = &self.ocr_auto {
                 let n = l.stand().dateien;
                 arbeit(ui, tr.tf("Einblendung lesen {n} von {m}", &[("n", n.to_string()), ("m", m.to_string())]));
+            }
+            #[cfg(feature = "ffmpeg")]
+            if let Some(l) = &self.proxy_lauf {
+                let (n, m, _) = l.stand();
+                ui.spinner();
+                ui.label(
+                    RichText::new(tr.tf("Proxies {n} von {m}", &[("n", n.to_string()), ("m", m.to_string())])).small(),
+                );
+                if ui.button(RichText::new(tr.t("Abbrechen")).small()).clicked() {
+                    l.abbrechen();
+                }
+                ui.separator();
             }
             #[cfg(feature = "online-karte")]
             if let Some((_, (n, m))) = &self.limits_vorab {
@@ -2028,6 +2109,11 @@ impl App {
         let tr = self.tr.clone();
         let vorher = self.einstellungen.clone();
         let mut offen = true;
+        // Proxies erstellen (für diese Fahrt: false, alle: true) oder löschen – nach dem Fenster ausgeführt
+        #[cfg(feature = "ffmpeg")]
+        let mut proxy_aktion: Option<bool> = None;
+        #[cfg_attr(not(feature = "ffmpeg"), allow(unused_mut))]
+        let mut proxies_loeschen = false;
         egui::Window::new(tr.t("Einstellungen"))
             .open(&mut offen)
             .order(egui::Order::Foreground)
@@ -2133,6 +2219,48 @@ impl App {
                         .weak()
                         .small(),
                 );
+                ui.horizontal(|ui| {
+                    use crate::proxies::Modus;
+                    ui.label(tr.t("Proxies"));
+                    ui.selectable_value(&mut e.proxy_modus, Modus::Auto, tr.t("Auto")).on_hover_text(tr.t(
+                        "Bei großer Last verkleinerte Fassungen; die maximierte und jede angehaltene Ansicht zeigt das Original.",
+                    ));
+                    ui.selectable_value(&mut e.proxy_modus, Modus::Proxy, tr.t("Proxy"))
+                        .on_hover_text(tr.t("Immer die verkleinerten Fassungen, wo es welche gibt."));
+                    ui.selectable_value(&mut e.proxy_modus, Modus::Original, tr.t("Original"));
+                });
+                #[cfg(feature = "ffmpeg")]
+                {
+                    ui.checkbox(
+                        &mut e.automatik.proxies_erstellen,
+                        tr.t("Proxies für geöffnete Fahrten im Hintergrund erstellen"),
+                    );
+                    let (bytes, n) = *self
+                        .proxy_belegt
+                        .get_or_insert_with(|| crate::proxies::ordner().map_or((0, 0), |o| crate::proxies::belegt(&o)));
+                    let frei = self.proxy_lauf.is_none();
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            RichText::new(tr.tf(
+                                "{n} Proxies, {mb} MB im Zwischenspeicher",
+                                &[("n", n.to_string()), ("mb", tr.zahl(bytes as f64 / 1e6, 0))],
+                            ))
+                            .weak(),
+                        );
+                        if ui
+                            .add_enabled(frei && self.wiedergabe.is_some(), egui::Button::new(tr.t("Für diese Fahrt erstellen")))
+                            .clicked()
+                        {
+                            proxy_aktion = Some(false);
+                        }
+                        if ui.add_enabled(frei, egui::Button::new(tr.t("Für alle Fahrten erstellen"))).clicked() {
+                            proxy_aktion = Some(true);
+                        }
+                        if ui.add_enabled(frei && n > 0, egui::Button::new(tr.t("Proxies löschen"))).clicked() {
+                            proxies_loeschen = true;
+                        }
+                    });
+                }
                 ui.add_space(8.0);
                 ui.heading(tr.t("Netz"));
                 if karte::ONLINE {
@@ -2220,6 +2348,22 @@ impl App {
                 }
             });
         self.einstellungen_offen = offen;
+        #[cfg(feature = "ffmpeg")]
+        if let Some(alle) = proxy_aktion {
+            self.proxies_starten(alle, false, ctx);
+        }
+        if proxies_loeschen && let Some(o) = crate::proxies::ordner() {
+            if let Err(e) = crate::proxies::loeschen(&o) {
+                self.meldung = Some(format!("{}: {e}", o.display()));
+            }
+            self.proxy_belegt = None;
+            if let (Some(w), Some(b)) = (&mut self.wiedergabe, &self.bibliothek) {
+                w.proxies_auffrischen(b, Some(&o));
+            }
+        }
+        if !self.einstellungen_offen {
+            self.proxy_belegt = None;
+        }
         if self.einstellungen.erscheinungsbild != vorher.erscheinungsbild {
             self.einstellungen.erscheinungsbild.anwenden(ctx);
         }
@@ -2817,11 +2961,14 @@ impl eframe::App for App {
         }
         #[cfg(feature = "ffmpeg")]
         self.ocr_automatisch(&ctx);
+        #[cfg(feature = "ffmpeg")]
+        self.proxies_pruefen(&ctx);
         #[cfg(feature = "online-karte")]
         self.limits_vorab_pruefen();
         self.tasten(&ctx);
         if let Some(w) = &mut self.wiedergabe {
             w.zeitversatz_setzen(&self.einstellungen.ausrichtung);
+            w.proxies_waehlen(self.einstellungen.proxy_modus, self.maximiert);
             w.aktualisieren(&ctx);
             w.ton_aktualisieren(self.einstellungen.ton, self.einstellungen.lautstaerke);
             if w.uhr.laeuft() {
@@ -3794,7 +3941,10 @@ impl eframe::App for App {
                     if maximiert.is_some_and(|m| m != i) {
                         continue;
                     }
-                    let titel = texte::rolle(&tr, p.rolle, &perspektiven);
+                    let mut titel = texte::rolle(&tr, p.rolle, &perspektiven);
+                    if p.proxy {
+                        titel = format!("{titel} · {}", tr.t("Proxy"));
+                    }
                     egui::Window::new(titel)
                         .id(Id::unique(("perspektive", i, self.layout_stand)))
                         .default_rect(Rect::from_min_size(r.min, r.size() + FENSTER_EXTRA))

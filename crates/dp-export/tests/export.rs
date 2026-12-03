@@ -119,3 +119,23 @@ fn mpeg4_als_rueckfall() {
     assert!(Kodierer::neu_mit(&pfad, 64, 48, 25.0, 50, &["gibt-es-nicht"]).is_err());
     let _ = std::fs::remove_file(&pfad);
 }
+
+#[test]
+fn zeitstempel_bleiben_erhalten() {
+    use dp_export::Kodierer;
+    let pfad = ziel("zeiten.mp4");
+    let mut k = Kodierer::neu(&pfad, 64, 48, 10.0, 50).unwrap();
+    let l = Leinwand::neu(64, 48);
+    // Lücke nach dem dritten Bild (0,3 s fehlen), dann ein zu früher Zeitstempel
+    for z in [0.0, 0.1, 0.2, 0.6, 0.7, 0.65, 0.9] {
+        k.bild_zu(&l, Some(z)).unwrap();
+    }
+    k.abschliessen().unwrap();
+    let mut d = FfmpegDekoder::oeffnen(&pfad, None).unwrap();
+    let mut zeiten = Vec::new();
+    while let Some(b) = d.naechstes().unwrap() {
+        zeiten.push((b.zeit_s * 10.0).round() as i64);
+    }
+    assert_eq!(zeiten, [0, 1, 2, 6, 7, 8, 9]);
+    let _ = std::fs::remove_file(&pfad);
+}

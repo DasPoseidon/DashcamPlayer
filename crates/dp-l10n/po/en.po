@@ -1728,3 +1728,46 @@ msgstr "Saved: {datei} ({n} frames, {kodierer})"
 
 msgid "Videoexport braucht FFmpeg – in diesem Build nicht enthalten."
 msgstr "Video export needs FFmpeg – not included in this build."
+
+# Proxies (L-3.6)
+msgid "Proxies"
+msgstr "Proxies"
+
+msgid "Auto"
+msgstr "Auto"
+
+msgid "Proxy"
+msgstr "Proxy"
+
+msgid "Original"
+msgstr "Original"
+
+msgid "Bei großer Last verkleinerte Fassungen; die maximierte und jede angehaltene Ansicht zeigt das Original."
+msgstr "Smaller versions under heavy load; the maximised view and every paused view show the original."
+
+msgid "Immer die verkleinerten Fassungen, wo es welche gibt."
+msgstr "Always the smaller versions where they exist."
+
+msgid "Proxies für geöffnete Fahrten im Hintergrund erstellen"
+msgstr "Create proxies for opened trips in the background"
+
+msgid "{n} Proxies, {mb} MB im Zwischenspeicher"
+msgstr "{n} proxies, {mb} MB in the cache"
+
+msgid "Für diese Fahrt erstellen"
+msgstr "Create for this trip"
+
+msgid "Für alle Fahrten erstellen"
+msgstr "Create for all trips"
+
+msgid "Proxies löschen"
+msgstr "Delete proxies"
+
+msgid "Proxies {n} von {m}"
+msgstr "Proxies {n} of {m}"
+
+msgid "Keine Proxies zu erstellen – schon vorhanden oder Aufnahmen klein genug."
+msgstr "No proxies to create – already there or recordings small enough."
+
+msgid "Proxies: {n} nicht erstellt, z. B. {f}"
+msgstr "Proxies: {n} not created, e.g. {f}"
