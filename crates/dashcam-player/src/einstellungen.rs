@@ -44,6 +44,8 @@ pub struct Einstellungen {
     /// Ton der Hauptperspektive abspielen (L-3) und Lautstärke 0–1.
     pub ton: bool,
     pub lautstaerke: f32,
+    /// Verschobene oder vergrößerte Perspektiven-Fenster am Raster einrasten (L-3.2).
+    pub einrasten: bool,
     /// Hell, dunkel oder wie das System (Standard).
     pub erscheinungsbild: crate::farben::Erscheinungsbild,
     /// Tempo in Meilen je Stunde statt km/h (unabhängig von der Sprache, L-6.4).
@@ -103,6 +105,7 @@ impl Default for Einstellungen {
             hardware_dekodierung: true,
             ton: true,
             lautstaerke: 0.8,
+            einrasten: true,
             erscheinungsbild: Default::default(),
             meilen: false,
             ausrichtung: BTreeMap::new(),

@@ -51,6 +51,11 @@ fn start() -> Result<Start, String> {
                 s.tempolimits = Some(PathBuf::from(a.next().ok_or("--tempolimits braucht eine Overpass-JSON-Datei")?))
             }
             "--ohne-einstellungen" => s.ohne_einstellungen = true,
+            "--ziehen" => {
+                let v = a.next().ok_or("--ziehen braucht X,Y,DX,DY")?;
+                let z: Vec<f32> = v.split(',').filter_map(|x| x.parse().ok()).collect();
+                s.ziehen = Some(z.try_into().map_err(|_| "--ziehen braucht X,Y,DX,DY")?);
+            }
             "--marken" => {
                 let v = a.next().ok_or("--marken braucht IN,OUT")?;
                 let (i, o) = v.split_once(',').ok_or("--marken braucht IN,OUT")?;

@@ -57,6 +57,14 @@ pub struct App {
     /// Name beim Speichern eines eigenen Layouts.
     layout_name_entwurf: String,
     layout_stand: u32,
+    /// Von Hand verschobene Perspektiven nach dem Einrasten (L-3.2): relativ zur Fläche, gilt bis zum nächsten
+    /// Layoutwechsel.
+    raster_rects: Option<Vec<[f32; 4]>>,
+    /// Lage der Perspektiven-Fenster im letzten Bild und ob sie seit dem Drücken verändert wurden.
+    raster_letzte: Vec<Option<Rect>>,
+    raster_bewegt: Vec<bool>,
+    /// `--ziehen`: Schritt des eingespielten Ziehens.
+    ziehen_schritt: u32,
     /// Größe der Fläche für die Perspektiven beim letzten Anordnen.
     flaeche: Option<Rect>,
     /// Eine Perspektive füllt die ganze Fläche (Doppelklick).
@@ -186,6 +194,10 @@ impl App {
                 None => Layout::FrontGross,
             },
             layout_stand: 0,
+            raster_rects: None,
+            raster_letzte: Vec::new(),
+            raster_bewegt: Vec::new(),
+            ziehen_schritt: 0,
             flaeche: None,
             maximiert: None,
             tempo: 1.0,
@@ -1665,6 +1677,8 @@ impl App {
                     ui.selectable_value(&mut e.meilen, false, "km/h");
                     ui.selectable_value(&mut e.meilen, true, "mph");
                 });
+                ui.checkbox(&mut e.einrasten, tr.t("Perspektiven am Raster einrasten"))
+                    .on_hover_text(tr.t("Nach dem Verschieben oder Vergrößern springt das Fenster ans nächste Raster (24 × 24 der Fläche)."));
                 ui.checkbox(&mut e.hardware_dekodierung, tr.t("Hardware-Dekodierung (Grafikkarte)"));
                 ui.label(
                     RichText::new(tr.t("Wirkt beim nächsten Öffnen einer Fahrt. Bei Bildfehlern abschalten."))
@@ -1944,6 +1958,29 @@ enum PerspektivAktion {
 /// Platz, den ein Fenster außer dem Bild braucht (Titelleiste, Rahmen, Innenabstand) – gemessen mit egui 0.38.
 const FENSTER_EXTRA: egui::Vec2 = vec2(14.0, 48.0);
 
+/// Raster zum Einrasten: so viele Teile je Richtung der Fläche (L-3.2).
+const RASTER_TEILE: f32 = 24.0;
+
+/// Fensterrahmen an das Raster der Fläche ziehen (Ecken auf die nächsten Rasterlinien, mindestens ein Feld groß).
+fn einrasten(r: Rect, flaeche: Rect) -> Rect {
+    let feld = flaeche.size() / RASTER_TEILE;
+    let x = |v: f32| flaeche.min.x + ((v - flaeche.min.x) / feld.x).round() * feld.x;
+    let y = |v: f32| flaeche.min.y + ((v - flaeche.min.y) / feld.y).round() * feld.y;
+    let min = pos2(x(r.min.x), y(r.min.y));
+    let max = pos2(x(r.max.x).max(min.x + feld.x), y(r.max.y).max(min.y + feld.y));
+    Rect::from_min_max(min, max).intersect(flaeche)
+}
+
+fn relativ(r: Rect, flaeche: Rect) -> [f32; 4] {
+    let (m, g) = (flaeche.min, flaeche.size());
+    [(r.min.x - m.x) / g.x, (r.min.y - m.y) / g.y, r.width() / g.x, r.height() / g.y]
+}
+
+fn absolut(r: [f32; 4], flaeche: Rect) -> Rect {
+    let (m, g) = (flaeche.min, flaeche.size());
+    Rect::from_min_size(pos2(m.x + r[0] * g.x, m.y + r[1] * g.y), vec2(r[2] * g.x, r[3] * g.y))
+}
+
 /// Größtes Bild mit Seitenverhältnis `a` (Breite/Höhe), das samt Fensterrahmen in `platz` passt;
 /// Ergebnis ist die Größe des **Inhalts**.
 fn einpassen(platz: egui::Vec2, a: f32) -> egui::Vec2 {
@@ -2148,6 +2185,33 @@ fn hud_zeichnen(ui: &egui::Ui, rect: Rect, h: &HudPunkt, tr: &Uebersetzer, meile
 }
 
 impl eframe::App for App {
+    /// `--ziehen`: Maus drücken, in zehn Schritten ziehen, loslassen – je ein Schritt pro Bild.
+    fn raw_input_hook(&mut self, ctx: &egui::Context, eingabe: &mut egui::RawInput) {
+        let Some([x, y, dx, dy]) = self.start.ziehen else { return };
+        if self.beginn.elapsed().as_secs_f64() < 1.0 || self.ziehen_schritt > 13 {
+            return;
+        }
+        let k = self.ziehen_schritt;
+        let bei = |s: u32| {
+            let f = (s.saturating_sub(1)).min(10) as f32 / 10.0;
+            pos2(x + dx * f, y + dy * f)
+        };
+        let knopf = |pos, gedrueckt| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed: gedrueckt,
+            modifiers: egui::Modifiers::NONE,
+        };
+        eingabe.events.push(egui::Event::PointerMoved(bei(k)));
+        match k {
+            1 => eingabe.events.push(knopf(bei(k), true)),
+            12 => eingabe.events.push(knopf(bei(k), false)),
+            _ => {}
+        }
+        self.ziehen_schritt += 1;
+        ctx.request_repaint();
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.einlesen_pruefen();
@@ -2800,6 +2864,7 @@ impl eframe::App for App {
                         }
                         if self.layout != vorher {
                             self.layout_stand += 1;
+                            self.raster_rects = None;
                         }
                     });
                     ui.add_space(2.0);
@@ -2990,9 +3055,13 @@ impl eframe::App for App {
                                 }
                             }
                         }
+                        if let Some(rr) = self.raster_rects.as_ref().filter(|rr| rr.len() == v.len()) {
+                            v = rr.iter().map(|r| absolut(*r, flaeche)).collect();
+                        }
                         v
                     }
                 };
+                let soll = rects.clone();
                 let mut aktionen: Vec<(usize, PerspektivAktion)> = Vec::new();
                 let meilen = self.einstellungen.meilen;
                 let maximiert = self.maximiert.filter(|m| *m < w.perspektiven.len());
@@ -3132,6 +3201,47 @@ impl eframe::App for App {
                                 }
                             }
                         });
+                }
+                // Einrasten (L-3.2): Fenster, die sich bei gedrückter Maus verändert haben, nach dem Loslassen ans Raster
+                let ist: Vec<Option<Rect>> = (0..w.perspektiven.len())
+                    .map(|i| ctx.memory(|m| m.area_rect(Id::unique(("perspektive", i, self.layout_stand)))))
+                    .collect();
+                let unten = ctx.input(|i| i.pointer.any_down());
+                self.raster_bewegt.resize(ist.len(), false);
+                for (i, a) in ist.iter().enumerate() {
+                    if unten
+                        && let (Some(a), Some(Some(b))) = (a, self.raster_letzte.get(i))
+                        && ((a.min - b.min).length() > 0.5 || (a.size() - b.size()).length() > 0.5)
+                    {
+                        self.raster_bewegt[i] = true;
+                    }
+                }
+                self.raster_letzte.clone_from(&ist);
+                if !unten && self.raster_bewegt.iter().any(|b| *b) {
+                    if self.einstellungen.einrasten && maximiert.is_none() {
+                        let neu: Vec<[f32; 4]> = ist
+                            .iter()
+                            .zip(&self.raster_bewegt)
+                            .zip(&soll)
+                            .map(|((a, bewegt), s)| {
+                                let innen = match a {
+                                    Some(a) => {
+                                        let aussen = if *bewegt { einrasten(*a, flaeche) } else { *a };
+                                        Rect::from_min_size(
+                                            aussen.min,
+                                            (aussen.size() - FENSTER_EXTRA).max(vec2(40.0, 30.0)),
+                                        )
+                                    }
+                                    None => *s,
+                                };
+                                relativ(innen, flaeche)
+                            })
+                            .collect();
+                        self.raster_rects = Some(neu);
+                        self.layout_stand += 1;
+                        ctx.request_repaint();
+                    }
+                    self.raster_bewegt.fill(false);
                 }
                 for (i, aktion) in aktionen {
                     let p = &w.perspektiven[i];
@@ -3522,5 +3632,23 @@ mod uebersetzung {
             }
         });
         assert!(fehlend.is_empty(), "fehlt in der Standardschrift: {fehlend:?}");
+    }
+}
+
+#[cfg(test)]
+mod raster {
+    use super::*;
+
+    #[test]
+    fn einrasten_auf_das_raster() {
+        let f = Rect::from_min_size(pos2(100.0, 50.0), vec2(960.0, 480.0)); // Feld 40 × 20
+        let r = einrasten(Rect::from_min_max(pos2(118.0, 61.0), pos2(437.0, 309.0)), f);
+        assert_eq!(r, Rect::from_min_max(pos2(100.0, 70.0), pos2(420.0, 310.0)));
+        // nie kleiner als ein Feld, nie über die Fläche hinaus
+        let klein = einrasten(Rect::from_min_max(pos2(1000.0, 60.0), pos2(1005.0, 62.0)), f);
+        assert_eq!(klein.size(), vec2(40.0, 20.0));
+        assert!(f.contains_rect(einrasten(Rect::from_min_max(pos2(900.0, 400.0), pos2(1200.0, 700.0)), f)));
+        let rel = relativ(r, f);
+        assert!((absolut(rel, f).min - r.min).length() < 1e-3 && (absolut(rel, f).size() - r.size()).length() < 1e-3);
     }
 }

@@ -1408,3 +1408,9 @@ msgstr "Merge with the previous trip"
 
 msgid "Trennen/Zusammenführen von Hand aufheben"
 msgstr "Undo manual split/merge"
+
+msgid "Perspektiven am Raster einrasten"
+msgstr "Snap views to a grid"
+
+msgid "Nach dem Verschieben oder Vergrößern springt das Fenster ans nächste Raster (24 × 24 der Fläche)."
+msgstr "After moving or resizing, the window snaps to the nearest grid line (24 × 24 of the area)."

@@ -39,7 +39,7 @@ in der Tabelle mit „(Windows)“ ergänzen, z. B. „erledigt (Windows)“.
 | D-9 | offen | Portable Ausgaben (AppImage, Windows-ZIP, Einzel-EXE) ausprobieren |
 | D-10 | offen | OCR-Rückfall mit echten Clips ohne eingebettete Telemetrie |
 | D-11 | offen | Ton echter Clips: hörbar, synchron zum Bild, über Dateigrenzen; Zeitversatz je Perspektive; laute Stellen/Hupen |
-| D-12 | offen | Bedienung neuer Funktionen: eigene Layouts, Notizen/Schlagwörter, Namensvorlage für Zuschnitte, Duplikate, Einlesen abbrechen, Vergleich vorgemerkter Fahrten, GPS-Korrektur, Fahrten trennen/zusammenführen |
+| D-12 | offen | Bedienung neuer Funktionen: eigene Layouts, Notizen/Schlagwörter, Namensvorlage für Zuschnitte, Duplikate, Einlesen abbrechen, Vergleich vorgemerkter Fahrten, GPS-Korrektur, Fahrten trennen/zusammenführen, Einrasten |
 
 ### D-1 Leistung mit echter Hardware
 
@@ -194,3 +194,6 @@ Ohne echte Clips mit der Demo möglich (Zuschnitt braucht echte Clips).
 8. Fahrten trennen/zusammenführen: in einer langen Fahrt in eine spätere Datei springen, Rechtsklick auf die Fahrt
    „Hier trennen“ – zwei Fahrten? Rechtsklick auf die zweite „Mit der vorherigen Fahrt zusammenführen“ – wieder
    eine? Zwei Fahrten mit großer Lücke zusammenführen und wieder „aufheben“. Nach Neustart unverändert?
+9. Einrasten: ein Perspektiven-Fenster an der Titelleiste verschieben und an der Ecke vergrößern – springt es nach
+   dem Loslassen sauber ans Raster, ohne zu flackern? Fühlt sich das gut an oder stört es (Einstellungen →
+   „Perspektiven am Raster einrasten“ zum Vergleich ausschalten)?
