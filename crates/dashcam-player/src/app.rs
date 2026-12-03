@@ -97,6 +97,8 @@ pub struct App {
     /// GPS-Korrekturen von Hand (L-5.6) und der offene Dialog dazu.
     korrekturen: crate::gps_korrektur::Korrekturen,
     gps_korrektur: Option<crate::gps_korrektur::Dialog>,
+    /// Fahrten von Hand getrennt/zusammengeführt (L-8.1).
+    eingriffe: crate::eingriffe::Gespeichert,
     notiz_entwurf: Option<(f64, String)>,
     verworfen: crate::vorschlaege::Verworfen,
     /// Notiz für das nächste Lesezeichen.
@@ -222,6 +224,11 @@ impl App {
                 crate::gps_korrektur::Korrekturen::pfad()
             }),
             gps_korrektur: None,
+            eingriffe: crate::eingriffe::Gespeichert::laden(if start.ohne_einstellungen {
+                None
+            } else {
+                crate::eingriffe::Gespeichert::pfad()
+            }),
             fahrtnotizen: crate::notizen::Fahrtnotizen::laden(if start.ohne_einstellungen {
                 None
             } else {
@@ -414,6 +421,7 @@ impl App {
             schwellen: self.einstellungen.schwellen,
             ocr_ordner: crate::ocr::ordner(),
             korrekturen: self.korrekturen.alle.clone(),
+            eingriffe: self.eingriffe.e.clone(),
         };
         let zuschnitte = self.zuschnitt_ordner().filter(|z| !ordner.iter().any(|o| z.starts_with(o)));
         let abbrechen = Arc::new(AtomicBool::new(false));
@@ -1013,6 +1021,7 @@ impl App {
             });
         }
         ui.separator();
+        let mut eingriff = false;
         egui::ScrollArea::vertical().show(ui, |ui| {
             let Some(b) = &self.bibliothek else {
                 ui.label(tr.t("Keine Fahrten. Ordner mit Dashcam-Videos öffnen oder die Demo starten."));
@@ -1062,7 +1071,38 @@ impl App {
                 if antwort.clicked() {
                     *gewaehlt = Some(i);
                 }
+                // Trennen und Zusammenführen von Hand (L-8.1); Zuschnitte bleiben, wie sie sind
+                let trennstelle = self
+                    .wiedergabe
+                    .as_ref()
+                    .filter(|_| aktiv && !f.zuschnitt)
+                    .and_then(|w| crate::eingriffe::trennstelle(f, w.zeit()));
+                let vorherige = !f.zuschnitt && b.fahrten.iter().any(|g| !g.zuschnitt && g.start_s < f.start_s);
+                let von_hand = self.eingriffe.e.zwischen(f.start_s, f.start_s + f.dauer_s);
                 antwort.context_menu(|ui| {
+                    if let Some(s) = trennstelle
+                        && ui.button(tr.tf("Hier trennen (bei {t})", &[("t", tr.dauer(s))])).clicked()
+                    {
+                        self.eingriffe.e.trennen_bei(f.start_s + s);
+                        eingriff = true;
+                        ui.close();
+                    }
+                    if trennstelle.is_none() && aktiv && !f.zuschnitt {
+                        ui.label(
+                            RichText::new(tr.t("Zum Trennen an die Stelle in einer späteren Datei gehen.")).weak(),
+                        );
+                    }
+                    if vorherige && ui.button(tr.t("Mit der vorherigen Fahrt zusammenführen")).clicked() {
+                        self.eingriffe.e.verbinden_bei(f.start_s);
+                        eingriff = true;
+                        ui.close();
+                    }
+                    if von_hand && ui.button(tr.t("Trennen/Zusammenführen von Hand aufheben")).clicked() {
+                        self.eingriffe.e.aufheben(f.start_s, f.start_s + f.dauer_s);
+                        eingriff = true;
+                        ui.close();
+                    }
+                    ui.separator();
                     let mut an = vorgemerkt;
                     let voll = !vorgemerkt && self.vergleich_fahrten.len() >= VERGLEICH_MAX;
                     if ui
@@ -1080,6 +1120,12 @@ impl App {
                 });
             }
         });
+        if eingriff {
+            if let Err(e) = self.eingriffe.speichern() {
+                self.meldung = Some(e);
+            }
+            self.neu_einlesen = true;
+        }
     }
 
     /// Statusleiste (L-17.2): was gerade im Hintergrund läuft, und die Automatiken – ein Klick pausiert oder
@@ -3401,6 +3447,7 @@ mod uebersetzung {
             include_str!("limits.rs"),
             include_str!("notizen.rs"),
             include_str!("gps_korrektur.rs"),
+            include_str!("eingriffe.rs"),
             include_str!("tonsignale.rs"),
         ];
         let mut fehlend = Vec::new();

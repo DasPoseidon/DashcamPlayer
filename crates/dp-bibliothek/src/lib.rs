@@ -24,6 +24,7 @@ pub use demo::demo;
 pub use fahrt::{FahrtEreignis, FahrtEreignisArt, GpsPunkt, PerspektivenSpur, Teil};
 pub use speicher::{Speicher, inhalt, schluessel};
 
+pub use dc_analyse::fahrten::Eingriffe;
 use dc_format::ereignis::{self, Einordnung, Sicherung};
 use dc_heuristik::{Rolle, aufnahme_schluessel, aufnahme_zeit, erkenne_rolle};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -140,6 +141,8 @@ pub struct Optionen {
     pub ocr_ordner: Option<PathBuf>,
     /// GPS-Korrekturen von Hand je Datei ([`korrektur_schluessel`]).
     pub korrekturen: BTreeMap<String, dc_spur::spur::Korrektur>,
+    /// Fahrten von Hand getrennt oder zusammengeführt (L-8.1).
+    pub eingriffe: Eingriffe,
 }
 
 impl Default for Optionen {
@@ -150,6 +153,7 @@ impl Default for Optionen {
             schwellen: Schwellen::default(),
             ocr_ordner: None,
             korrekturen: BTreeMap::new(),
+            eingriffe: Eingriffe::default(),
         }
     }
 }
@@ -443,7 +447,7 @@ pub fn einlesen_abbrechbar(
         });
     }
     bib.statistik.dateien = bib.clips.len();
-    bib.fahrten = fahrt::bilden(&bib.clips, optionen.max_luecke_s, &optionen.schwellen, |c| {
+    bib.fahrten = fahrt::bilden(&bib.clips, optionen.max_luecke_s, &optionen.eingriffe, &optionen.schwellen, |c| {
         c.einordnung.merkmal.starts_with("tesla:").then(|| tesla_events.get(&c.ordner()?).cloned().flatten()).flatten()
     });
     Some(bib)

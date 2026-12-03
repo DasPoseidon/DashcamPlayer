@@ -67,6 +67,7 @@ fn tesla_zeit(z: &str) -> Option<f64> {
 pub(crate) fn bilden(
     clips: &[Clip],
     max_luecke_s: f64,
+    eingriffe: &fahrten::Eingriffe,
     schwellen: &crate::Schwellen,
     tesla_event: impl Fn(&Clip) -> Option<TeslaEreignis>,
 ) -> Vec<Fahrt> {
@@ -79,7 +80,7 @@ pub(crate) fn bilden(
             Some(fahrten::Clip { id: i, start_s: c.start_s?, dauer_s: c.analyse.dauer_s.unwrap_or(0.0) })
         })
         .collect();
-    fahrten::bilden(&eingabe, max_luecke_s)
+    fahrten::bilden_mit(&eingabe, max_luecke_s, eingriffe)
         .into_iter()
         .map(|f| {
             let mut spuren: Vec<PerspektivenSpur> = Vec::new();

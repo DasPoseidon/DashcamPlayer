@@ -260,3 +260,24 @@ fn quelle_und_korrektur() {
     assert_eq!(neben.fahrten[0].gps.len(), n);
     std::fs::remove_dir_all(k).unwrap();
 }
+
+/// Fahrten von Hand trennen und zusammenführen (L-8.1).
+#[test]
+fn von_hand_trennen_und_zusammenfuehren() {
+    let k = ordner("eingriffe");
+    for name in ["2026-11-28_17-42-00-front.mp4", "2026-11-28_17-42-03-front.mp4", "2026-11-28_18-30-00-front.mp4"] {
+        std::fs::copy(testdatei("tesla_h264.mp4"), k.join(name)).unwrap();
+    }
+    let mut opt = Optionen { telemetrie: false, ..Optionen::default() };
+    assert_eq!(einlesen(&k, None, &opt, &mut |_, _| {}).fahrten.len(), 2);
+    let zweite = einlesen(&k, None, &opt, &mut |_, _| {}).fahrten[0].start_s + 3.0;
+    opt.eingriffe.trennen_bei(zweite);
+    let b = einlesen(&k, None, &opt, &mut |_, _| {});
+    assert_eq!(b.fahrten.len(), 3);
+    opt.eingriffe.verbinden_bei(b.fahrten[2].start_s);
+    let b = einlesen(&k, None, &opt, &mut |_, _| {});
+    assert_eq!(b.fahrten.len(), 2);
+    assert_eq!(b.fahrten[1].spuren[0].teile.len(), 2, "zweite und dritte Datei zusammen");
+    assert_eq!(b.fahrten[1].luecken.len(), 1, "Lücke bleibt sichtbar");
+    std::fs::remove_dir_all(k).unwrap();
+}

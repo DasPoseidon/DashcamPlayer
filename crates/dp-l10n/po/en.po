@@ -1396,3 +1396,15 @@ msgstr "km/h (exiftool: converted as knots)"
 
 msgid "Anwenden"
 msgstr "Apply"
+
+msgid "Hier trennen (bei {t})"
+msgstr "Split here (at {t})"
+
+msgid "Zum Trennen an die Stelle in einer späteren Datei gehen."
+msgstr "To split, go to the spot in a later file."
+
+msgid "Mit der vorherigen Fahrt zusammenführen"
+msgstr "Merge with the previous trip"
+
+msgid "Trennen/Zusammenführen von Hand aufheben"
+msgstr "Undo manual split/merge"
