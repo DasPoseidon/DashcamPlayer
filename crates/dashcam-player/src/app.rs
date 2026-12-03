@@ -33,6 +33,17 @@ const BEOBACHTEN_ALLE: std::time::Duration = std::time::Duration::from_secs(20);
 enum Nachricht {
     Fortschritt(usize, usize),
     Fertig(Bibliothek),
+    Abgebrochen,
+}
+
+/// Laufendes Einlesen.
+struct Einlesen {
+    rx: Receiver<Nachricht>,
+    /// Fertige und alle Dateien.
+    stand: (usize, usize),
+    /// Fahrt und Stelle behalten (Auffrischen nach Änderungen im Ordner)?
+    auffrischen: bool,
+    abbrechen: Arc<AtomicBool>,
 }
 
 pub struct App {
@@ -40,8 +51,7 @@ pub struct App {
     start: Start,
     beginn: Instant,
     bibliothek: Option<Bibliothek>,
-    /// Laufendes Einlesen: Rückmeldungen, Stand, Auffrischen (Fahrt und Stelle behalten)?
-    einlesen: Option<(Receiver<Nachricht>, (usize, usize), bool)>,
+    einlesen: Option<Einlesen>,
     wiedergabe: Option<Wiedergabe>,
     layout: Layout,
     /// Name beim Speichern eines eigenen Layouts.
@@ -391,24 +401,36 @@ impl App {
             ocr_ordner: crate::ocr::ordner(),
         };
         let zuschnitte = self.zuschnitt_ordner().filter(|z| !ordner.iter().any(|o| z.starts_with(o)));
+        let abbrechen = Arc::new(AtomicBool::new(false));
+        let halt = abbrechen.clone();
         std::thread::spawn(move || {
             let speicher =
                 crate::pfade::cache().filter(|_| mit_speicher).and_then(|d| Speicher::neu(d.join("analysen")).ok());
             let tx2 = tx.clone();
             let ctx2 = ctx.clone();
-            let mut b = dp_bibliothek::einlesen_ordner(&ordner, speicher.as_ref(), &optionen, &mut |n, m| {
-                let _ = tx2.send(Nachricht::Fortschritt(n, m));
-                ctx2.request_repaint();
-            });
-            // Zuschnitte getrennt einlesen: sonst landen sie (gleiche Kamerazeit) in der Originalfahrt
-            if let Some(z) = zuschnitte {
-                let zb = dp_bibliothek::einlesen_ordner(&[z], speicher.as_ref(), &optionen, &mut |_, _| {});
-                b.anhaengen(zb, true);
-            }
-            let _ = tx.send(Nachricht::Fertig(b));
+            let ergebnis =
+                dp_bibliothek::einlesen_abbrechbar(&ordner, speicher.as_ref(), &optionen, &halt, &mut |n, m| {
+                    let _ = tx2.send(Nachricht::Fortschritt(n, m));
+                    ctx2.request_repaint();
+                })
+                .and_then(|mut b| {
+                    // Zuschnitte getrennt einlesen: sonst landen sie (gleiche Kamerazeit) in der Originalfahrt
+                    if let Some(z) = zuschnitte {
+                        let zb = dp_bibliothek::einlesen_abbrechbar(
+                            &[z],
+                            speicher.as_ref(),
+                            &optionen,
+                            &halt,
+                            &mut |_, _| {},
+                        )?;
+                        b.anhaengen(zb, true);
+                    }
+                    Some(b)
+                });
+            let _ = tx.send(ergebnis.map_or(Nachricht::Abgebrochen, Nachricht::Fertig));
             ctx.request_repaint();
         });
-        self.einlesen = Some((rx, (0, 0), auffrischen));
+        self.einlesen = Some(Einlesen { rx, stand: (0, 0), auffrischen, abbrechen });
     }
 
     /// Bibliotheksordner auf Änderungen prüfen (im Hintergrund, abschaltbar) und bei Bedarf auffrischen.
@@ -489,14 +511,26 @@ impl App {
     }
 
     fn einlesen_pruefen(&mut self) {
-        let Some((rx, stand, auffrischen)) = &mut self.einlesen else { return };
-        let auffrischen = *auffrischen;
+        let Some(e) = &mut self.einlesen else { return };
+        let auffrischen = e.auffrischen;
         let mut fertig = None;
-        while let Ok(n) = rx.try_recv() {
+        let mut abgebrochen = false;
+        while let Ok(n) = e.rx.try_recv() {
             match n {
-                Nachricht::Fortschritt(a, b) => *stand = (a, b),
+                Nachricht::Fortschritt(a, b) => e.stand = (a, b),
                 Nachricht::Fertig(b) => fertig = Some(b),
+                Nachricht::Abgebrochen => abgebrochen = true,
             }
+        }
+        if abgebrochen {
+            self.einlesen = None;
+            self.meldung = Some(if self.einstellungen.automatik.zwischenspeicher {
+                self.tr
+                    .t("Einlesen abgebrochen. Schon ausgewertete Dateien liegen im Zwischenspeicher – beim nächsten Einlesen geht es dort weiter.")
+                    .to_owned()
+            } else {
+                self.tr.t("Einlesen abgebrochen.").to_owned()
+            });
         }
         if let Some(b) = fertig {
             self.einlesen = None;
@@ -922,15 +956,26 @@ impl App {
                 ui.label(RichText::new(text).small());
                 ui.separator();
             };
-            if let Some((_, (n, m), _)) = &self.einlesen {
-                arbeit(
-                    ui,
-                    format!(
+            if let Some(e) = &self.einlesen {
+                let (n, m) = e.stand;
+                ui.spinner();
+                ui.label(
+                    RichText::new(format!(
                         "{} {}",
                         tr.t("Lese ein …"),
                         tr.tf("{n} von {m} Dateien", &[("n", n.to_string()), ("m", m.to_string())])
-                    ),
+                    ))
+                    .small(),
                 );
+                let halt = e.abbrechen.load(Ordering::Relaxed);
+                if ui
+                    .add_enabled(!halt, egui::Button::new(RichText::new(tr.t("Abbrechen")).small()))
+                    .on_hover_text(tr.t("Angefangene Dateien werden noch fertig ausgewertet; was fertig ist, bleibt im Zwischenspeicher."))
+                    .clicked()
+                {
+                    e.abbrechen.store(true, Ordering::Relaxed);
+                }
+                ui.separator();
             }
             if self.ortsnamen.laeuft() {
                 arbeit(

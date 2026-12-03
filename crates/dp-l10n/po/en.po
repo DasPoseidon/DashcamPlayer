@@ -1204,3 +1204,12 @@ msgstr "{n} duplicate"
 
 msgid "{n} Duplikate"
 msgstr "{n} duplicates"
+
+msgid "Einlesen abgebrochen. Schon ausgewertete Dateien liegen im Zwischenspeicher – beim nächsten Einlesen geht es dort weiter."
+msgstr "Reading cancelled. Files already analysed are in the cache – the next reading continues from there."
+
+msgid "Einlesen abgebrochen."
+msgstr "Reading cancelled."
+
+msgid "Angefangene Dateien werden noch fertig ausgewertet; was fertig ist, bleibt im Zwischenspeicher."
+msgstr "Files already started are finished; whatever is done stays in the cache."

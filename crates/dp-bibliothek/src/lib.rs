@@ -239,6 +239,19 @@ pub fn einlesen_ordner(
     optionen: &Optionen,
     fortschritt: &mut dyn FnMut(usize, usize),
 ) -> Bibliothek {
+    let nie = std::sync::atomic::AtomicBool::new(false);
+    einlesen_abbrechbar(ordner, speicher, optionen, &nie, fortschritt).expect("nicht abgebrochen")
+}
+
+/// Wie [`einlesen_ordner`], aber abbrechbar: Ist `abbrechen` gesetzt, fängt kein Faden eine neue Datei an und es
+/// kommt `None` zurück. Was schon ausgewertet ist, liegt im Zwischenspeicher – das nächste Einlesen setzt dort fort.
+pub fn einlesen_abbrechbar(
+    ordner: &[PathBuf],
+    speicher: Option<&Speicher>,
+    optionen: &Optionen,
+    abbrechen: &std::sync::atomic::AtomicBool,
+    fortschritt: &mut dyn FnMut(usize, usize),
+) -> Option<Bibliothek> {
     let (pfade, nur_telemetrie) = alle_dateien_und_telemetrie(ordner);
     let namen: Vec<String> =
         pfade.iter().map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()).collect();
@@ -274,6 +287,9 @@ pub fn einlesen_ordner(
             let (tx, naechste, pfade, mit_telemetrie) = (tx.clone(), &naechste, &pfade, &mit_telemetrie);
             bereich.spawn(move || {
                 loop {
+                    if abbrechen.load(std::sync::atomic::Ordering::Relaxed) {
+                        break;
+                    }
                     let i = naechste.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     if i >= pfade.len() {
                         break;
@@ -292,6 +308,9 @@ pub fn einlesen_ordner(
             fortschritt(fertig + 1, pfade.len());
         }
     });
+    if abbrechen.load(std::sync::atomic::Ordering::Relaxed) {
+        return None;
+    }
     // 3) Einordnen und zusammensetzen
     let mut tesla_events: HashMap<PathBuf, Option<ereignis::TeslaEreignis>> = HashMap::new();
     let mut bib = Bibliothek::default();
@@ -379,7 +398,7 @@ pub fn einlesen_ordner(
     bib.fahrten = fahrt::bilden(&bib.clips, optionen.max_luecke_s, &optionen.schwellen, |c| {
         c.einordnung.merkmal.starts_with("tesla:").then(|| tesla_events.get(&c.ordner()?).cloned().flatten()).flatten()
     });
-    bib
+    Some(bib)
 }
 
 impl Bibliothek {

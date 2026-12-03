@@ -189,3 +189,31 @@ fn duplikate_erkennen() {
     assert_eq!(bib.fahrten[0].spuren[0].teile.len(), 1, "Kopie nicht als zweiter Teil");
     std::fs::remove_dir_all(k).unwrap();
 }
+
+/// Abbrechen (L-1): kein Ergebnis; was schon ausgewertet war, liegt im Zwischenspeicher.
+#[test]
+fn einlesen_abbrechen_und_fortsetzen() {
+    let k = ordner("abbrechen");
+    let d = k.join("clips");
+    std::fs::create_dir_all(&d).unwrap();
+    for i in 0..6 {
+        std::fs::copy(testdatei("tesla_h264.mp4"), d.join(format!("2026-11-28_17-4{i}-00-front.mp4"))).unwrap();
+    }
+    let speicher = Speicher::neu(k.join("speicher")).unwrap();
+    let opt = Optionen { telemetrie: false, ..Optionen::default() };
+    let halt = std::sync::atomic::AtomicBool::new(false);
+    let mut gesehen = 0;
+    let r = einlesen_abbrechbar(std::slice::from_ref(&d), Some(&speicher), &opt, &halt, &mut |n, _| {
+        gesehen = n;
+        // nach der ersten fertigen Datei abbrechen
+        halt.store(true, std::sync::atomic::Ordering::Relaxed);
+    });
+    assert!(r.is_none());
+    assert!(gesehen >= 1, "mindestens eine Datei fertig");
+    // Fortsetzen: neu ausgewertet wird nur, was noch fehlte
+    let b = einlesen_ordner(std::slice::from_ref(&d), Some(&speicher), &opt, &mut |_, _| {});
+    assert_eq!(b.clips.len(), 6);
+    // (alle sechs haben denselben Inhalt und damit denselben Schlüssel – eine fertige reicht für alle)
+    assert_eq!(b.statistik.neu_ausgewertet, 0);
+    std::fs::remove_dir_all(k).unwrap();
+}
