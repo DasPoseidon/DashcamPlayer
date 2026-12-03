@@ -23,6 +23,8 @@ enum Layout {
     FrontGross,
     Raster,
     BildImBild,
+    /// Eigenes Layout aus den Einstellungen (Index).
+    Eigen(usize),
 }
 
 /// Wie oft die Bibliotheksordner auf Änderungen geprüft werden.
@@ -42,6 +44,8 @@ pub struct App {
     einlesen: Option<(Receiver<Nachricht>, (usize, usize), bool)>,
     wiedergabe: Option<Wiedergabe>,
     layout: Layout,
+    /// Name beim Speichern eines eigenen Layouts.
+    layout_name_entwurf: String,
     layout_stand: u32,
     /// Größe der Fläche für die Perspektiven beim letzten Anordnen.
     flaeche: Option<Rect>,
@@ -152,10 +156,16 @@ impl App {
             bibliothek: None,
             einlesen: None,
             wiedergabe: None,
+            layout_name_entwurf: String::new(),
             layout: match start.layout.as_deref() {
                 Some("raster") => Layout::Raster,
                 Some("bib") => Layout::BildImBild,
-                _ => Layout::FrontGross,
+                Some(name) => einstellungen
+                    .eigene_layouts
+                    .iter()
+                    .position(|l| l.name == name)
+                    .map_or(Layout::FrontGross, Layout::Eigen),
+                None => Layout::FrontGross,
             },
             layout_stand: 0,
             flaeche: None,
@@ -1613,6 +1623,7 @@ fn layout_name(tr: &Uebersetzer, l: Layout) -> String {
         Layout::FrontGross => tr.t("Front groß").to_owned(),
         Layout::Raster => tr.t("Raster").to_owned(),
         Layout::BildImBild => tr.t("Bild im Bild").to_owned(),
+        Layout::Eigen(_) => tr.t("Eigenes Layout").to_owned(),
     }
 }
 
@@ -1676,7 +1687,7 @@ fn layout_rects(layout: Layout, aspekte: &[f32], flaeche: Rect) -> Vec<Rect> {
     let a = |i: usize| aspekte[i].clamp(0.3, 4.0);
     match (layout, n) {
         (_, 0) => vec![],
-        (Layout::FrontGross, 1) | (Layout::BildImBild, 1) | (Layout::Raster, 1) => {
+        (_, 1) => {
             vec![Rect::from_min_size(r.min, einpassen(r.size(), a(0)))]
         }
         (Layout::FrontGross, _) => {
@@ -1715,7 +1726,8 @@ fn layout_rects(layout: Layout, aspekte: &[f32], flaeche: Rect) -> Vec<Rect> {
                 v
             }
         }
-        (Layout::Raster, _) => {
+        // eigene Layouts: Perspektiven, die das Layout nicht kennt, kommen wie im Raster
+        (Layout::Raster | Layout::Eigen(_), _) => {
             // Spaltenzahl so wählen, dass die Bilder zusammen am größten sind
             let mittel = aspekte.iter().sum::<f32>() / n as f32;
             let zelle = |spalten: usize| {
@@ -2400,14 +2412,77 @@ impl eframe::App for App {
                         ui.separator();
                         ui.label(tr.t("Layout"));
                         let vorher = self.layout;
-                        egui::ComboBox::from_id_salt("layout").selected_text(layout_name(&tr, self.layout)).show_ui(
-                            ui,
-                            |ui| {
-                                for l in [Layout::FrontGross, Layout::Raster, Layout::BildImBild] {
-                                    ui.selectable_value(&mut self.layout, l, layout_name(&tr, l));
-                                }
-                            },
-                        );
+                        let eigene: Vec<String> =
+                            self.einstellungen.eigene_layouts.iter().map(|l| l.name.clone()).collect();
+                        let titel = match self.layout {
+                            Layout::Eigen(k) => eigene.get(k).cloned().unwrap_or_default(),
+                            l => layout_name(&tr, l),
+                        };
+                        egui::ComboBox::from_id_salt("layout").selected_text(titel).show_ui(ui, |ui| {
+                            for l in [Layout::FrontGross, Layout::Raster, Layout::BildImBild] {
+                                ui.selectable_value(&mut self.layout, l, layout_name(&tr, l));
+                            }
+                            if !eigene.is_empty() {
+                                ui.separator();
+                            }
+                            for (k, name) in eigene.iter().enumerate() {
+                                ui.selectable_value(&mut self.layout, Layout::Eigen(k), name);
+                            }
+                        });
+                        // eigenes Layout speichern: Lage der Bilder, wie sie gerade auf dem Schirm stehen
+                        ui.menu_button(tr.t("Speichern …"), |ui| {
+                            ui.label(tr.t("Name des Layouts"));
+                            let r = ui.text_edit_singleline(&mut self.layout_name_entwurf);
+                            let name = self.layout_name_entwurf.trim().to_owned();
+                            let los = ui.add_enabled(!name.is_empty(), egui::Button::new(tr.t("Speichern"))).clicked()
+                                || (r.lost_focus()
+                                    && ui.input(|i| i.key_pressed(egui::Key::Enter))
+                                    && !name.is_empty());
+                            if los && let Some(flaeche) = self.flaeche {
+                                let bilder: Vec<(&str, Rect)> = w
+                                    .perspektiven
+                                    .iter()
+                                    .enumerate()
+                                    .filter_map(|(i, p)| {
+                                        let id = Id::unique(("perspektive", i, self.layout_stand));
+                                        let fenster = ui.ctx().memory(|m| m.area_rect(id))?;
+                                        // Fensterrahmen abziehen: gespeichert wird die Bildfläche
+                                        Some((
+                                            p.rolle.name(),
+                                            Rect::from_min_size(fenster.min, fenster.size() - FENSTER_EXTRA),
+                                        ))
+                                    })
+                                    .collect();
+                                let neu = crate::ansicht::EigenesLayout::aus(&name, &bilder, flaeche);
+                                let liste = &mut self.einstellungen.eigene_layouts;
+                                let k = match liste.iter().position(|l| l.name == neu.name) {
+                                    Some(k) => {
+                                        liste[k] = neu;
+                                        k
+                                    }
+                                    None => {
+                                        liste.push(neu);
+                                        liste.len() - 1
+                                    }
+                                };
+                                self.layout = Layout::Eigen(k);
+                                self.layout_name_entwurf.clear();
+                                self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
+                                ui.close();
+                            }
+                        })
+                        .response
+                        .on_hover_text(tr.t("Aktuelle Anordnung der Perspektiven als eigenes Layout speichern"));
+                        if let Layout::Eigen(k) = self.layout
+                            && ui
+                                .small_button(tr.t("Löschen"))
+                                .on_hover_text(tr.t("Dieses eigene Layout löschen"))
+                                .clicked()
+                        {
+                            self.einstellungen.eigene_layouts.remove(k);
+                            self.layout = Layout::FrontGross;
+                            self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
+                        }
                         if self.layout != vorher {
                             self.layout_stand += 1;
                         }
@@ -2570,7 +2645,19 @@ impl eframe::App for App {
                         let einzeln = layout_rects(self.layout, &aspekte[m..=m], flaeche)[0];
                         (0..aspekte.len()).map(|_| einzeln).collect()
                     }
-                    None => layout_rects(self.layout, &aspekte, flaeche),
+                    None => {
+                        let mut v = layout_rects(self.layout, &aspekte, flaeche);
+                        if let Layout::Eigen(k) = self.layout
+                            && let Some(l) = self.einstellungen.eigene_layouts.get(k)
+                        {
+                            for (r, p) in v.iter_mut().zip(&w.perspektiven) {
+                                if let Some(b) = l.bild(p.rolle.name(), flaeche) {
+                                    *r = b;
+                                }
+                            }
+                        }
+                        v
+                    }
                 };
                 let mut aktionen: Vec<(usize, PerspektivAktion)> = Vec::new();
                 let meilen = self.einstellungen.meilen;

@@ -50,6 +50,8 @@ pub struct Einstellungen {
     pub meilen: bool,
     /// Spiegeln/Drehen je Perspektiven-Rolle (z. B. „Heck“).
     pub ausrichtung: BTreeMap<String, Ausrichtung>,
+    /// Eigene Layouts der Perspektiven (L-3.3).
+    pub eigene_layouts: Vec<crate::ansicht::EigenesLayout>,
     /// Größte Lücke zwischen Clips, die noch zur selben Fahrt zählt (s).
     pub max_luecke_s: f64,
     /// Ab welcher Stärke G-Spitzen, starkes Bremsen und Ausweichen als Ereignis gelten (L-7).
@@ -104,6 +106,7 @@ impl Default for Einstellungen {
             erscheinungsbild: Default::default(),
             meilen: false,
             ausrichtung: BTreeMap::new(),
+            eigene_layouts: Vec::new(),
             max_luecke_s: 300.0,
             schwellen: dp_bibliothek::Schwellen::default(),
             automatik: Automatik::default(),

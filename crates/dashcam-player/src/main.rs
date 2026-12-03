@@ -3,7 +3,7 @@
 //! Aufruf:
 //! ```text
 //! dashcam-player [ORDNER] [--demo] [--sprache de|en] [--bildschirmfoto DATEI.png] [--nach-sekunden S] [--fenstergroesse BxH] [--bereich fahrten|video|karte] [--thema system|hell|dunkel] [--abspielen]
-//!                [--layout front|raster|bib] [--zeit S] [--marken IN,OUT] [--ohne-einstellungen]
+//!                [--layout front|raster|bib|NAME] [--zeit S] [--marken IN,OUT] [--ohne-einstellungen]
 //!                [--fenster einstellungen|zuschnitt|import|hier|ereignisse|vergleich|kalender|ocr|einsenden] [--online-karte] [--offline-karte DATEI.pmtiles] [--tempolimits DATEI.json]
 //! ```
 //! `--bildschirmfoto` speichert nach `--nach-sekunden` (Standard 3) ein Bild des Fensters und beendet das Programm –
@@ -30,11 +30,8 @@ fn start() -> Result<Start, String> {
                 s.nach_sekunden = a.next().and_then(|v| v.parse().ok()).ok_or("--nach-sekunden braucht eine Zahl")?
             }
             "--layout" => {
-                s.layout = Some(
-                    a.next()
-                        .filter(|l| ["front", "raster", "bib"].contains(&l.as_str()))
-                        .ok_or("--layout braucht front, raster oder bib")?,
-                )
+                // front, raster, bib oder der Name eines eigenen Layouts
+                s.layout = Some(a.next().ok_or("--layout braucht front, raster, bib oder den Namen eines eigenen Layouts")?)
             }
             "--fenster" => s.fenster = Some(
                 a.next()
@@ -87,7 +84,7 @@ fn start() -> Result<Start, String> {
             "--zeit" => s.zeit = Some(a.next().and_then(|v| v.parse().ok()).ok_or("--zeit braucht eine Zahl")?),
             "-h" | "--hilfe" | "--help" => {
                 println!(
-                    "dashcam-player [ORDNER] [--demo] [--sprache de|en] [--abspielen] [--layout front|raster|bib] [--zeit S] [--marken IN,OUT]\n               [--ohne-einstellungen] [--fenster einstellungen|zuschnitt|import|hier|ereignisse|vergleich|kalender|ocr|einsenden] [--online-karte] [--offline-karte DATEI.pmtiles] [--tempolimits DATEI.json]\n               [--bildschirmfoto DATEI.png] [--nach-sekunden S] [--fenstergroesse BxH] [--bereich fahrten|video|karte] [--thema system|hell|dunkel]"
+                    "dashcam-player [ORDNER] [--demo] [--sprache de|en] [--abspielen] [--layout front|raster|bib|NAME] [--zeit S] [--marken IN,OUT]\n               [--ohne-einstellungen] [--fenster einstellungen|zuschnitt|import|hier|ereignisse|vergleich|kalender|ocr|einsenden] [--online-karte] [--offline-karte DATEI.pmtiles] [--tempolimits DATEI.json]\n               [--bildschirmfoto DATEI.png] [--nach-sekunden S] [--fenstergroesse BxH] [--bereich fahrten|video|karte] [--thema system|hell|dunkel]"
                 );
                 std::process::exit(0);
             }

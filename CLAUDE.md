@@ -69,7 +69,7 @@ xvfb-run -a -s "-screen 0 1600x1000x24" ./target/debug/dashcam-player --demo --a
   --sprache en --layout raster --zeit 55 --bildschirmfoto /tmp/demo.png
 ```
 
-Weitere Schalter für Bildschirmfotos: `--marken IN,OUT`, `--thema hell|dunkel|system`, `--fenstergroesse 400x800 --bereich fahrten|video|karte`
+Weitere Schalter für Bildschirmfotos: `--layout NAME` (auch ein eigenes Layout aus den Einstellungen), `--marken IN,OUT`, `--thema hell|dunkel|system`, `--fenstergroesse 400x800 --bereich fahrten|video|karte`
 (schmale Ansicht unter 720 Punkten Breite), `--fenster einstellungen|zuschnitt|import|hier|ereignisse|vergleich|kalender|ocr|einsenden` (bei
 `import` ist ORDNER die Karte); `DP_KARTEN=/pfad` lässt die Kartensuche einen Ordner wie eine eingesteckte Karte behandeln. Neue Fenster
 `.order(egui::Order::Foreground)` geben – sonst liegen sie hinter den Perspektiven-Fenstern. `ui.put` verschiebt in

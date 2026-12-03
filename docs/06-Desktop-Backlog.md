@@ -39,6 +39,7 @@ in der Tabelle mit „(Windows)“ ergänzen, z. B. „erledigt (Windows)“.
 | D-9 | offen | Portable Ausgaben (AppImage, Windows-ZIP, Einzel-EXE) ausprobieren |
 | D-10 | offen | OCR-Rückfall mit echten Clips ohne eingebettete Telemetrie |
 | D-11 | offen | Ton echter Clips: hörbar, synchron zum Bild, über Dateigrenzen; Zeitversatz je Perspektive; laute Stellen/Hupen |
+| D-12 | offen | Bedienung neuer Funktionen: eigene Layouts, Notizen/Schlagwörter, Namensvorlage für Zuschnitte |
 
 ### D-1 Leistung mit echter Hardware
 
@@ -168,3 +169,14 @@ hörbare Ausgabe nur Punkte 4 und 5 und „Ohr nicht geprüft“ vermerken.
    übersehene Stellen; ggf. Schwellen ändern und notieren, welche besser passen. Dauer der Auswertung je Minute Video.
 5. Ohne Ausgabegerät (z. B. VM ohne Ton): erscheint im Hinweis am Schalter „Keine Tonausgabe: …“, läuft das Bild
    weiter? Meldungen auf der Konsole notieren.
+
+### D-12 Bedienung neuer Funktionen (Linux oder Windows)
+
+Ohne echte Clips mit der Demo möglich (Zuschnitt braucht echte Clips).
+1. Eigene Layouts: Perspektiven-Fenster verschieben und in der Größe ändern, unten „Speichern …“, Namen eingeben,
+   „Speichern“. Erscheint das Layout in der Liste? Anderes Layout wählen, dann wieder das eigene: stehen die Fenster
+   wie gespeichert? Fenster des Programms vergrößern: wächst das Layout mit? Neustart: noch da? „Löschen“.
+2. Notiz zur Fahrt mit „#wort“: erscheint die erste Zeile in der Fahrtenliste, Knopf „#wort“ filtert, Suche findet die
+   Notiz, „Alle Notizen und Lesezeichen als CSV …“ öffnet sich in einer Tabellenkalkulation sauber?
+3. Zuschnitt-Fenster: Dateiname-Vorlage `{datum}_{ort}_{perspektive}` mit geladener Offline-Karte – stimmt der Ort?
+   Mit Grund (Nachsichern) und `{grund}`. Sonderzeichen in der Vorlage (`/`, `:`) – Name trotzdem gültig?

@@ -3,6 +3,36 @@
 use egui::{Color32, Pos2, Rect, TextureId, pos2};
 use serde::{Deserialize, Serialize};
 
+/// Eigenes Layout (L-3.3): je Perspektiven-Rolle die Lage des Bildes relativ zur Fläche (x, y, Breite, Höhe als
+/// Anteile 0–1). So passt es auch bei anderer Fenstergröße.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EigenesLayout {
+    pub name: String,
+    pub fenster: std::collections::BTreeMap<String, [f32; 4]>,
+}
+
+impl EigenesLayout {
+    /// Aus den Bildflächen der Perspektiven (absolute Rechtecke) in der Fläche `flaeche`.
+    pub fn aus(name: &str, bilder: &[(&str, Rect)], flaeche: Rect) -> Self {
+        let (o, g) = (flaeche.min, flaeche.size().max(egui::vec2(1.0, 1.0)));
+        let fenster = bilder
+            .iter()
+            .map(|(rolle, r)| {
+                let rel = [(r.min.x - o.x) / g.x, (r.min.y - o.y) / g.y, r.width() / g.x, r.height() / g.y];
+                ((*rolle).to_owned(), rel.map(|v| v.clamp(0.0, 1.0)))
+            })
+            .collect();
+        Self { name: name.trim().to_owned(), fenster }
+    }
+
+    /// Bildfläche der Rolle in `flaeche`, wenn das Layout sie kennt.
+    pub fn bild(&self, rolle: &str, flaeche: Rect) -> Option<Rect> {
+        let [x, y, b, h] = *self.fenster.get(rolle)?;
+        let (o, g) = (flaeche.min, flaeche.size());
+        Some(Rect::from_min_size(pos2(o.x + x * g.x, o.y + y * g.y), egui::vec2(b * g.x, h * g.y)))
+    }
+}
+
 /// Wie eine Perspektive gezeigt wird.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Ausrichtung {
@@ -70,6 +100,20 @@ impl Ausrichtung {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn eigenes_layout_relativ() {
+        let f = Rect::from_min_size(pos2(100.0, 50.0), egui::vec2(800.0, 400.0));
+        let front = Rect::from_min_size(pos2(100.0, 50.0), egui::vec2(400.0, 200.0));
+        let heck = Rect::from_min_size(pos2(700.0, 250.0), egui::vec2(200.0, 200.0));
+        let l = EigenesLayout::aus(" Mein ", &[("Front", front), ("Heck", heck)], f);
+        assert_eq!(l.name, "Mein");
+        assert_eq!(l.fenster["Heck"], [0.75, 0.5, 0.25, 0.5]);
+        // doppelte Fläche: alles doppelt so groß
+        let f2 = Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(1600.0, 800.0));
+        assert_eq!(l.bild("Heck", f2), Some(Rect::from_min_size(pos2(1200.0, 400.0), egui::vec2(400.0, 400.0))));
+        assert_eq!(l.bild("Innen", f2), None);
+    }
 
     /// 2×1-Bild: links rot, rechts blau.
     const BILD: [u8; 8] = [255, 0, 0, 255, 0, 0, 255, 255];

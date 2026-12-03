@@ -1180,3 +1180,18 @@ msgstr "e.g."
 
 msgid "Ort unbekannt – braucht GPS und die Offline-Karte"
 msgstr "place unknown – needs GPS and the offline map"
+
+msgid "Eigenes Layout"
+msgstr "Custom layout"
+
+msgid "Speichern …"
+msgstr "Save …"
+
+msgid "Name des Layouts"
+msgstr "Layout name"
+
+msgid "Aktuelle Anordnung der Perspektiven als eigenes Layout speichern"
+msgstr "Save the current arrangement of the views as a custom layout"
+
+msgid "Dieses eigene Layout löschen"
+msgstr "Delete this custom layout"
