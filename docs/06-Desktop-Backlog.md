@@ -39,7 +39,7 @@ in der Tabelle mit „(Windows)“ ergänzen, z. B. „erledigt (Windows)“.
 | D-9 | offen | Portable Ausgaben (AppImage, Windows-ZIP, Einzel-EXE) ausprobieren |
 | D-10 | offen | OCR-Rückfall mit echten Clips ohne eingebettete Telemetrie |
 | D-11 | offen | Ton echter Clips: hörbar, synchron zum Bild, über Dateigrenzen; Zeitversatz je Perspektive; laute Stellen/Hupen |
-| D-12 | offen | Bedienung neuer Funktionen: eigene Layouts, Notizen/Schlagwörter, Namensvorlage für Zuschnitte, Duplikate, Einlesen abbrechen, Vergleich vorgemerkter Fahrten, GPS-Korrektur, Fahrten trennen/zusammenführen, Einrasten |
+| D-12 | offen | Bedienung neuer Funktionen: eigene Layouts, Notizen/Schlagwörter, Namensvorlage für Zuschnitte, Duplikate, Einlesen abbrechen, Vergleich vorgemerkter Fahrten, GPS-Korrektur, Fahrten trennen/zusammenführen, Einrasten, Überschreib-Schätzung und Import-Ordnerstruktur |
 
 ### D-1 Leistung mit echter Hardware
 
@@ -197,3 +197,6 @@ Ohne echte Clips mit der Demo möglich (Zuschnitt braucht echte Clips).
 9. Einrasten: ein Perspektiven-Fenster an der Titelleiste verschieben und an der Ecke vergrößern – springt es nach
    dem Loslassen sauber ans Raster, ohne zu flackern? Fühlt sich das gut an oder stört es (Einstellungen →
    „Perspektiven am Raster einrasten“ zum Vergleich ausschalten)?
+10. Speicherkarte (echte Karte aus der Dashcam): Stimmt „Als Nächstes überschreibt die Kamera die Aufnahme von …“
+    (älteste ungesicherte)? Ist die Schätzung der Fahrzeit plausibel (freier Platz, Aufnahmerate der Kamera)? Import
+    mit „Jahr/Monat“ – landen die Dateien in `JJJJ/MM/…`?

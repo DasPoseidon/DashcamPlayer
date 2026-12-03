@@ -172,6 +172,16 @@ impl Uebersetzer {
         }
     }
 
+    /// Grobe Dauer für Schätzungen: `45 min`, `3 h 20 min`, ab einem Tag ganze Stunden (`52 h`).
+    pub fn ungefaehr(&self, s: f64) -> String {
+        let min = (s.max(0.0) / 60.0).round() as u64;
+        match min {
+            0..60 => format!("{min} min"),
+            60..1440 => format!("{} h {:02} min", min / 60, min % 60),
+            _ => format!("{} h", min / 60),
+        }
+    }
+
     pub fn dauer(&self, s: f64) -> String {
         let s = s.max(0.0) as u64;
         if s >= 3600 {
@@ -185,6 +195,14 @@ impl Uebersetzer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ungefaehre_dauer() {
+        let de = Uebersetzer::neu(Sprache::De);
+        assert_eq!(de.ungefaehr(2700.0), "45 min");
+        assert_eq!(de.ungefaehr(12_000.0), "3 h 20 min");
+        assert_eq!(de.ungefaehr(187_200.0), "52 h");
+    }
 
     #[test]
     fn groessen() {

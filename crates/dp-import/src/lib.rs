@@ -9,10 +9,12 @@
 mod karte;
 mod kopieren;
 mod plan;
+mod schaetzung;
 
 pub use karte::{Karte, Kartenart, einhaengepunkte, finden, untersuchen};
 pub use kopieren::{Bericht, Fortschritt, ausfuehren};
 pub use plan::{Kopie, Optionen, Plan, Struktur, planen};
+pub use schaetzung::{Schaetzung, schaetzen};
 
 /// Endung, unter der eine Kopie liegt, bis sie geprüft ist.
 pub const TEIL_ENDUNG: &str = "teil";

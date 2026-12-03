@@ -1414,3 +1414,27 @@ msgstr "Snap views to a grid"
 
 msgid "Nach dem Verschieben oder Vergrößern springt das Fenster ans nächste Raster (24 × 24 der Fläche)."
 msgstr "After moving or resizing, the window snaps to the nearest grid line (24 × 24 of the area)."
+
+msgid "Ordner in der Bibliothek"
+msgstr "Folders in the library"
+
+msgid "Jahr/Monat/Tag"
+msgstr "Year/Month/Day"
+
+msgid "Jahr/Monat"
+msgstr "Year/Month"
+
+msgid "wie auf der Karte"
+msgstr "as on the card"
+
+msgid "Als Nächstes überschreibt die Kamera die Aufnahme von {t}."
+msgstr "Next, the camera overwrites the recording from {t}."
+
+msgid "Die Karte ist voll – die Kamera überschreibt schon jetzt bei jeder Fahrt."
+msgstr "The card is full – the camera already overwrites on every drive."
+
+msgid "Frei: {g}, reicht für etwa {d} Fahrt. Nach etwa {r} ist alles Ungesicherte ersetzt."
+msgstr "Free: {g}, enough for about {d} of driving. After about {r} everything unsaved is replaced."
+
+msgid "Zu wenige Aufnahmen, um die Restzeit zu schätzen."
+msgstr "Too few recordings to estimate the remaining time."

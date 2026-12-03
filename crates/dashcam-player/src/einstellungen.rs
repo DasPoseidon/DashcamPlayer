@@ -27,6 +27,8 @@ pub struct Einstellungen {
     pub import_nur_gesicherte: bool,
     /// Von ungesicherten Aufnahmen die Telemetrie übernehmen (L-2.3).
     pub import_telemetrie: bool,
+    /// Ordnerstruktur beim Import (L-2.8): `tag`, `monat` oder `karte`.
+    pub import_struktur: String,
     /// Kartenkacheln aus dem Internet laden – nur nach Zustimmung (L-0.4).
     pub online_karte: bool,
     /// Geladene Offline-Karte verwenden (statt der Online-Karte).
@@ -96,6 +98,7 @@ impl Default for Einstellungen {
             bibliothek_ordner: dirs::video_dir().map(|d| d.join("Dashcam")),
             import_nur_gesicherte: true,
             import_telemetrie: true,
+            import_struktur: "tag".into(),
             online_karte: false,
             offline_karte: true,
             offline_radius_m: 2000.0,

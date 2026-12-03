@@ -1,7 +1,7 @@
 //! Import-Fenster: Speicherkarte durchsehen oder gesicherte Aufnahmen in die Bibliothek kopieren (L-2).
 //! Kartensuche im Hintergrund (abschaltbar). Auf die Karte wird nie geschrieben.
 
-use dp_import::{Bericht, Fortschritt, Karte, Kartenart, Optionen, Plan};
+use dp_import::{Bericht, Fortschritt, Karte, Kartenart, Optionen, Plan, Schaetzung, Struktur};
 use dp_l10n::Uebersetzer;
 use egui::{Color32, RichText};
 use std::path::{Path, PathBuf};
@@ -88,6 +88,10 @@ pub struct Dialog {
     pub ziel: Option<PathBuf>,
     pub nur_gesicherte: bool,
     pub telemetrie: bool,
+    pub struktur: Struktur,
+    /// Was die Kamera als Nächstes überschreibt (L-2.7) – im Hintergrund geschätzt.
+    schaetzung: Option<Schaetzung>,
+    schaetzung_rx: Option<Receiver<Schaetzung>>,
     plan: Option<Plan>,
     stand: Option<Fortschritt>,
     bericht: Option<Bericht>,
@@ -96,13 +100,22 @@ pub struct Dialog {
 }
 
 impl Dialog {
-    pub fn neu(karte: Karte, ziel: Option<PathBuf>, nur_gesicherte: bool, telemetrie: bool) -> Self {
+    pub fn neu(
+        karte: Karte,
+        ziel: Option<PathBuf>,
+        nur_gesicherte: bool,
+        telemetrie: bool,
+        struktur: Struktur,
+    ) -> Self {
         Self {
             offen: true,
             karte,
             ziel,
             nur_gesicherte,
             telemetrie,
+            struktur,
+            schaetzung: None,
+            schaetzung_rx: None,
             plan: None,
             stand: None,
             bericht: None,
@@ -143,8 +156,8 @@ impl Dialog {
             Optionen {
                 nur_gesicherte: self.nur_gesicherte,
                 telemetrie_ungesichert: self.telemetrie,
+                struktur: self.struktur,
                 ohne_telemetrie: crate::pfade::cache().map(|d| d.join("import-ohne-telemetrie.txt")),
-                ..Optionen::default()
             },
         );
         let (tx, rx) = channel();
@@ -181,6 +194,20 @@ impl Dialog {
 
     pub fn zeigen(&mut self, ctx: &egui::Context, tr: &Uebersetzer) -> Option<Wunsch> {
         self.pruefen();
+        // Schätzung einmal im Hintergrund (liest nur Verzeichnisse)
+        if self.schaetzung.is_none() && self.schaetzung_rx.is_none() {
+            let (tx, rx) = channel();
+            let (pfad, ctx2) = (self.karte.pfad.clone(), ctx.clone());
+            std::thread::spawn(move || {
+                let _ = tx.send(dp_import::schaetzen(&pfad));
+                ctx2.request_repaint();
+            });
+            self.schaetzung_rx = Some(rx);
+        }
+        if let Some(s) = self.schaetzung_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            self.schaetzung = Some(s);
+            self.schaetzung_rx = None;
+        }
         if self.lauf.is_some() {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
@@ -206,6 +233,9 @@ impl Dialog {
                     "{n} Videos, davon {g} gesichert",
                     &[("n", self.karte.videos.to_string()), ("g", self.karte.gesicherte.to_string())],
                 ));
+                if let Some(s) = &self.schaetzung {
+                    schaetzung_zeigen(ui, tr, s);
+                }
                 ui.horizontal(|ui| {
                     if ui
                         .add_enabled(!laeuft, egui::Button::new(tr.t("Karte durchsehen")))
@@ -256,6 +286,22 @@ impl Dialog {
                 {
                     self.plan = None;
                 }
+                ui.horizontal(|ui| {
+                    ui.label(tr.t("Ordner in der Bibliothek"));
+                    let vorher = self.struktur;
+                    ui.add_enabled_ui(!laeuft, |ui| {
+                        egui::ComboBox::from_id_salt("import_struktur")
+                            .selected_text(struktur_text(tr, self.struktur))
+                            .show_ui(ui, |ui| {
+                                for s in Struktur::ALLE {
+                                    ui.selectable_value(&mut self.struktur, s, struktur_text(tr, s));
+                                }
+                            });
+                    });
+                    if self.struktur != vorher {
+                        self.plan = None;
+                    }
+                });
                 let ziel_ok = self.ziel.as_ref().is_some_and(|z| !z.starts_with(&self.karte.pfad));
                 if self.plan.is_none()
                     && ui
@@ -381,4 +427,30 @@ impl Dialog {
         self.offen = offen;
         wunsch
     }
+}
+
+fn struktur_text(tr: &Uebersetzer, s: Struktur) -> String {
+    match s {
+        Struktur::Datum => tr.t("Jahr/Monat/Tag"),
+        Struktur::Monat => tr.t("Jahr/Monat"),
+        Struktur::WieKarte => tr.t("wie auf der Karte"),
+    }
+    .to_owned()
+}
+
+/// Was die Kamera als Nächstes überschreibt und wie lange es noch dauert (L-2.7).
+fn schaetzung_zeigen(ui: &mut egui::Ui, tr: &Uebersetzer, s: &Schaetzung) {
+    let Some((t, _)) = &s.naechste else { return };
+    ui.label(tr.tf("Als Nächstes überschreibt die Kamera die Aufnahme von {t}.", &[("t", crate::texte::uhrzeit(*t))]));
+    let text = match (s.bis_ueberschreiben_s(), s.ring_s()) {
+        (Some(b), _) if b < 60.0 => {
+            tr.t("Die Karte ist voll – die Kamera überschreibt schon jetzt bei jeder Fahrt.").to_owned()
+        }
+        (Some(b), Some(r)) => tr.tf(
+            "Frei: {g}, reicht für etwa {d} Fahrt. Nach etwa {r} ist alles Ungesicherte ersetzt.",
+            &[("g", tr.groesse(s.frei.unwrap_or(0))), ("d", tr.ungefaehr(b)), ("r", tr.ungefaehr(r))],
+        ),
+        _ => tr.t("Zu wenige Aufnahmen, um die Restzeit zu schätzen.").to_owned(),
+    };
+    ui.label(RichText::new(text).weak());
 }

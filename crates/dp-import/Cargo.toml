@@ -13,6 +13,7 @@ blake3 = "1"
 dc-format.workspace = true
 dc-heuristik.workspace = true
 dp-bibliothek.workspace = true
+fs4 = "0.13"
 
 # Android ohne C-Compiler aus dem NDK bauen: reine Rust-Fassung der Prüfsumme
 [target.'cfg(target_os = "android")'.dependencies]

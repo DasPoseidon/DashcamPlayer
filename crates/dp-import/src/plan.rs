@@ -15,8 +15,27 @@ pub enum Struktur {
     /// auch in der Bibliothek erkannt wird.
     #[default]
     Datum,
+    /// `JJJJ/MM/<Pfad wie auf der Karte>`.
+    Monat,
     /// `<Pfad wie auf der Karte>`.
     WieKarte,
+}
+
+impl Struktur {
+    pub const ALLE: [Struktur; 3] = [Struktur::Datum, Struktur::Monat, Struktur::WieKarte];
+
+    /// Kurzname (Einstellungen).
+    pub fn name(self) -> &'static str {
+        match self {
+            Struktur::Datum => "tag",
+            Struktur::Monat => "monat",
+            Struktur::WieKarte => "karte",
+        }
+    }
+
+    pub fn aus_name(s: &str) -> Option<Self> {
+        Self::ALLE.into_iter().find(|x| x.name() == s)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -113,6 +132,11 @@ fn tag_ordner(datei: &Path, geaendert: Option<SystemTime>) -> String {
     format!("{j:04}/{m:02}/{t:02}")
 }
 
+/// `JJJJ/MM/TT` → `JJJJ/MM`.
+fn monat(tag: &str) -> &str {
+    tag.rsplit_once('/').map_or(tag, |(m, _)| m)
+}
+
 /// Stamm ohne Endung, klein geschrieben – für „gleichnamige“ Beifang-Dateien.
 fn stamm(p: &Path) -> String {
     p.file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default()
@@ -159,6 +183,7 @@ pub fn planen(karte: &Path, bibliothek: &Path, optionen: &Optionen) -> Plan {
                 let rel = p.strip_prefix(karte).unwrap_or(p);
                 let video_ziel = match optionen.struktur {
                     Struktur::Datum => bibliothek.join(tag_ordner(p, geaendert)).join(rel),
+                    Struktur::Monat => bibliothek.join(monat(&tag_ordner(p, geaendert))).join(rel),
                     Struktur::WieKarte => bibliothek.join(rel),
                 };
                 let ziel = dc_begleit_pfad(&video_ziel);
@@ -194,6 +219,7 @@ pub fn planen(karte: &Path, bibliothek: &Path, optionen: &Optionen) -> Plan {
         let rel = p.strip_prefix(karte).unwrap_or(&p);
         let ziel = match optionen.struktur {
             Struktur::Datum => bibliothek.join(tag_ordner(&p, geaendert)).join(rel),
+            Struktur::Monat => bibliothek.join(monat(&tag_ordner(&p, geaendert))).join(rel),
             Struktur::WieKarte => bibliothek.join(rel),
         };
         if schon_kopiert(&ziel, m.len(), geaendert) {
@@ -203,4 +229,19 @@ pub fn planen(karte: &Path, bibliothek: &Path, optionen: &Optionen) -> Plan {
         }
     }
     plan
+}
+
+#[cfg(test)]
+mod struktur_tests {
+    use super::*;
+
+    #[test]
+    fn monat_und_namen() {
+        assert_eq!(monat("2026/03/14"), "2026/03");
+        for s in Struktur::ALLE {
+            assert_eq!(Struktur::aus_name(s.name()), Some(s));
+        }
+        let p = Path::new("/karte/DCIM/Movie/2026_0314_092650_0001F.MP4");
+        assert_eq!(monat(&tag_ordner(p, None)), "2026/03");
+    }
 }
