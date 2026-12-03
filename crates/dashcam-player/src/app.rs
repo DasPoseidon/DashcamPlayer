@@ -342,6 +342,15 @@ impl App {
             .unwrap_or(app.einstellungen.erscheinungsbild)
             .anwenden(&cc.egui_ctx);
         app.einstellungen.online_karte |= start.online_karte;
+        if let Some(d) = &start.diagramme {
+            let d: Vec<&str> = d.split(',').map(str::trim).collect();
+            app.einstellungen.diagramme = crate::diagramme::Diagramme {
+                tempo: d.contains(&"tempo"),
+                g: d.contains(&"g"),
+                gaspedal: d.contains(&"gaspedal"),
+                lenkung: d.contains(&"lenkung"),
+            };
+        }
         app.karte_quelle(&cc.egui_ctx);
         let letzter = app.einstellungen.letzter_ordner.clone().filter(|o| o.is_dir());
         if start.demo {
@@ -3252,6 +3261,24 @@ impl eframe::App for App {
                     if let Some(z) = zeitleiste::zeichnen(ui, fahrt, t, self.marken, &lz, &ueber) {
                         sprung = Some(z);
                     }
+                    // Diagramme (L-4.4), zuschaltbar
+                    ui.horizontal(|ui| {
+                        if crate::diagramme::auswahl(ui, &tr, &mut self.einstellungen.diagramme, fahrt) {
+                            self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
+                        }
+                    });
+                    let erlaubt = self.limits.as_ref().map(|l| l.verlauf(fahrt)).unwrap_or_default();
+                    if let Some(z) = crate::diagramme::zeichnen(
+                        ui,
+                        &tr,
+                        self.einstellungen.diagramme,
+                        fahrt,
+                        t,
+                        &erlaubt,
+                        self.einstellungen.meilen,
+                    ) {
+                        sprung = Some(z);
+                    }
                     ui.add_space(6.0);
                 });
             }
@@ -3868,6 +3895,7 @@ mod uebersetzung {
             include_str!("eingriffe.rs"),
             include_str!("tonsignale.rs"),
             include_str!("profile.rs"),
+            include_str!("diagramme.rs"),
         ];
         let mut fehlend = Vec::new();
         for q in quellen {

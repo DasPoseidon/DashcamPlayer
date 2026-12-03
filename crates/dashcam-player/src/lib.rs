@@ -4,6 +4,7 @@
 mod ansicht;
 mod app;
 mod benannte_orte;
+mod diagramme;
 mod dialog;
 mod eingriffe;
 mod einsenden;
@@ -61,6 +62,8 @@ pub struct Start {
     pub fenstergroesse: Option<(f32, f32)>,
     /// Bereich der schmalen Ansicht beim Start: `fahrten`, `video` oder `karte`.
     pub bereich: Option<String>,
+    /// Diagramme unter der Zeitleiste für diesen Lauf, z. B. `tempo,g,gaspedal,lenkung`.
+    pub diagramme: Option<String>,
     /// Erscheinungsbild für diesen Lauf: `system`, `hell` oder `dunkel` (sonst aus den Einstellungen).
     pub thema: Option<String>,
 }

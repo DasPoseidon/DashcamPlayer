@@ -210,3 +210,6 @@ Ohne echte Clips mit der Demo möglich (Zuschnitt braucht echte Clips).
     Stelle im Karten-Fenster unter „Vorschläge zum Nachsichern“? Wie lange dauert die Suche bei einer vollen Karte
     (beim zweiten Einstecken schneller, Zwischenspeicher)? „Ansehen“: springt der Player an die Stelle, stehen In/Out
     davor und danach? Mit „Zuschnitt …“ und einem Grund nachsichern.
+13. Diagramme unter der Zeitleiste an einer echten Tesla-Fahrt: „Diagramme“ G-Kraft, Gaspedal, Lenkung, Tempo
+    zuschalten. Passen die Kurven zum Video (Anfahren, Kurve, Bremsen)? Ist die G-Kraft im Stand nahe 0? Mit
+    Tempolimits: liegt die rote Linie beim erlaubten Tempo? Bleibt die Wiedergabe flüssig?

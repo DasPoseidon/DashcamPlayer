@@ -1566,3 +1566,13 @@ msgstr "Speed along the route"
 
 msgid "Uhrzeit, wie die Kamera sie aufgezeichnet hat (Ortszeit der Kamera). Die Zeitzone stellst du im Profil ein."
 msgstr "Time as recorded by the camera (camera local time). Set the time zone in the profile."
+
+# Diagramme (L-4.4)
+msgid "Diagramme"
+msgstr "Charts"
+
+msgid "G-Kraft"
+msgstr "G-force"
+
+msgid "Gaspedal"
+msgstr "Accelerator"

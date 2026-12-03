@@ -89,6 +89,9 @@ fn tesla_gesichert_mit_grund() {
     assert_eq!(g[0].art, FahrtEreignisArt::Gesichert(Some(Grund::Hupe)));
     assert!((g[0].t_s - 2.0).abs() < 1e-9, "{}", g[0].t_s);
     assert!(f.hud.iter().any(|h| h.blinker_links));
+    // Diagramme (L-4.4): Gaspedal und G-Kraft aus den Tesla-Daten
+    assert!(f.hud.iter().all(|h| h.gaspedal.is_some() && h.g.is_some_and(|g| g >= 0.0)));
+    assert!(f.hud.iter().any(|h| h.g.unwrap() > 0.0));
     assert!(f.ereignisse.iter().any(|e| matches!(e.art, FahrtEreignisArt::StarkesBremsen { .. })));
 
     // Telemetrie abgeschaltet: nur Medieninfo, Sicherung und Grund bleiben

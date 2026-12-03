@@ -9,10 +9,10 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 /// Steigt, wenn sich die Auswertung verbessert – ältere Einträge im Zwischenspeicher werden dann neu gerechnet.
-pub const AUSWERTER_VERSION: u32 = 5;
+pub const AUSWERTER_VERSION: u32 = 6;
 
 /// Werte für die Einblendung über dem Video (HUD), höchstens 5 je Sekunde.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct HudPunkt {
     /// s ab Clipanfang (in der Fahrt: ab Fahrtbeginn).
     pub t_s: f64,
@@ -23,6 +23,12 @@ pub struct HudPunkt {
     pub blinker_rechts: bool,
     pub bremse: bool,
     pub autopilot: Option<String>,
+    /// Gaspedal in Prozent (Tesla) – für das Diagramm (L-4.4).
+    #[serde(default)]
+    pub gaspedal: Option<f64>,
+    /// Beschleunigung in g: Abweichung vom Mittel der Datei (ohne Erdanziehung und Einbaulage), für das Diagramm.
+    #[serde(default)]
+    pub g: Option<f64>,
 }
 
 /// Ergebnis der Auswertung einer Datei.
@@ -84,9 +90,11 @@ fn telemetrie_aus(r: &Datei, film: &dc_mp4::Film, a: &mut DateiAnalyse) -> Optio
     let bilder = tesla::telemetrie(r, film, tesla::Optionen { schritt, ..Default::default() }).unwrap_or_default();
     if !bilder.is_empty() {
         a.telemetrie_quelle = Some("tesla-sei".into());
+        let g = g_betraege(&bilder.iter().map(|b| b.daten.beschleunigung).collect::<Vec<_>>());
         a.hud = bilder
             .iter()
-            .map(|b| HudPunkt {
+            .zip(g)
+            .map(|(b, g)| HudPunkt {
                 t_s: b.zeit_s,
                 kmh: Some(b.daten.tempo_kmh()),
                 gang: Some(b.daten.gang.zeichen().into()),
@@ -95,6 +103,8 @@ fn telemetrie_aus(r: &Datei, film: &dc_mp4::Film, a: &mut DateiAnalyse) -> Optio
                 blinker_rechts: b.daten.blinker_rechts,
                 bremse: b.daten.bremse,
                 autopilot: Some(autopilot_text(&b.daten.autopilot).into()),
+                gaspedal: Some(f64::from(b.daten.gaspedal) * 100.0),
+                g: Some(g),
             })
             .collect();
         let g: Vec<(f64, [f64; 3])> = bilder.iter().map(|b| (b.zeit_s, b.daten.beschleunigung)).collect();
@@ -119,9 +129,23 @@ pub(crate) fn hud_aus_spur(s: &Spur) -> Vec<HudPunkt> {
             lenkwinkel: None,
             blinker_links: false,
             blinker_rechts: false,
-            bremse: false,
-            autopilot: None,
+            ..Default::default()
         })
+        .collect()
+}
+
+/// Betrag der Beschleunigung (m/s²) gegenüber dem Median-Vektor der Datei in g – so fallen Erdanziehung und
+/// Einbaulage heraus (wie bei den G-Spitzen im Kern).
+fn g_betraege(werte: &[[f64; 3]]) -> Vec<f64> {
+    let median = |k: usize| {
+        let mut v: Vec<f64> = werte.iter().map(|a| a[k]).collect();
+        v.sort_by(f64::total_cmp);
+        v.get(v.len() / 2).copied().unwrap_or(0.0)
+    };
+    let m = [median(0), median(1), median(2)];
+    werte
+        .iter()
+        .map(|a| ((a[0] - m[0]).powi(2) + (a[1] - m[1]).powi(2) + (a[2] - m[2]).powi(2)).sqrt() / 9.806_65)
         .collect()
 }
 

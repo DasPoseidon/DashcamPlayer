@@ -100,6 +100,13 @@ impl Limits {
         limits.get(i).copied().flatten()
     }
 
+    /// Erlaubtes Tempo je GPS-Punkt (s ab Fahrtbeginn, km/h; unbekannt oder unbegrenzt: `None`) – Linie im
+    /// Tempodiagramm (L-11.1).
+    pub fn verlauf(&self, fahrt: &Fahrt) -> Vec<(f64, Option<f64>)> {
+        let Zustand::Fertig { limits, .. } = &self.zustand else { return Vec::new() };
+        fahrt.gps.iter().zip(limits).map(|(p, l)| (p.t_s, l.map(|l| l.kmh()).filter(|v| v.is_finite()))).collect()
+    }
+
     pub fn ueber(&self) -> &[Ueberschreitung] {
         match &self.zustand {
             Zustand::Fertig { ueber, .. } => ueber,

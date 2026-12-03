@@ -63,6 +63,9 @@ pub fn demo() -> Bibliothek {
                 blinker_rechts: false,
                 bremse: (55.0..60.0).contains(&t),
                 autopilot: Some("Aus".into()),
+                // Gas beim Beschleunigen, G-Kraft aus der Tempoänderung, Spitze beim starken Bremsen
+                gaspedal: Some((40.0 * (w * 2.0).cos()).max(0.0) + 5.0),
+                g: Some(0.04 + 0.15 * (w * 2.0).cos().abs() + 0.48 * (-(t - 57.0).powi(2)).exp()),
             }
         })
         .collect();

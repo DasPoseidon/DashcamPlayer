@@ -59,6 +59,8 @@ pub struct Einstellungen {
     /// Profile der Fahrzeuge bzw. Kamerasets (L-19) und das aktive (Name).
     pub profile: Vec<crate::profile::Profil>,
     pub profil: Option<String>,
+    /// Zugeschaltete Diagramme unter der Zeitleiste (L-4.4).
+    pub diagramme: crate::diagramme::Diagramme,
     /// Eigene Layouts der Perspektiven (L-3.3).
     pub eigene_layouts: Vec<crate::ansicht::EigenesLayout>,
     /// Größte Lücke zwischen Clips, die noch zur selben Fahrt zählt (s).
@@ -124,6 +126,7 @@ impl Default for Einstellungen {
             perspektiven: BTreeMap::new(),
             profile: Vec::new(),
             profil: None,
+            diagramme: Default::default(),
             eigene_layouts: Vec::new(),
             max_luecke_s: 300.0,
             schwellen: dp_bibliothek::Schwellen::default(),

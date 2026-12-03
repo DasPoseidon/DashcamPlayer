@@ -51,6 +51,7 @@ fn start() -> Result<Start, String> {
                 s.tempolimits = Some(PathBuf::from(a.next().ok_or("--tempolimits braucht eine Overpass-JSON-Datei")?))
             }
             "--ohne-einstellungen" => s.ohne_einstellungen = true,
+            "--diagramme" => s.diagramme = Some(a.next().ok_or("--diagramme braucht z. B. tempo,g,gaspedal,lenkung")?),
             "--ziehen" => {
                 let v = a.next().ok_or("--ziehen braucht X,Y,DX,DY")?;
                 let z: Vec<f32> = v.split(',').filter_map(|x| x.parse().ok()).collect();
@@ -89,7 +90,7 @@ fn start() -> Result<Start, String> {
             "--zeit" => s.zeit = Some(a.next().and_then(|v| v.parse().ok()).ok_or("--zeit braucht eine Zahl")?),
             "-h" | "--hilfe" | "--help" => {
                 println!(
-                    "dashcam-player [ORDNER] [--demo] [--sprache de|en] [--abspielen] [--layout front|raster|bib|NAME] [--zeit S] [--marken IN,OUT]\n               [--ohne-einstellungen] [--fenster einstellungen|zuschnitt|import|hier|ereignisse|vergleich|vorgemerkt|kalender|ocr|einsenden|gps|profile] [--online-karte] [--offline-karte DATEI.pmtiles] [--tempolimits DATEI.json]\n               [--bildschirmfoto DATEI.png] [--nach-sekunden S] [--fenstergroesse BxH] [--bereich fahrten|video|karte] [--thema system|hell|dunkel]"
+                    "dashcam-player [ORDNER] [--demo] [--sprache de|en] [--abspielen] [--layout front|raster|bib|NAME] [--zeit S] [--marken IN,OUT]\n               [--ohne-einstellungen] [--fenster einstellungen|zuschnitt|import|hier|ereignisse|vergleich|vorgemerkt|kalender|ocr|einsenden|gps|profile] [--online-karte] [--offline-karte DATEI.pmtiles] [--tempolimits DATEI.json] [--diagramme tempo,g,gaspedal,lenkung]\n               [--bildschirmfoto DATEI.png] [--nach-sekunden S] [--fenstergroesse BxH] [--bereich fahrten|video|karte] [--thema system|hell|dunkel]"
                 );
                 std::process::exit(0);
             }
