@@ -1813,3 +1813,15 @@ msgstr "Pixelate {n} marking (re-encoded)"
 
 msgid "{n} Markierungen verpixeln (neu kodiert)"
 msgstr "Pixelate {n} markings (re-encoded)"
+
+msgid "Fortsetzen"
+msgstr "Resume"
+
+msgid "Neu beginnen"
+msgstr "Start over"
+
+msgid "Abgebrochen – „Fortsetzen“ macht an dieser Stelle weiter."
+msgstr "Cancelled – “Resume” continues from this point."
+
+msgid "Angefangen {zeit} – geht an der abgebrochenen Stelle weiter."
+msgstr "Started {zeit} – continues where it stopped."

@@ -57,7 +57,11 @@ struct Senden {
     stand: std::sync::Arc<std::sync::Mutex<Sendestand>>,
     abbrechen: std::sync::Arc<std::sync::atomic::AtomicBool>,
     kanal: String,
+    /// Original (für die Historie) und tatsächlich gesendete Datei (ggf. die verpixelte Fassung).
     datei: PathBuf,
+    gesendet: PathBuf,
+    /// Adresse eines neu angelegten wiederaufnehmbaren Uploads, noch nicht gemerkt.
+    angelegt: std::sync::Arc<std::sync::Mutex<Option<String>>>,
 }
 
 pub struct Dialog {
@@ -570,19 +574,42 @@ impl Dialog {
         historie: &mut Historie,
     ) {
         use std::sync::atomic::Ordering;
+        let tus = matches!(k.ziel, dp_einsendung::Ziel::Tus { .. });
         match &self.senden {
             None => {
-                if ui
-                    .add_enabled(probleme.is_empty(), egui::Button::new(RichText::new(tr.t("Senden")).strong()))
-                    .clicked()
-                {
+                // angefangener Upload derselben Datei an diesen Kanal (L-14.8)
+                let offen = historie.offen_fuer(&k.name, &e.video).filter(|_| tus).map(|o| (o.url.clone(), o.zeit));
+                let mut fortsetzen = None;
+                ui.horizontal(|ui| {
+                    let text = if offen.is_some() { tr.t("Fortsetzen") } else { tr.t("Senden") };
+                    if ui.add_enabled(probleme.is_empty(), egui::Button::new(RichText::new(text).strong())).clicked() {
+                        fortsetzen = Some(offen.as_ref().map(|o| o.0.clone()));
+                    }
+                    if let Some((_, zeit)) = &offen {
+                        ui.label(
+                            RichText::new(tr.tf(
+                                "Angefangen {zeit} – geht an der abgebrochenen Stelle weiter.",
+                                &[("zeit", crate::texte::uhrzeit(*zeit as f64))],
+                            ))
+                            .weak()
+                            .small(),
+                        );
+                        if ui.small_button(tr.t("Neu beginnen")).clicked()
+                            && let Err(f) = historie.offen_entfernen(&k.name, &e.video)
+                        {
+                            self.meldung = Some((f, true));
+                        }
+                    }
+                });
+                if let Some(fortsetzen) = fortsetzen {
                     je.angaben = self.angaben.clone();
                     gemerkt.setzen(&k.name, je.clone());
                     self.meldung = gemerkt.speichern().err().map(|x| (x, true));
                     let stand = std::sync::Arc::new(std::sync::Mutex::new((0, 0, None)));
                     let abbrechen = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-                    let (st, ab, kanal, einsendung, ctx) =
-                        (stand.clone(), abbrechen.clone(), k.clone(), e.clone(), ui.ctx().clone());
+                    let angelegt = std::sync::Arc::new(std::sync::Mutex::new(None));
+                    let (st, ab, an, kanal, einsendung, ctx) =
+                        (stand.clone(), abbrechen.clone(), angelegt.clone(), k.clone(), e.clone(), ui.ctx().clone());
                     std::thread::spawn(move || {
                         let mut melden = |f: dp_einsendung::Fortschritt| {
                             if let Ok(mut s) = st.lock() {
@@ -590,16 +617,43 @@ impl Dialog {
                             }
                             ctx.request_repaint();
                         };
-                        let r = dp_einsendung::senden(&kanal, &einsendung, crate::karte::USER_AGENT, &ab, &mut melden);
+                        let mut merken = |o: &str| {
+                            if let Ok(mut a) = an.lock() {
+                                *a = Some(o.to_owned());
+                            }
+                            ctx.request_repaint();
+                        };
+                        let r = dp_einsendung::senden_mit(
+                            &kanal,
+                            &einsendung,
+                            crate::karte::USER_AGENT,
+                            &ab,
+                            &mut melden,
+                            fortsetzen.as_deref(),
+                            &mut merken,
+                        );
                         if let Ok(mut s) = st.lock() {
                             s.2 = Some(r);
                         }
                         ctx.request_repaint();
                     });
-                    self.senden = Some(Senden { stand, abbrechen, kanal: k.name.clone(), datei: original.to_owned() });
+                    self.senden = Some(Senden {
+                        stand,
+                        abbrechen,
+                        kanal: k.name.clone(),
+                        datei: original.to_owned(),
+                        gesendet: e.video.clone(),
+                        angelegt,
+                    });
                 }
             }
             Some(s) => {
+                // neu angelegten Upload sofort merken, damit ein Abbruch (auch ein Absturz) fortgesetzt werden kann
+                if let Some(o) = s.angelegt.lock().ok().and_then(|mut a| a.take())
+                    && let Err(f) = historie.offen_merken(&s.kanal, &s.gesendet, &o)
+                {
+                    self.meldung = Some((f, true));
+                }
                 let (bytes, gesamt, ergebnis) = s.stand.lock().map(|x| (x.0, x.1, x.2.clone())).unwrap_or_default();
                 match ergebnis {
                     None => {
@@ -629,10 +683,17 @@ impl Dialog {
                             status,
                             quittung: quittung.clone(),
                         };
-                        let h = historie.hinzufuegen(eintrag).err();
+                        let mut h = historie.hinzufuegen(eintrag).err();
+                        if status == Status::Gesendet {
+                            h = h.or(historie.offen_entfernen(&s.kanal, &s.gesendet).err());
+                        }
+                        let fortsetzbar = tus && historie.offen_fuer(&s.kanal, &s.gesendet).is_some();
                         self.meldung = Some(match (status, h) {
                             (_, Some(f)) => (f, true),
                             (Status::Gesendet, None) => (format!("{} {quittung}", tr.t("Gesendet.")), false),
+                            (Status::Abgebrochen, None) if fortsetzbar => {
+                                (tr.t("Abgebrochen – „Fortsetzen“ macht an dieser Stelle weiter.").to_owned(), true)
+                            }
                             (Status::Abgebrochen, None) => {
                                 (tr.t("Abgebrochen – erneut senden ist jederzeit möglich.").to_owned(), true)
                             }

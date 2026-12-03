@@ -1,9 +1,9 @@
-//! Senden an ein HTTP-Ziel (`multipart/form-data`). Die Videodatei wird gestreamt (nicht in den Speicher geladen),
-//! mit Fortschritt und Abbrechen. Nur auf ausdrücklichen Aufruf (L-14.8).
+//! Senden an ein HTTP-Ziel (`multipart/form-data`) oder per tus (wiederaufnehmbar). Die Videodatei wird gestreamt
+//! (nicht in den Speicher geladen), mit Fortschritt und Abbrechen. Nur auf ausdrücklichen Aufruf (L-14.8).
 
 use crate::kanal::{Kanal, Ziel, vorlage_fuellen};
 use crate::pruefen::Einsendung;
-use std::io::{Cursor, Read};
+use std::io::{Cursor, Read, Seek, SeekFrom};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -57,8 +57,50 @@ fn dateiname(p: &std::path::Path) -> String {
     p.file_name().map(|n| n.to_string_lossy().replace('"', "'")).unwrap_or_else(|| "datei".into())
 }
 
+fn agent(user_agent: &str) -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .user_agent(user_agent)
+        .timeout_connect(Some(Duration::from_secs(30)))
+        .http_status_as_error(false)
+        .tls_config(ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build())
+        .build()
+        .into()
+}
+
 /// Senden. Fehler (Netz, Abbruch, HTTP-Status außerhalb 2xx) als Text.
 pub fn senden(
+    k: &Kanal,
+    e: &Einsendung,
+    user_agent: &str,
+    abbrechen: &AtomicBool,
+    fortschritt: &mut dyn FnMut(Fortschritt),
+) -> Result<Quittung, String> {
+    senden_mit(k, e, user_agent, abbrechen, fortschritt, None, &mut |_| {})
+}
+
+/// Wie [`senden`], mit Wiederaufnahme bei tus-Zielen: `fortsetzen` ist die Adresse eines angefangenen Uploads
+/// (ist er beim Kanal nicht mehr bekannt, wird neu angelegt); `angelegt` bekommt die Adresse eines neu angelegten
+/// Uploads, bevor das erste Byte geht – zum Merken für später.
+pub fn senden_mit(
+    k: &Kanal,
+    e: &Einsendung,
+    user_agent: &str,
+    abbrechen: &AtomicBool,
+    fortschritt: &mut dyn FnMut(Fortschritt),
+    fortsetzen: Option<&str>,
+    angelegt: &mut dyn FnMut(&str),
+) -> Result<Quittung, String> {
+    match &k.ziel {
+        Ziel::Http { .. } => multipart(k, e, user_agent, abbrechen, fortschritt),
+        Ziel::Tus { url, metadaten, begleitdatei } => {
+            let t = Tus { agent: agent(user_agent), url, abbrechen };
+            t.senden(k, e, metadaten, *begleitdatei, fortschritt, fortsetzen, angelegt)
+        }
+        Ziel::Email { .. } => Err("Dieser Kanal sendet nicht über HTTP".into()),
+    }
+}
+
+fn multipart(
     k: &Kanal,
     e: &Einsendung,
     user_agent: &str,
@@ -101,28 +143,215 @@ pub fn senden(
         .chain(Cursor::new(mitte.into_bytes()))
         .chain(Cursor::new(ende.into_bytes()));
     let mut leser = Zaehler { innen: koerper, bytes: 0, gesamt, abbrechen, fortschritt };
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .user_agent(user_agent)
-        .timeout_connect(Some(Duration::from_secs(30)))
-        .http_status_as_error(false)
-        .tls_config(ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build())
-        .build()
-        .into();
-    let mut antwort = agent
+    let mut antwort = agent(user_agent)
         .post(url)
         .header("Content-Type", format!("multipart/form-data; boundary={grenze}"))
         .header("Content-Length", gesamt.to_string())
         .send(ureq::SendBody::from_reader(&mut leser))
         .map_err(|f| if abbrechen.load(Ordering::Relaxed) { "abgebrochen".to_owned() } else { f.to_string() })?;
+    let (status, text) = status_und_text(&mut antwort);
+    if (200..300).contains(&status) {
+        Ok(Quittung { status, text })
+    } else {
+        Err(format!("HTTP {status}: {}", text.trim()))
+    }
+}
+
+/// Status und Antworttext (gekürzt).
+fn status_und_text(antwort: &mut ureq::http::Response<ureq::Body>) -> (u16, String) {
     let status = antwort.status().as_u16();
     let mut text = antwort.body_mut().with_config().limit(65_536).read_to_string().unwrap_or_default();
     if text.chars().count() > 500 {
         text = text.chars().take(500).collect::<String>() + " …";
     }
-    if (200..300).contains(&status) {
-        Ok(Quittung { status, text })
-    } else {
-        Err(format!("HTTP {status}: {}", text.trim()))
+    (status, text)
+}
+
+/// Base64 (Standardalphabet, mit Auffüllung) für `Upload-Metadata`.
+fn base64(daten: &[u8]) -> String {
+    const Z: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut aus = String::with_capacity(daten.len().div_ceil(3) * 4);
+    for c in daten.chunks(3) {
+        let n =
+            (u32::from(c[0]) << 16) | (u32::from(*c.get(1).unwrap_or(&0)) << 8) | u32::from(*c.get(2).unwrap_or(&0));
+        for i in 0..4 {
+            if i <= c.len() {
+                aus.push(Z[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                aus.push('=');
+            }
+        }
+    }
+    aus
+}
+
+/// `Upload-Metadata`: `schluessel base64(wert)`, durch Kommas getrennt. Schlüssel mit Leer- oder Kommazeichen
+/// werden ausgelassen (das Protokoll erlaubt sie nicht).
+fn metadaten_kopf(paare: &[(String, String)]) -> String {
+    paare
+        .iter()
+        .filter(|(k, _)| !k.is_empty() && !k.contains([' ', ',']) && k.is_ascii())
+        .map(|(k, v)| if v.is_empty() { k.clone() } else { format!("{k} {}", base64(v.as_bytes())) })
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// Adresse aus einem `Location`-Kopf gegen die Adresse des Kanals auflösen.
+fn aufloesen(basis: &str, ort: &str) -> String {
+    if ort.starts_with("http://") || ort.starts_with("https://") {
+        return ort.to_owned();
+    }
+    let ab = basis.find("://").map_or(0, |i| i + 3);
+    let host_ende = basis[ab..].find('/').map_or(basis.len(), |i| ab + i);
+    if ort.starts_with('/') {
+        return format!("{}{ort}", &basis[..host_ende]);
+    }
+    match basis.rfind('/').filter(|&i| i >= host_ende) {
+        Some(i) => format!("{}{ort}", &basis[..=i]),
+        None => format!("{}/{ort}", &basis[..host_ende]),
+    }
+}
+
+const TUS: &str = "1.0.0";
+
+/// tus-Protokoll (Kern): anlegen, Stand abfragen, ab dem Stand hochladen.
+struct Tus<'a> {
+    agent: ureq::Agent,
+    url: &'a str,
+    abbrechen: &'a AtomicBool,
+}
+
+impl Tus<'_> {
+    fn netzfehler(&self, f: ureq::Error) -> String {
+        if self.abbrechen.load(Ordering::Relaxed) { "abgebrochen".to_owned() } else { f.to_string() }
+    }
+
+    /// Upload anlegen; liefert seine Adresse.
+    fn anlegen(&self, laenge: u64, metadaten: &str) -> Result<String, String> {
+        let mut r = self
+            .agent
+            .post(self.url)
+            .header("Tus-Resumable", TUS)
+            .header("Upload-Length", laenge.to_string())
+            .header("Upload-Metadata", metadaten)
+            .send_empty()
+            .map_err(|f| self.netzfehler(f))?;
+        let ort = r.headers().get("location").and_then(|v| v.to_str().ok()).map(str::to_owned);
+        let (status, text) = status_und_text(&mut r);
+        match ort {
+            Some(o) if status == 201 || (200..300).contains(&status) => Ok(aufloesen(self.url, &o)),
+            _ => Err(format!("HTTP {status}: {}", text.trim())),
+        }
+    }
+
+    /// Bisher angekommene Bytes eines angelegten Uploads; `None`, wenn der Kanal ihn nicht (mehr) kennt.
+    fn stand(&self, ort: &str) -> Result<Option<u64>, String> {
+        let r = self.agent.head(ort).header("Tus-Resumable", TUS).call().map_err(|f| self.netzfehler(f))?;
+        if !(200..300).contains(&r.status().as_u16()) {
+            return Ok(None);
+        }
+        Ok(r.headers().get("upload-offset").and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse().ok()))
+    }
+
+    /// Ab `ab` bis zum Ende hochladen.
+    fn hochladen(
+        &self,
+        ort: &str,
+        datei: &mut std::fs::File,
+        ab: u64,
+        laenge: u64,
+        fortschritt: &mut dyn FnMut(Fortschritt),
+    ) -> Result<(), String> {
+        datei.seek(SeekFrom::Start(ab)).map_err(|f| f.to_string())?;
+        let rest = (&mut *datei).take(laenge - ab);
+        let mut leser = Zaehler { innen: rest, bytes: ab, gesamt: laenge, abbrechen: self.abbrechen, fortschritt };
+        let mut r = self
+            .agent
+            .patch(ort)
+            .header("Tus-Resumable", TUS)
+            .header("Upload-Offset", ab.to_string())
+            .header("Content-Type", "application/offset+octet-stream")
+            .header("Content-Length", (laenge - ab).to_string())
+            .send(ureq::SendBody::from_reader(&mut leser))
+            .map_err(|f| self.netzfehler(f))?;
+        let neu: Option<u64> =
+            r.headers().get("upload-offset").and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse().ok());
+        let (status, text) = status_und_text(&mut r);
+        if !(200..300).contains(&status) {
+            return Err(format!("HTTP {status}: {}", text.trim()));
+        }
+        match neu {
+            Some(n) if n == laenge => Ok(()),
+            Some(n) => Err(format!("unvollständig: {n} von {laenge} Bytes angekommen")),
+            None => Ok(()),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn senden(
+        &self,
+        k: &Kanal,
+        e: &Einsendung,
+        metadaten: &std::collections::BTreeMap<String, String>,
+        begleitdatei: bool,
+        fortschritt: &mut dyn FnMut(Fortschritt),
+        fortsetzen: Option<&str>,
+        angelegt: &mut dyn FnMut(&str),
+    ) -> Result<Quittung, String> {
+        if self.abbrechen.load(Ordering::Relaxed) {
+            return Err("abgebrochen".into());
+        }
+        let mut datei = std::fs::File::open(&e.video).map_err(|f| format!("{}: {f}", e.video.display()))?;
+        let laenge = datei.metadata().map_err(|f| f.to_string())?.len();
+        let gefuellt: Vec<(String, String)> =
+            metadaten.iter().map(|(k, v)| (k.clone(), vorlage_fuellen(v, &e.werte))).collect();
+        let mit = |extra: &[(&str, String)]| {
+            let mut v = gefuellt.clone();
+            v.extend(extra.iter().map(|(k, w)| ((*k).to_owned(), w.clone())));
+            metadaten_kopf(&v)
+        };
+        // angefangenen Upload fortsetzen, wenn der Kanal ihn noch kennt
+        let mut weiter = None;
+        if let Some(o) = fortsetzen
+            && let Some(ab) = self.stand(o)?
+            && ab <= laenge
+        {
+            weiter = Some((o.to_owned(), ab));
+        }
+        let (ort, ab) = match weiter {
+            Some(w) => w,
+            None => {
+                let o = self.anlegen(
+                    laenge,
+                    &mit(&[("filename", dateiname(&e.video)), ("filetype", medientyp(&e.video).to_owned())]),
+                )?;
+                angelegt(&o);
+                (o, 0)
+            }
+        };
+        if ab < laenge {
+            self.hochladen(&ort, &mut datei, ab, laenge, fortschritt)?;
+        } else {
+            fortschritt(Fortschritt { bytes: laenge, gesamt: laenge });
+        }
+        // Begleitdatei (klein) als eigener Upload
+        if let (true, true, Some(b)) = (begleitdatei, k.telemetrie, &e.begleitdatei)
+            && let Ok(mut f) = std::fs::File::open(b)
+        {
+            let n = f.metadata().map_err(|x| x.to_string())?.len();
+            let o = self.anlegen(
+                n,
+                &mit(&[
+                    ("filename", dateiname(b)),
+                    ("filetype", "application/json".to_owned()),
+                    ("bezug", ort.clone()),
+                ]),
+            )?;
+            if n > 0 {
+                self.hochladen(&o, &mut f, 0, n, &mut |_| {})?;
+            }
+        }
+        Ok(Quittung { status: 204, text: ort })
     }
 }
 
@@ -209,6 +438,167 @@ mod tests {
         let url = format!("http://{}/upload", l.local_addr().unwrap());
         let f = senden(&kanal(&url), &e, "Test", &AtomicBool::new(true), &mut |_| {}).unwrap_err();
         assert_eq!(f, "abgebrochen");
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn base64_und_metadaten() {
+        assert_eq!(base64(b""), "");
+        assert_eq!(base64(b"f"), "Zg==");
+        assert_eq!(base64(b"fo"), "Zm8=");
+        assert_eq!(base64(b"foo"), "Zm9v");
+        assert_eq!(base64("Straße".as_bytes()), "U3RyYcOfZQ==");
+        let paare = [("a", "foo"), ("leer", ""), ("mit leer", "x"), ("b", "fo")].map(|(a, b)| (a.into(), b.into()));
+        assert_eq!(metadaten_kopf(&paare), "a Zm9v,leer,b Zm8=");
+    }
+
+    #[test]
+    fn adressen_aufloesen() {
+        let b = "https://h.example/api/files";
+        assert_eq!(aufloesen(b, "https://x.example/1"), "https://x.example/1");
+        assert_eq!(aufloesen(b, "/files/7"), "https://h.example/files/7");
+        assert_eq!(aufloesen(b, "7"), "https://h.example/api/7");
+        assert_eq!(aufloesen("http://h:8080", "7"), "http://h:8080/7");
+    }
+
+    type Ablage = std::sync::Arc<std::sync::Mutex<Vec<(String, Vec<u8>)>>>;
+
+    /// Kleiner tus-Empfänger (eine Anfrage je Verbindung): `POST` legt an, `HEAD` meldet den Stand, `PATCH` hängt an.
+    /// Liefert die Adresse und die Ablage (Metadaten, Daten je Upload).
+    fn tus_empfaenger() -> (String, Ablage) {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/files", l.local_addr().unwrap());
+        let ablage: Ablage = Default::default();
+        let a = ablage.clone();
+        std::thread::spawn(move || {
+            for s in l.incoming() {
+                let Ok(s) = s else { continue };
+                let mut r = BufReader::new(s.try_clone().unwrap());
+                let mut erste = String::new();
+                if r.read_line(&mut erste).is_err() {
+                    continue;
+                }
+                let mut kopf = std::collections::HashMap::new();
+                loop {
+                    let mut zeile = String::new();
+                    if r.read_line(&mut zeile).unwrap_or(0) == 0 || zeile == "\r\n" {
+                        break;
+                    }
+                    if let Some((k, v)) = zeile.split_once(':') {
+                        kopf.insert(k.trim().to_ascii_lowercase(), v.trim().to_owned());
+                    }
+                }
+                let mut teile = erste.split_whitespace();
+                let (methode, pfad) = (teile.next().unwrap_or(""), teile.next().unwrap_or("").to_owned());
+                let id: Option<usize> = pfad.strip_prefix("/files/").and_then(|x| x.parse().ok());
+                let mut a = a.lock().unwrap();
+                let antwort = match (methode, id) {
+                    ("POST", None) => {
+                        a.push((kopf.get("upload-metadata").cloned().unwrap_or_default(), Vec::new()));
+                        format!("201 Created\r\nLocation: /files/{}", a.len() - 1)
+                    }
+                    ("HEAD", Some(i)) if i < a.len() => format!("200 OK\r\nUpload-Offset: {}", a[i].1.len()),
+                    ("PATCH", Some(i)) if i < a.len() => {
+                        let ab: usize = kopf["upload-offset"].parse().unwrap();
+                        if ab != a[i].1.len() {
+                            "409 Conflict".to_owned()
+                        } else {
+                            // bis zur angegebenen Länge oder bis die Verbindung abbricht
+                            let n: usize = kopf["content-length"].parse().unwrap();
+                            let mut daten = Vec::new();
+                            let _ = (&mut r).take(n as u64).read_to_end(&mut daten);
+                            a[i].1.extend_from_slice(&daten);
+                            format!("204 No Content\r\nUpload-Offset: {}", a[i].1.len())
+                        }
+                    }
+                    _ => "404 Not Found".to_owned(),
+                };
+                drop(a);
+                let mut s = s;
+                let _ = write!(
+                    s,
+                    "HTTP/1.1 {antwort}\r\nTus-Resumable: 1.0.0\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+            }
+        });
+        (url, ablage)
+    }
+
+    fn tus_kanal(url: &str) -> Kanal {
+        serde_json::from_str(&format!(
+            r#"{{ "name": "Tus", "ziel": {{ "art": "tus", "url": "{url}", "begleitdatei": true,
+                  "metadaten": {{ "ort": "{{ort}}" }} }} }}"#
+        ))
+        .unwrap()
+    }
+
+    /// Abbruch mitten im Hochladen, dann Fortsetzen ab dem angekommenen Stand; am Ende ist die Datei vollständig.
+    #[test]
+    fn tus_abbrechen_und_fortsetzen() {
+        let (url, ablage) = tus_empfaenger();
+        let (d, mut e) = dateien("tus");
+        let inhalt: Vec<u8> = (0..400_000u32).map(|i| (i % 251) as u8).collect();
+        std::fs::write(&e.video, &inhalt).unwrap();
+        let k = tus_kanal(&url);
+        let ab = AtomicBool::new(false);
+        let mut adresse = None;
+        let f = senden_mit(
+            &k,
+            &e,
+            "Test",
+            &ab,
+            &mut |f| {
+                if f.bytes > 100_000 {
+                    ab.store(true, Ordering::Relaxed);
+                }
+            },
+            None,
+            &mut |o| adresse = Some(o.to_owned()),
+        )
+        .unwrap_err();
+        assert_eq!(f, "abgebrochen");
+        let adresse = adresse.expect("angelegt gemeldet");
+        assert!(adresse.ends_with("/files/0"), "{adresse}");
+        let angekommen = ablage.lock().unwrap()[0].1.len();
+        assert!(angekommen < inhalt.len(), "{angekommen}");
+
+        // Fortsetzen: kein neues Anlegen, erster Fortschritt beim angekommenen Stand
+        let mut erster = None;
+        let mut neu_angelegt = false;
+        let q = senden_mit(
+            &k,
+            &e,
+            "Test",
+            &AtomicBool::new(false),
+            &mut |f| {
+                erster.get_or_insert(f.bytes);
+            },
+            Some(&adresse),
+            &mut |_| neu_angelegt = true,
+        )
+        .unwrap();
+        assert!(!neu_angelegt);
+        assert_eq!(q.text, adresse);
+        assert!(erster.unwrap() > angekommen as u64);
+        let a = ablage.lock().unwrap();
+        assert_eq!(a[0].1, inhalt, "Video vollständig und in der richtigen Reihenfolge");
+        assert!(a[0].0.contains("filename Y2xpcC5tcDQ="), "{}", a[0].0);
+        assert!(a[0].0.contains(&format!("ort {}", base64(b"Musterstadt"))));
+        // Begleitdatei als zweiter Upload mit Bezug auf das Video
+        assert_eq!(a.len(), 2);
+        assert_eq!(a[1].1, br#"{"points":[]}"#);
+        assert!(a[1].0.contains(&format!("bezug {}", base64(adresse.as_bytes()))));
+        drop(a);
+
+        // Unbekannte Adresse: neu anlegen
+        e.begleitdatei = None;
+        let mut neu = None;
+        senden_mit(&k, &e, "Test", &AtomicBool::new(false), &mut |_| {}, Some(&format!("{url}/99")), &mut |o| {
+            neu = Some(o.to_owned())
+        })
+        .unwrap();
+        assert!(neu.unwrap().ends_with("/files/2"));
+        assert_eq!(ablage.lock().unwrap()[2].1, inhalt);
         std::fs::remove_dir_all(d).unwrap();
     }
 }

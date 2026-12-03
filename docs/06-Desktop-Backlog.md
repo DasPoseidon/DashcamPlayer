@@ -251,3 +251,7 @@ Ohne echte Clips mit der Demo möglich (Zuschnitt braucht echte Clips).
     erstellen“. Ist das Kennzeichen in der Datei unter `~/.cache/dashcam-player/einsenden/` unkenntlich, solange die
     Markierung gilt? Stimmen Größe, Drehung und Ton? Wird beim Senden diese Datei übertragen (Dateiname
     `…_anonym.mp4`) und in der Historie das Original eingetragen?
+23. Wiederaufnehmbares Hochladen gegen einen echten tus-Server (z. B. `tusd` lokal oder ein Dienst mit tus):
+    Kanal mit `"art": "tus"` anlegen, großes Video senden, mittendrin abbrechen bzw. das Netz trennen. Steht danach
+    „Fortsetzen“ im Dialog, geht es an der richtigen Stelle weiter (Fortschrittsbalken), ist die Datei beim Server
+    am Ende vollständig (Prüfsumme)? Auch nach Neustart des Players?

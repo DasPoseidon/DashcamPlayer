@@ -92,6 +92,18 @@ pub enum Ziel {
         #[serde(default)]
         begleitdatei_feld: Option<String>,
     },
+    /// Wiederaufnehmbarer Upload nach dem tus-Protokoll 1.0 (<https://tus.io>): anlegen per `POST` an `url`,
+    /// hochladen per `PATCH`. Nach einem Abbruch geht es später ab dem letzten angekommenen Byte weiter (L-14.8).
+    /// Die Angaben gehen als `Upload-Metadata` mit (Werte sind Vorlagen); `filename` und `filetype` setzt der Player.
+    Tus {
+        url: String,
+        #[serde(default)]
+        metadaten: BTreeMap<String, String>,
+        /// Begleitdatei (Telemetrie) als eigenen Upload hinterher senden; ihre Metadaten tragen unter `bezug` die
+        /// Adresse des Videos.
+        #[serde(default)]
+        begleitdatei: bool,
+    },
     /// E-Mail-Programm öffnen (Anhang hängt der Nutzer selbst an).
     Email {
         adresse: String,
