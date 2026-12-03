@@ -1532,3 +1532,31 @@ msgstr "mirrored"
 
 msgid "eingelesen: {a}"
 msgstr "in library: {a}"
+
+# Vorschläge zum Nachsichern (L-2.6)
+msgid "Beim Durchsehen einer Speicherkarte Stellen zum Nachsichern vorschlagen"
+msgstr "Suggest moments to save when browsing a memory card"
+
+msgid "Vorschläge zum Nachsichern"
+msgstr "Suggestions to save"
+
+msgid "Auffällige Stellen der Telemetrie in ungesicherten Aufnahmen – die überschreibt die Kamera irgendwann."
+msgstr "Notable moments in the telemetry of unsaved recordings – the camera will overwrite these eventually."
+
+msgid "Sucht in den ungesicherten Aufnahmen …"
+msgstr "Searching the unsaved recordings …"
+
+msgid "Keine auffälligen Stellen in ungesicherten Aufnahmen."
+msgstr "No notable moments in unsaved recordings."
+
+msgid "Ansehen"
+msgstr "View"
+
+msgid "Karte durchsehen, an die Stelle springen und In/Out setzen – dann „Zuschnitt …“ zum Nachsichern."
+msgstr "Browse the card, jump to the moment and set In/Out – then “Cut …” to save it."
+
+msgid "… und {n} weiterer"
+msgstr "… and {n} more"
+
+msgid "… und {n} weitere"
+msgstr "… and {n} more"

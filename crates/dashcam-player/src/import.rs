@@ -80,7 +80,20 @@ enum Schritt {
 pub enum Wunsch {
     /// Ordner (Karte oder Bibliothek) im Player öffnen.
     Oeffnen(PathBuf),
+    /// Karte durchsehen und an diese Stelle springen (Kamerazeit, s) – Vorschlag zum Nachsichern.
+    Ansehen(PathBuf, f64),
 }
+
+/// Suche nach Vorschlägen zum Nachsichern (L-2.6): wie eingelesen wird, Zwischenspeicher und gewählte Signale
+/// (G-Kraft-Spitze, Bremsen, Ausweichen).
+pub struct VorschlagSuche {
+    pub optionen: dp_bibliothek::Optionen,
+    pub speicher: Option<PathBuf>,
+    pub signale: [bool; 3],
+}
+
+/// Höchstens so viele Vorschläge in der Liste.
+const VORSCHLAEGE_MAX: usize = 8;
 
 pub struct Dialog {
     pub offen: bool,
@@ -105,6 +118,18 @@ pub struct Dialog {
     /// Name des Datenträgers – die Karte künftig am gewählten Profil erkennen?
     pub kennung: Option<String>,
     pub karte_merken: bool,
+    /// Vorschläge zum Nachsichern: Suche (abgeschaltet: `None`), Ergebnis, laufende Suche.
+    pub suche: Option<VorschlagSuche>,
+    vorschlaege: Option<Vec<dp_bibliothek::nachsichern::Vorschlag>>,
+    vorschlaege_rx: Option<Receiver<Vec<dp_bibliothek::nachsichern::Vorschlag>>>,
+    vorschlaege_halt: Arc<AtomicBool>,
+}
+
+impl Drop for Dialog {
+    fn drop(&mut self) {
+        // Suche im Hintergrund beenden, wenn das Fenster zugeht
+        self.vorschlaege_halt.store(true, Ordering::Relaxed);
+    }
 }
 
 impl Dialog {
@@ -135,7 +160,82 @@ impl Dialog {
             profil_vorher: None,
             kennung: crate::profile::kartenkennung(&karte_pfad),
             karte_merken: false,
+            suche: None,
+            vorschlaege: None,
+            vorschlaege_rx: None,
+            vorschlaege_halt: Arc::new(AtomicBool::new(false)),
         }
+    }
+
+    /// Einmal im Hintergrund die Karte einlesen (nur lesend, mit Zwischenspeicher) und Vorschläge sammeln.
+    fn vorschlaege_suchen(&mut self, ctx: &egui::Context) {
+        if let Some(v) = self.vorschlaege_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            self.vorschlaege = Some(v);
+            self.vorschlaege_rx = None;
+        }
+        let Some(s) = &self.suche else { return };
+        if self.vorschlaege.is_some() || self.vorschlaege_rx.is_some() {
+            return;
+        }
+        let (tx, rx) = channel();
+        let (karte, optionen, speicher, [g, b, a]) =
+            (self.karte.pfad.clone(), s.optionen.clone(), s.speicher.clone(), s.signale);
+        let (halt, ctx) = (self.vorschlaege_halt.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let speicher = speicher.and_then(|d| dp_bibliothek::Speicher::neu(d).ok());
+            let Some(bib) =
+                dp_bibliothek::einlesen_abbrechbar(&[karte], speicher.as_ref(), &optionen, &halt, &mut |_, _| {})
+            else {
+                return;
+            };
+            let v = dp_bibliothek::nachsichern::vorschlaege(&bib, |art| match art {
+                dp_bibliothek::FahrtEreignisArt::GSpitze { .. } => g,
+                dp_bibliothek::FahrtEreignisArt::StarkesBremsen { .. } => b,
+                dp_bibliothek::FahrtEreignisArt::Ausweichen { .. } => a,
+                _ => false,
+            });
+            let _ = tx.send(v);
+            ctx.request_repaint();
+        });
+        self.vorschlaege_rx = Some(rx);
+    }
+
+    /// Liste der Vorschläge zum Nachsichern.
+    fn vorschlaege_zeigen(&self, ui: &mut egui::Ui, tr: &Uebersetzer) -> Option<Wunsch> {
+        self.suche.as_ref()?;
+        let mut wunsch = None;
+        ui.add_space(4.0);
+        ui.label(RichText::new(tr.t("Vorschläge zum Nachsichern")).strong()).on_hover_text(tr.t(
+            "Auffällige Stellen der Telemetrie in ungesicherten Aufnahmen – die überschreibt die Kamera irgendwann.",
+        ));
+        let Some(liste) = &self.vorschlaege else {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(RichText::new(tr.t("Sucht in den ungesicherten Aufnahmen …")).weak());
+            });
+            return None;
+        };
+        if liste.is_empty() {
+            ui.label(RichText::new(tr.t("Keine auffälligen Stellen in ungesicherten Aufnahmen.")).weak());
+        }
+        for v in liste.iter().take(VORSCHLAEGE_MAX) {
+            ui.horizontal(|ui| {
+                if ui
+                    .small_button(tr.t("Ansehen"))
+                    .on_hover_text(tr.t("Karte durchsehen, an die Stelle springen und In/Out setzen – dann „Zuschnitt …“ zum Nachsichern."))
+                    .clicked()
+                {
+                    wunsch = Some(Wunsch::Ansehen(self.karte.pfad.clone(), v.zeit_s));
+                }
+                ui.label(format!("{}  {}", crate::texte::uhrzeit(v.zeit_s), crate::texte::ereignis(tr, &v.art)));
+            });
+        }
+        if liste.len() > VORSCHLAEGE_MAX {
+            ui.label(
+                RichText::new(tr.tn("… und {n} weiterer", "… und {n} weitere", liste.len() - VORSCHLAEGE_MAX)).weak(),
+            );
+        }
+        wunsch
     }
 
     /// Profil der Karte wählen (L-19.2) und die Karte daran künftig erkennen.
@@ -249,6 +349,7 @@ impl Dialog {
             self.schaetzung = Some(s);
             self.schaetzung_rx = None;
         }
+        self.vorschlaege_suchen(ctx);
         if self.lauf.is_some() {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
@@ -276,6 +377,9 @@ impl Dialog {
                 ));
                 if let Some(s) = &self.schaetzung {
                     schaetzung_zeigen(ui, tr, s);
+                }
+                if let Some(w) = self.vorschlaege_zeigen(ui, tr) {
+                    wunsch = Some(w);
                 }
                 self.profil_zeigen(ui, tr, laeuft);
                 ui.horizontal(|ui| {

@@ -90,6 +90,8 @@ pub struct Automatik {
     pub ortsnamen: bool,
     /// Profil beim Einlesen und beim Import erkennen (Kartenkennung, Kameraart) und wechseln (L-19.2).
     pub profil_erkennen: bool,
+    /// Beim Durchsehen einer Speicherkarte Stellen zum Nachsichern vorschlagen (L-2.6).
+    pub nachsichern_vorschlagen: bool,
 }
 
 impl Default for Einstellungen {
@@ -142,6 +144,7 @@ impl Default for Automatik {
             vorschlaege: false,
             ortsnamen: true,
             profil_erkennen: true,
+            nachsichern_vorschlagen: true,
         }
     }
 }

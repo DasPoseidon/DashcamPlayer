@@ -79,6 +79,8 @@ pub struct App {
     /// Fenster „Profile“ (L-19) und der Name im Eingabefeld (Profilindex, Entwurf).
     profile_offen: bool,
     profil_name: Option<(usize, String)>,
+    /// Nach dem Einlesen an diese Stelle springen (Kamerazeit) und In/Out darum setzen (Vorschlag zum Nachsichern).
+    sprung_nach_einlesen: Option<f64>,
     /// Zuletzt eingelesener Ordner.
     ordner: Option<PathBuf>,
     /// Angezeigt wird die Bibliothek (nicht ein einzelner Ordner oder die Demo).
@@ -231,6 +233,7 @@ impl App {
             einstellungen_offen: false,
             profile_offen: start.fenster.as_deref() == Some("profile"),
             profil_name: None,
+            sprung_nach_einlesen: None,
             ordner: None,
             ist_bibliothek: false,
             beobachtet: None,
@@ -395,8 +398,18 @@ impl App {
         self.wiedergabe = None;
         self.profil_erkennen(&b);
         let leer = b.fahrten.is_empty();
+        let ziel = self.sprung_nach_einlesen.take().and_then(|z| {
+            let i = b.fahrten.iter().position(|f| !f.zuschnitt && f.start_s <= z && z <= f.start_s + f.dauer_s)?;
+            Some((i, z - b.fahrten[i].start_s, b.fahrten[i].dauer_s))
+        });
         self.bibliothek = Some(b);
-        if !leer {
+        if let Some((i, t, dauer)) = ziel {
+            self.fahrt_waehlen(i);
+            if let Some(w) = &mut self.wiedergabe {
+                w.suchen((t - 10.0).max(0.0));
+            }
+            self.marken = (Some((t - 10.0).max(0.0)), Some((t + 5.0).min(dauer)));
+        } else if !leer {
             self.fahrt_waehlen(0);
         }
     }
@@ -499,18 +512,22 @@ impl App {
         self.lesen(self.einstellungen.bibliotheksordner.clone(), ctx, auffrischen);
     }
 
-    fn lesen(&mut self, ordner: Vec<PathBuf>, ctx: egui::Context, auffrischen: bool) {
-        let (tx, rx) = channel();
-        let a = &self.einstellungen.automatik;
-        let mit_speicher = a.zwischenspeicher;
-        let optionen = Optionen {
+    /// Wie eingelesen wird (aus Einstellungen, Korrekturen und Eingriffen).
+    fn optionen(&self) -> Optionen {
+        Optionen {
             max_luecke_s: self.einstellungen.max_luecke_s,
-            telemetrie: a.telemetrie_lesen,
+            telemetrie: self.einstellungen.automatik.telemetrie_lesen,
             schwellen: self.einstellungen.schwellen,
             ocr_ordner: crate::ocr::ordner(),
             korrekturen: self.korrekturen.alle.clone(),
             eingriffe: self.eingriffe.e.clone(),
-        };
+        }
+    }
+
+    fn lesen(&mut self, ordner: Vec<PathBuf>, ctx: egui::Context, auffrischen: bool) {
+        let (tx, rx) = channel();
+        let mit_speicher = self.einstellungen.automatik.zwischenspeicher;
+        let optionen = self.optionen();
         let zuschnitte = self.zuschnitt_ordner().filter(|z| !ordner.iter().any(|o| z.starts_with(o)));
         let abbrechen = Arc::new(AtomicBool::new(false));
         let halt = abbrechen.clone();
@@ -927,6 +944,15 @@ impl App {
             self.einstellungen.import_telemetrie,
             dp_import::Struktur::aus_name(&self.einstellungen.import_struktur).unwrap_or_default(),
         );
+        let a = &self.einstellungen.automatik;
+        if a.nachsichern_vorschlagen && a.telemetrie_lesen {
+            let sg = &self.einstellungen.signale;
+            d.suche = Some(import::VorschlagSuche {
+                optionen: self.optionen(),
+                speicher: crate::pfade::cache().filter(|_| a.zwischenspeicher).map(|d| d.join("analysen")),
+                signale: [sg.g_spitze, sg.bremsen, sg.ausweichen],
+            });
+        }
         d.profile = profile;
         d.profil = profil;
         d.profil_vorher = self.einstellungen.profil.clone();
@@ -953,8 +979,13 @@ impl App {
             let i = p.and_then(|n| self.einstellungen.profile.iter().position(|p| p.name == n));
             self.profil_wechseln(i);
         }
-        if let Some(import::Wunsch::Oeffnen(o)) = wunsch {
-            self.ordner_einlesen(o, ctx.clone());
+        match wunsch {
+            Some(import::Wunsch::Oeffnen(o)) => self.ordner_einlesen(o, ctx.clone()),
+            Some(import::Wunsch::Ansehen(o, zeit)) => {
+                self.ordner_einlesen(o, ctx.clone());
+                self.sprung_nach_einlesen = Some(zeit);
+            }
+            None => {}
         }
         if !offen {
             // Das Importziel gehört zur Bibliothek
@@ -1788,6 +1819,10 @@ impl App {
                 ui.checkbox(
                     &mut e.automatik.ortsnamen,
                     tr.t("Start- und Zielort der Fahrten aus der Offline-Karte bestimmen"),
+                );
+                ui.checkbox(
+                    &mut e.automatik.nachsichern_vorschlagen,
+                    tr.t("Beim Durchsehen einer Speicherkarte Stellen zum Nachsichern vorschlagen"),
                 );
                 ui.checkbox(
                     &mut e.automatik.profil_erkennen,

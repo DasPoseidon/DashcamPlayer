@@ -39,7 +39,7 @@ in der Tabelle mit „(Windows)“ ergänzen, z. B. „erledigt (Windows)“.
 | D-9 | offen | Portable Ausgaben (AppImage, Windows-ZIP, Einzel-EXE) ausprobieren |
 | D-10 | offen | OCR-Rückfall mit echten Clips ohne eingebettete Telemetrie |
 | D-11 | offen | Ton echter Clips: hörbar, synchron zum Bild, über Dateigrenzen; Zeitversatz je Perspektive; laute Stellen/Hupen |
-| D-12 | offen | Bedienung neuer Funktionen: eigene Layouts, Notizen/Schlagwörter, Namensvorlage für Zuschnitte, Duplikate, Einlesen abbrechen, Vergleich vorgemerkter Fahrten, GPS-Korrektur, Fahrten trennen/zusammenführen, Einrasten, Überschreib-Schätzung und Import-Ordnerstruktur, Profile |
+| D-12 | offen | Bedienung neuer Funktionen: eigene Layouts, Notizen/Schlagwörter, Namensvorlage für Zuschnitte, Duplikate, Einlesen abbrechen, Vergleich vorgemerkter Fahrten, GPS-Korrektur, Fahrten trennen/zusammenführen, Einrasten, Überschreib-Schätzung und Import-Ordnerstruktur, Profile, Vorschläge zum Nachsichern |
 
 ### D-1 Leistung mit echter Hardware
 
@@ -205,3 +205,7 @@ Ohne echte Clips mit der Demo möglich (Zuschnitt braucht echte Clips).
     herschalten: wechseln Namen, Spiegeln, Versatz, Einheit und Layout mit? Karte einstecken: wählt das
     Import-Fenster das richtige Profil (und mit „Karte … künftig an diesem Profil erkennen“ beim nächsten Mal von
     selbst)? Ordner der Karte öffnen: Meldung „Profil … gewählt (erkannt)“? Nach Neustart alles noch da?
+12. Vorschläge zum Nachsichern (echte Karte mit einer Vollbremsung o. ä. in einer ungesicherten Aufnahme): Steht die
+    Stelle im Karten-Fenster unter „Vorschläge zum Nachsichern“? Wie lange dauert die Suche bei einer vollen Karte
+    (beim zweiten Einstecken schneller, Zwischenspeicher)? „Ansehen“: springt der Player an die Stelle, stehen In/Out
+    davor und danach? Mit „Zuschnitt …“ und einem Grund nachsichern.
