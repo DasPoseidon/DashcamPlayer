@@ -255,3 +255,8 @@ Ohne echte Clips mit der Demo möglich (Zuschnitt braucht echte Clips).
     Kanal mit `"art": "tus"` anlegen, großes Video senden, mittendrin abbrechen bzw. das Netz trennen. Steht danach
     „Fortsetzen“ im Dialog, geht es an der richtigen Stelle weiter (Fortschrittsbalken), ist die Datei beim Server
     am Ende vollständig (Prüfsumme)? Auch nach Neustart des Players?
+24. Karte leeren und Begleitdateien auf die Karte (echte Karte in einem Kartenleser, möglichst eine Zweitkarte):
+    Einstellungen → Bibliothek → „Auf die Speicherkarte schreiben“ beide erlauben. Importieren, dann „Karte leeren …“:
+    stimmt die Zahl in der Rückfrage, verschwinden nur gesicherte Dateien, bleiben ungesicherte und Fotos? Unter
+    Windows: werden schreibgeschützte (RO) Dateien gelöscht? Kamera danach: nimmt sie normal auf, fehlen keine
+    Ordner? „Begleitdateien schreiben“: liegen `.gps.json` neben den Front-Videos, stört das die Kamera?

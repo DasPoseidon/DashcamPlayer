@@ -93,11 +93,11 @@ Python, CLI) läuft in CI gegen dieselben Vektoren. Herkunft:
 | Ton | `cpal`; mit Ton wird die Audiouhr zur Hauptuhr | |
 | Karte | `walkers` (Kachelkarte für egui) + eigene Ebenen (Strecke, Marker, Heatmap) | Spike S4; Offline über PMTiles in M3 |
 | Diagramme | `egui_plot` | |
-| Katalog | SQLite (`rusqlite`, gebündelt), **FTS5** für die Textsuche, **R\*-Baum** für Ortsabfragen | „Was war hier?" ist eine R\*-Baum-Abfrage |
-| Hintergrundarbeit | Auftragswarteschlange **in SQLite** (überlebt Neustart → fortsetzbar, L-1.7), Arbeiter-Threads | |
+| Katalog | **kein SQLite** (Entscheidung 2026-12-03): Analyse-Zwischenspeicher als JSON je Datei, Schlüssel ist der Inhalt; Fahrten, Suche und „Was war hier?" werden beim Einlesen im Speicher gebildet | geplant war SQLite mit FTS5 und R\*-Baum; der Zwischenspeicher trägt bisher alle Funktionen, ist robuster gegen Abbrüche (jede Datei für sich) und braucht keine Migrationen. Neu prüfen erst, wenn Bibliotheken mit vielen zehntausend Dateien zu langsam werden |
+| Hintergrundarbeit | Arbeiter-Threads; Fortsetzen nach Abbruch über den Zwischenspeicher (schon ausgewertete Dateien werden übersprungen, L-1.7) | |
 | Zuschnitt | Desktop: libav-Remux (`-c copy`-Äquivalent); Android: `MediaExtractor` + `MediaMuxer`. Zeitenplanung immer aus `dc-schnitt` | |
 | Proxies | libav-Kodierung mit Hardware-Encoder (VideoToolbox, NVENC, QSV, VA-API, AMF, MediaCodec), Rückfall Software | Lizenz siehe §8 |
-| Kanal-Integrationen | eingebaut: **Einsende-App des Autors**, **Webformular per Beschreibungsdatei**, YouTube (OAuth); nachrüstbar: **WASM-Erweiterungen** in einer Sandbox (nur freigegebene Hosts, nur das Clip-Paket) | läuft auf allen Zielen inkl. Android, ohne den Player neu zu bauen; Laufzeit wasmtime oder wasmi – Spike S5 |
+| Kanal-Integrationen | eingebaut: **Einsende-App des Autors**, **Webformular per Beschreibungsdatei**, wiederaufnehmbarer Upload (tus), E-Mail (YouTube gestrichen); nachrüstbar: **WASM-Erweiterungen** in einer Sandbox (nur freigegebene Hosts, nur das Clip-Paket) | läuft auf allen Zielen inkl. Android, ohne den Player neu zu bauen; Laufzeit wasmtime oder wasmi – Spike S5 |
 | Übersetzung | gettext-PO, Quelltext = Schlüssel | Kataloge des Kerns von allen Anwendungen des Kerns geteilt |
 | Pakete | `cargo-packager`/`cargo-dist` (MSI/NSIS, DMG, AppImage/deb), Android-APK/AAB | |
 
@@ -114,7 +114,7 @@ player/
   karte/       Strecke, Marker, Klick→Sprung, „Was war hier?", Offline-Kacheln
   vergleich/   ortsgleiche Synchronisation zweier Durchfahrten
   schnitt/     verlustfreier Zuschnitt, Ablage
-  kanaele/     KanalZiel-Trait, eingebaute Integrationen, Webformular, YouTube, WASM-Sandbox, Historie
+  kanaele/     KanalZiel-Trait, eingebaute Integrationen, Webformular, tus, WASM-Sandbox, Historie
   l10n/        Kataloge, Formatierung, Einheiten
 ```
 
@@ -199,7 +199,7 @@ Größen relativ (S < M < L < XL); belastbare Zeitschätzung erst nach M0.
 | **M3** | **Bibliothek & einmaliges Einlesen:** Katalog, Auftragswarteschlange, Proxies, Vorschaubilder, Fahrten, Kalender, Orte, Filter, Suche, Ereignisse mit Grund, Einstellungen mit allen Automatik-Schaltern, Offline-Kacheln | Lastenheft L-1, L-4, L-5, L-6, L-7, L-8, L-17 | L | M2 |
 | **M4** | **Import, Nachsichern & Zuschnitt:** Kartenerkennung, nur gesicherte kopieren + prüfen, Telemetrie der ungesicherten, **Kartensicht und Nachsichern**, Vorschläge, Überschreib-Schätzung, Duplikate, Karte leeren; verlustfreier Zuschnitt über Dateigrenzen und Perspektiven, Ablage; GPX/KML/CSV | L-2, L-13, L-16.1/2 | L | M3 |
 | **M5** | **OCR-Rückfall** (`dc-ocr`, Lesebereich wählen, Korrektur) + **Vantrue/Kenwood/Transcend** | L-6.5, Kameras Stufe 1 komplett | M | M1, S3 |
-| **M6** | **Einsendung:** `KanalZiel`, Integration für die Einsende-App des Autors (samt Mitliefern der Telemetrie), Webformular-Beschreibung, Bedingungen, Historie; YouTube; WASM-Erweiterungen | L-14 | M | M4 |
+| **M6** | **Einsendung:** `KanalZiel`, Integration für die Einsende-App des Autors (samt Mitliefern der Telemetrie), Webformular-Beschreibung, Bedingungen, Historie; WASM-Erweiterungen | L-14 | M | M4 |
 | **M7** | **Analyse:** interessante Stellen, gefahren vs. erlaubt, „Was war hier?", Durchfahrten vergleichen | L-9 – L-12 | L | M3 |
 | **M8** | **Android** auf Basis von S2: Wiedergabe, Bibliothek, Zuschnitt (MediaMuxer), Einsendung, USB-OTG-Import | L-0.1 Android | L | M4, S2 |
 | **M9** | *(optional)* **Browser:** egui als WASM + WebCodecs-Dekoder + Zugriff über File System Access API; nur wenn N-1-Ziele im Browser erreichbar sind | Entscheidung „Browser ja/nein" | M | M3 |
@@ -207,7 +207,13 @@ Größen relativ (S < M < L < XL); belastbare Zeitschätzung erst nach M0.
 | **Übernahme** | Bestehende Logik je Baustein nach Rust übertragen, mit Paritätstest (§4) – parallel zu den Meilensteinen | eine Quelle für die Fachlogik | je S–M | M1, M5 |
 
 Danach (zweite Stufe): Overlay-Export (L-16.3), Aufbewahrung (L-20), weitere Kameras (BlackVue, GoPro, 70mai,
-Thinkware, Nextbase), Anonymisieren über den Blur-Dienst (L-14.9).
+Thinkware, Nextbase).
+
+**Ganz am Ende der Prioritäten** (Entscheidung 2026-12-03): **Markierungen mitführen** (L-14.9/L-15.2). Zwei
+Markierungen desselben Objekts zu verschiedenen Zeiten werden verbunden; Mitte und Größe gleiten dazwischen linear
+mit, sodass ein durchs Bild wanderndes Kennzeichen mit wenigen Klicks durchgehend verpixelt ist. Umfang: Markierung
+bekommt eine optionale Objekt-Kennung („gehört zu …“, beim Setzen kurz nach einer anderen vorgeschlagen), Zeitleiste
+zeigt die Spanne, Export und Einsendung rechnen die Zwischenstellen aus; ohne Modell, ohne Netz. Größe S–M.
 
 ---
 

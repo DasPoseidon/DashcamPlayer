@@ -76,7 +76,7 @@ pub struct Kopie {
 pub struct Plan {
     pub kopien: Vec<Kopie>,
     /// Schon in der Bibliothek (gleiche Größe und Änderungszeit am Ziel).
-    pub schon_da: Vec<PathBuf>,
+    pub schon_da: Vec<Kopie>,
     /// Ungesicherte Videos, die nicht kopiert werden.
     pub ungesichert: usize,
     /// Telemetrie ungesicherter Videos: (Video auf der Karte, Begleitdatei in der Bibliothek).
@@ -222,10 +222,11 @@ pub fn planen(karte: &Path, bibliothek: &Path, optionen: &Optionen) -> Plan {
             Struktur::Monat => bibliothek.join(monat(&tag_ordner(&p, geaendert))).join(rel),
             Struktur::WieKarte => bibliothek.join(rel),
         };
-        if schon_kopiert(&ziel, m.len(), geaendert) {
-            plan.schon_da.push(ziel);
+        let k = Kopie { quelle: p, ziel, groesse: m.len(), geaendert, video, sicherung, schreibschutz };
+        if schon_kopiert(&k.ziel, k.groesse, geaendert) {
+            plan.schon_da.push(k);
         } else {
-            plan.kopien.push(Kopie { quelle: p, ziel, groesse: m.len(), geaendert, video, sicherung, schreibschutz });
+            plan.kopien.push(k);
         }
     }
     plan

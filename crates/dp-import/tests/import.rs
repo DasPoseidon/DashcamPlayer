@@ -240,3 +240,79 @@ fn schreibschutz_und_aufnahmen_ohne_telemetrie() {
         std::fs::set_permissions(&f, r).unwrap();
     }
 }
+
+/// Karte leeren (L-2.12): nur gesicherte, nachweislich kopierte Aufnahmen gehen; ungesicherte, Fotos und alles, was
+/// von der Kopie abweicht, bleibt.
+#[test]
+fn karte_leeren_nur_gesicherte_und_gepruefte() {
+    let o = ordner("leeren");
+    let (karte, bib) = (o.0.join("karte"), o.0.join("bibliothek"));
+    viofo(&karte);
+    tesla(&karte);
+    // gesicherte Viofo-Aufnahmen sind schreibgeschützt
+    let ro = karte.join("DCIM/Movie/RO/2026_1128_174306_0002R.MP4");
+    let mut r = std::fs::metadata(&ro).unwrap().permissions();
+    r.set_readonly(true);
+    std::fs::set_permissions(&ro, r).unwrap();
+
+    // vor dem Import ist nichts zu löschen
+    assert!(loeschbare(&planen(&karte, &bib, &Optionen::default())).is_empty());
+    let plan = planen(&karte, &bib, &Optionen::default());
+    assert!(ausfuehren(&plan, &AtomicBool::new(false), &mut |_| {}).fehler.is_empty());
+
+    let nach = planen(&karte, &bib, &Optionen::default());
+    let weg = loeschbare(&nach);
+    assert_eq!(weg.len(), 8, "{weg:#?}");
+    // eine Kopie in der Bibliothek verfälschen (gleiche Größe): das Original muss bleiben
+    let parken = weg.iter().find(|k| k.quelle.to_string_lossy().contains("Parking")).unwrap();
+    let mut inhalt = std::fs::read(&parken.ziel).unwrap();
+    inhalt[0] ^= 0xff;
+    std::fs::write(&parken.ziel, inhalt).unwrap();
+
+    let mut meldungen = 0;
+    let b = leeren(&karte, &weg, &AtomicBool::new(false), &mut |_, _| meldungen += 1);
+    assert!(meldungen > 0 && !b.abgebrochen);
+    assert_eq!(b.dateien.len(), 7, "{:?}", b.fehler);
+    assert_eq!(b.fehler.len(), 1);
+    assert!(b.fehler[0].0.to_string_lossy().contains("Parking"));
+
+    let rest: Vec<String> = abbild(&karte).keys().map(|p| p.to_string_lossy().replace('\\', "/")).collect();
+    let mut erwartet = vec![
+        "DCIM/Movie/2026_1128_174206_0001F.MP4",
+        "DCIM/Movie/2026_1128_174206_0001R.MP4",
+        "DCIM/Movie/Parking/2026_1128_230000_0003P.MP4",
+        "DCIM/Photo/2026_1128_174400_0004F.JPG",
+        "TeslaCam/RecentClips/2026-11-28_17-40-00-front.mp4",
+    ];
+    erwartet.sort();
+    let mut rest = rest;
+    rest.sort();
+    assert_eq!(rest, erwartet);
+    // leerer Tesla-Ereignisordner ist weg, Kameraordner bleiben
+    assert!(!karte.join("TeslaCam/SavedClips/2026-11-28_23-59-30").exists());
+    assert!(karte.join("TeslaCam/SavedClips").is_dir() && karte.join("DCIM/Movie/RO").is_dir());
+    // Bibliothek unberührt (bis auf die verfälschte Kopie)
+    assert_eq!(abbild(&bib).len(), 8);
+}
+
+/// Begleitdateien auf die Karte (Opt-in): nur neben Videos mit Telemetrie, nur wo noch keine liegt.
+#[test]
+fn begleitdateien_auf_die_karte() {
+    let o = ordner("begleit");
+    let karte = o.0.join("karte");
+    let clip = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdaten/novatek_a119s.mp4");
+    let ziel = karte.join("DCIM/Movie/2026_1128_174206_0001F.MP4");
+    std::fs::create_dir_all(ziel.parent().unwrap()).unwrap();
+    std::fs::copy(&clip, &ziel).unwrap();
+    datei(&karte, "DCIM/Movie/2026_1128_174306_0002F.MP4", 500); // ohne Telemetrie
+    datei(&karte, "DCIM/Movie/2026_1128_174206_0001R.MP4", 500); // Heck: keine Telemetrie erwartet
+    let offen = ohne_begleitdatei(&karte);
+    assert_eq!(offen.len(), 2, "{offen:?}");
+    let b = begleitdateien_schreiben(&offen, &AtomicBool::new(false), &mut |_, _| {});
+    assert!(b.fehler.is_empty(), "{:?}", b.fehler);
+    assert_eq!((b.dateien.len(), b.uebersprungen), (1, 1));
+    let geschrieben = karte.join("DCIM/Movie/2026_1128_174206_0001F.MP4.gps.json");
+    assert!(std::fs::read_to_string(&geschrieben).unwrap().contains("points"));
+    // zweiter Lauf: nur noch das Video ohne Telemetrie
+    assert_eq!(ohne_begleitdatei(&karte).len(), 1);
+}

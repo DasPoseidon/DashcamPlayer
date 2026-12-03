@@ -1180,6 +1180,8 @@ impl App {
         d.profile = profile;
         d.profil = profil;
         d.profil_vorher = self.einstellungen.profil.clone();
+        d.leeren_erlaubt = self.einstellungen.karte_leeren_erlaubt;
+        d.begleit_erlaubt = self.einstellungen.karte_begleitdateien_erlaubt;
         self.import = Some(d);
     }
 
@@ -2314,6 +2316,27 @@ impl App {
                     tr.t("Bibliotheksordner beobachten und neue Dateien einlesen"),
                 );
                 ui.checkbox(&mut e.zuschnitte_zeigen, tr.t("Zuschnitte (Zielordner) als eigene Einträge zeigen"));
+                ui.add_space(8.0);
+                ui.heading(tr.t("Auf die Speicherkarte schreiben"));
+                ui.label(
+                    RichText::new(tr.t(
+                        "Sonst wird die Karte nur gelesen. Beides geschieht nur auf Klick im Fenster „Speicherkarte“.",
+                    ))
+                    .weak()
+                    .small(),
+                );
+                ui.checkbox(
+                    &mut e.karte_leeren_erlaubt,
+                    tr.t("Gesicherte Aufnahmen nach dem Import von der Karte löschen erlauben"),
+                )
+                .on_hover_text(tr.t(
+                    "Nur Dateien, die unverändert in der Bibliothek liegen – jede wird vorher erneut gegen ihre Kopie geprüft. Ungesicherte Aufnahmen bleiben immer.",
+                ));
+                ui.checkbox(
+                    &mut e.karte_begleitdateien_erlaubt,
+                    tr.t("Begleitdateien mit der Telemetrie auf die Karte schreiben erlauben"),
+                )
+                .on_hover_text(tr.t("Kleine .gps.json-Dateien neben den Videos, nur wo noch keine liegt."));
                 ui.add_space(8.0);
                 ui.heading(tr.t("Fahrten"));
                 ui.horizontal(|ui| {

@@ -93,4 +93,5 @@ Server-Bausteine (z. B. tusd) können das.
   Zwischenspeicher (`einsenden/`, nur die jeweils letzte bleibt liegen) in Originalgröße, mit Ton, sofern das
   Original welchen hat; gesendet bzw. zum Anhängen genannt wird dann sie. In die Videodatei eingebettete Telemetrie
   geht dabei verloren, die Begleitdatei wird weiter mitgesendet, wenn der Kanal sie will.
-- Noch offen: automatisches Erkennen über einen Blur-Dienst, YouTube (OAuth), Erweiterungen per WASM (Spike S5).
+- Noch offen: Erweiterungen per WASM (Spike S5); ganz zuletzt Markierungen zwischen zwei Zeitpunkten mitführen.
+  YouTube ist gestrichen.

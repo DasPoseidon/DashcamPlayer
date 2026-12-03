@@ -31,7 +31,7 @@ kein Zusammenhang. Ziel ist ein **Player für Dashcam-Material**, der
 | Rolle | Beschreibung |
 |---|---|
 | **Nutzer** | jeder Fahrer mit Dashcam (öffentliches Programm); sichtet, filtert, schneidet, legt ab, sendet ein |
-| **Kanal** | Empfänger einer Einsendung (Einsende-App des Autors, anderes Webformular, eigener YouTube-Kanal) |
+| **Kanal** | Empfänger einer Einsendung (Einsende-App des Autors, anderes Webformular, Upload-Dienst, E-Mail) |
 | **Andere Anwendungen** | nutzen den öffentlichen Kern (z. B. eine private Anwendung des Autors); der Player hängt von keiner ab |
 | **System** | Einlesen, Proxies, Erkennung im Hintergrund – jeweils abschaltbar (L-17) |
 
@@ -49,7 +49,8 @@ kein Zusammenhang. Ziel ist ein **Player für Dashcam-Material**, der
 - L-0.2 **Video nativ:** Die Wiedergabe läuft über native, hardwarebeschleunigte Dekodierung – nicht über
   ein Browser-`<video>` in einer Webview.
 - L-0.3 **Originale sind unantastbar.** Das Programm verändert, verschiebt oder löscht Originaldateien nie
-  ohne ausdrückliche Bestätigung im Einzelfall. Speicherkarten werden nur gelesen (Ausnahme L-2.6).
+  ohne ausdrückliche Bestätigung im Einzelfall. Speicherkarten werden nur gelesen – Ausnahmen nur nach
+  ausdrücklichem Einschalten: Karte leeren (L-2.12) und Begleitdateien auf die Karte (L-1.6).
 - L-0.4 **Lokal zuerst.** Keine Cloud, kein Konto. Netzzugriffe (Kartenkacheln, Ortsnamen, Tempolimits,
   Einsendung) nur mit Zustimmung und einzeln abschaltbar; ohne Netz bleibt alles außer diesen Teilen benutzbar.
 - L-0.5 **Jede Automatik ist abschaltbar.** Alles, was ohne ausdrücklichen Klick läuft, hat einen eigenen
@@ -75,7 +76,8 @@ kein Zusammenhang. Ziel ist ein **Player für Dashcam-Material**, der
 - L-1.5 Wird ein Auswerter verbessert, liest das Programm **nur die betroffenen Daten** neu – automatisch im
   Hintergrund (abschaltbar) oder auf Knopfdruck.
 - L-1.6 Telemetrie wird zusätzlich als **Begleitdatei neben dem Clip** abgelegt (`.gps.json`, bestehendes Format 1),
-  sofern der Ordner beschreibbar ist und der Nutzer das nicht abgeschaltet hat. Auf Speicherkarten nie.
+  sofern der Ordner beschreibbar ist und der Nutzer das nicht abgeschaltet hat. Auf Speicherkarten nur, wenn
+  ausdrücklich eingeschaltet, und auf Klick (nur wo noch keine Begleitdatei liegt).
 - L-1.7 Einlesen läuft im Hintergrund, mit Fortschritt, **abbrechbar und fortsetzbar**; die Bibliothek ist
   währenddessen benutzbar.
 
@@ -232,15 +234,17 @@ gesichert hat, lässt sich auf der Karte durchsehen und **nachsichern**.*
   Zuschnitt-Versatz und der Telemetrie-Begleitdatei (Letzteres erfordert eine kleine Erweiterung auf der
   Empfängerseite).
 - L-14.3 Weitere Integrationstypen: einfaches Webformular (beschrieben per Konfigurationsdatei, ohne Code),
-  E-Mail, eigener YouTube-Kanal (Hochladen per Anmeldung).
+  wiederaufnehmbarer Upload (tus), E-Mail. *(Gestrichen 2026-12-03: Hochladen auf einen eigenen YouTube-Kanal.)*
 - L-14.4 Vor dem Senden: **Bedingungen des Kanals anzeigen und bestätigen**; die bestätigte Version wird gespeichert.
 - L-14.5 Vor dem Hochladen prüft die Integration die Vorgaben des Kanals (Länge, Größe, Format) und meldet
   Probleme verständlich.
 - L-14.6 Angaben (Name, E-Mail, anonym, Ort, Wünsche, Gewinnspiel) werden **je Kanal gemerkt** und vorbelegt.
 - L-14.7 **Einsendehistorie:** was wann wohin, mit Status/Quittung.
 - L-14.8 Nichts wird ohne ausdrücklichen Klick gesendet. Abbrüche sind wiederaufnehmbar.
-- L-14.9 Optional vor dem Senden **anonymisieren** (Kennzeichen/Gesichter) – über einen vorhandenen
-  Blur-Dienst des Nutzers; dafür wird neu kodiert, der Nutzer wird darauf hingewiesen.
+- L-14.9 Optional vor dem Senden **anonymisieren** (Kennzeichen/Gesichter): die Markierungen (L-15.2) werden
+  lokal verpixelt, ohne fremden Dienst; dafür wird neu kodiert, der Nutzer wird darauf hingewiesen.
+  *(Letzte Priorität: Markierungen eines Objekts zwischen zwei Zeitpunkten mitführen, damit sich bewegende
+  Kennzeichen mit wenigen Markierungen abgedeckt sind – siehe Projektplan §6.)*
 
 ### L-15 Lesezeichen, Notizen, Tags
 - L-15.1 Lesezeichen an Zeitpunkten, Notizen und Tags an Fahrten, Gruppen und Zeitpunkten.
@@ -363,7 +367,8 @@ Zweite Stufe (Vorschlag): BlackVue (NMEA-Begleitdatei), GoPro (GPMF), 70mai, Thi
 - Kein Cloud-Speicher, kein Konto.
 - Kein Kamera-Zeitabgleich per Audio-Kreuzkorrelation (setzt mehrere unabhängige Dashcams voraus).
 - Kein Vorfallbericht als PDF.
-- Keine automatische Objekterkennung als Hauptfunktion (nur Anonymisieren über einen externen Dienst, L-14.9).
+- Keine automatische Objekterkennung als Hauptfunktion (Anonymisieren über von Hand gesetzte Markierungen, L-14.9).
+- Kein Hochladen auf YouTube (gestrichen 2026-12-03).
 
 ## 9. Getroffene Entscheidungen
 
@@ -379,6 +384,10 @@ Zweite Stufe (Vorschlag): BlackVue (NMEA-Begleitdatei), GoPro (GPMF), 70mai, Thi
 | 2026-12-01 | Import: standardmäßig nur gesicherte Aufnahmen; Ungesichertes auf der Karte durchsehen und nachsichern. |
 | 2026-12-01 | Langzeitziel Android: Import über das WLAN der Kamera. |
 | 2026-12-01 | Player und Kern sind öffentlich, AGPL-3.0-or-later. |
+| 2026-12-03 | YouTube-Upload gestrichen. |
+| 2026-12-03 | Auf die Speicherkarte schreiben nur als ausdrückliches Opt-in: Karte leeren (L-2.12) und Begleitdateien (L-1.6). |
+| 2026-12-03 | Anonymisieren lokal über Markierungen (L-14.9) statt über einen Blur-Dienst; Mitführen der Markierungen als letzte Priorität. |
+| 2026-12-03 | Katalog: kein SQLite – der Analyse-Zwischenspeicher je Datei (JSON nach Inhalt) bleibt, siehe Projektplan §3. |
 
 ## 10. Offen
 

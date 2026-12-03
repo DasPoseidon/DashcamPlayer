@@ -1,7 +1,8 @@
 //! Import-Fenster: Speicherkarte durchsehen oder gesicherte Aufnahmen in die Bibliothek kopieren (L-2).
-//! Kartensuche im Hintergrund (abschaltbar). Auf die Karte wird nie geschrieben.
+//! Kartensuche im Hintergrund (abschaltbar). Auf die Karte wird nur geschrieben, wenn es in den Einstellungen
+//! ausdrücklich erlaubt ist, und nur auf Klick: Karte leeren (L-2.12, mit Rückfrage) und Begleitdateien schreiben.
 
-use dp_import::{Bericht, Fortschritt, Karte, Kartenart, Optionen, Plan, Schaetzung, Struktur};
+use dp_import::{Bericht, Fortschritt, Karte, KartenBericht, Kartenart, Kopie, Optionen, Plan, Schaetzung, Struktur};
 use dp_l10n::Uebersetzer;
 use egui::{Color32, RichText};
 use std::path::{Path, PathBuf};
@@ -76,6 +77,34 @@ enum Schritt {
     Fertig(Bericht),
 }
 
+/// Schreiben auf die Karte (nur nach Opt-in).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Aktion {
+    Leeren,
+    Begleitdateien,
+}
+
+enum KartenSchritt {
+    Stand(usize, usize),
+    Fertig(KartenBericht),
+}
+
+enum Schreiben {
+    /// Was gelöscht würde, wird gesucht (liest nur).
+    Suchen(Receiver<Vec<Kopie>>),
+    /// Rückfrage vor dem Löschen.
+    Rueckfrage(Vec<Kopie>),
+    Laeuft {
+        aktion: Aktion,
+        rx: Receiver<KartenSchritt>,
+        stand: (usize, usize),
+    },
+    Fertig {
+        aktion: Aktion,
+        bericht: KartenBericht,
+    },
+}
+
 /// Was das Fenster von der App möchte.
 pub enum Wunsch {
     /// Ordner (Karte oder Bibliothek) im Player öffnen.
@@ -123,12 +152,18 @@ pub struct Dialog {
     vorschlaege: Option<Vec<dp_bibliothek::nachsichern::Vorschlag>>,
     vorschlaege_rx: Option<Receiver<Vec<dp_bibliothek::nachsichern::Vorschlag>>>,
     vorschlaege_halt: Arc<AtomicBool>,
+    /// In den Einstellungen ausdrücklich erlaubt.
+    pub leeren_erlaubt: bool,
+    pub begleit_erlaubt: bool,
+    schreiben: Option<Schreiben>,
+    schreiben_halt: Arc<AtomicBool>,
 }
 
 impl Drop for Dialog {
     fn drop(&mut self) {
         // Suche im Hintergrund beenden, wenn das Fenster zugeht
         self.vorschlaege_halt.store(true, Ordering::Relaxed);
+        self.schreiben_halt.store(true, Ordering::Relaxed);
     }
 }
 
@@ -164,6 +199,190 @@ impl Dialog {
             vorschlaege: None,
             vorschlaege_rx: None,
             vorschlaege_halt: Arc::new(AtomicBool::new(false)),
+            leeren_erlaubt: false,
+            begleit_erlaubt: false,
+            schreiben: None,
+            schreiben_halt: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    /// Läuft gerade etwas auf der Karte (Suche oder Schreiben)?
+    fn schreiben_laeuft(&self) -> bool {
+        matches!(self.schreiben, Some(Schreiben::Suchen(_) | Schreiben::Laeuft { .. }))
+    }
+
+    fn schreiben_pruefen(&mut self) {
+        match &mut self.schreiben {
+            Some(Schreiben::Suchen(rx)) => {
+                if let Ok(v) = rx.try_recv() {
+                    self.schreiben = Some(if v.is_empty() {
+                        Schreiben::Fertig { aktion: Aktion::Leeren, bericht: KartenBericht::default() }
+                    } else {
+                        Schreiben::Rueckfrage(v)
+                    });
+                }
+            }
+            Some(Schreiben::Laeuft { aktion, rx, stand }) => {
+                let aktion = *aktion;
+                while let Ok(s) = rx.try_recv() {
+                    match s {
+                        KartenSchritt::Stand(i, n) => *stand = (i, n),
+                        KartenSchritt::Fertig(bericht) => {
+                            self.schreiben = Some(Schreiben::Fertig { aktion, bericht });
+                            return;
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Löschbare suchen: gesicherte Aufnahmen, die schon in der Bibliothek liegen.
+    fn loeschbare_suchen(&mut self, ctx: &egui::Context) {
+        let Some(ziel) = self.ziel.clone() else { return };
+        let optionen = Optionen {
+            nur_gesicherte: true,
+            telemetrie_ungesichert: false,
+            struktur: self.struktur,
+            ohne_telemetrie: None,
+        };
+        let (karte, ctx) = (self.karte.pfad.clone(), ctx.clone());
+        let (tx, rx) = channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(dp_import::loeschbare(&dp_import::planen(&karte, &ziel, &optionen)));
+            ctx.request_repaint();
+        });
+        self.schreiben = Some(Schreiben::Suchen(rx));
+    }
+
+    fn schreiben_starten(&mut self, ctx: &egui::Context, aktion: Aktion, loeschen: Vec<Kopie>) {
+        let (tx, rx) = channel();
+        self.schreiben_halt.store(false, Ordering::Relaxed);
+        let (halt, karte, ctx) = (self.schreiben_halt.clone(), self.karte.pfad.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let mut melden = |i, n| {
+                let _ = tx.send(KartenSchritt::Stand(i, n));
+                ctx.request_repaint();
+            };
+            let b = match aktion {
+                Aktion::Leeren => dp_import::leeren(&karte, &loeschen, &halt, &mut melden),
+                Aktion::Begleitdateien => {
+                    let videos = dp_import::ohne_begleitdatei(&karte);
+                    dp_import::begleitdateien_schreiben(&videos, &halt, &mut melden)
+                }
+            };
+            let _ = tx.send(KartenSchritt::Fertig(b));
+            ctx.request_repaint();
+        });
+        self.schreiben = Some(Schreiben::Laeuft { aktion, rx, stand: (0, 0) });
+    }
+
+    /// Abschnitt „Auf die Karte schreiben“ – nur, wenn in den Einstellungen erlaubt.
+    fn schreiben_zeigen(&mut self, ui: &mut egui::Ui, tr: &Uebersetzer, import_laeuft: bool) {
+        if !self.leeren_erlaubt && !self.begleit_erlaubt {
+            return;
+        }
+        ui.separator();
+        ui.label(RichText::new(tr.t("Auf die Karte schreiben")).strong());
+        let frei =
+            !import_laeuft && !self.schreiben_laeuft() && !matches!(self.schreiben, Some(Schreiben::Rueckfrage(_)));
+        let mut aktion = None;
+        ui.horizontal(|ui| {
+            if self.leeren_erlaubt
+                && ui
+                    .add_enabled(frei && self.ziel.is_some(), egui::Button::new(tr.t("Karte leeren …")))
+                    .on_hover_text(tr.t(
+                        "Gesicherte Aufnahmen löschen, die schon unverändert in der Bibliothek liegen. Ungesicherte bleiben.",
+                    ))
+                    .clicked()
+            {
+                aktion = Some(Aktion::Leeren);
+            }
+            if self.begleit_erlaubt
+                && ui
+                    .add_enabled(frei, egui::Button::new(tr.t("Begleitdateien schreiben")))
+                    .on_hover_text(tr.t("Telemetrie als .gps.json neben die Videos, nur wo noch keine liegt."))
+                    .clicked()
+            {
+                aktion = Some(Aktion::Begleitdateien);
+            }
+        });
+        match aktion {
+            Some(Aktion::Leeren) => self.loeschbare_suchen(ui.ctx()),
+            Some(Aktion::Begleitdateien) => self.schreiben_starten(ui.ctx(), Aktion::Begleitdateien, Vec::new()),
+            None => {}
+        }
+        let mut weiter = None;
+        match &self.schreiben {
+            None => {}
+            Some(Schreiben::Suchen(_)) => {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(RichText::new(tr.t("Prüft, was schon in der Bibliothek liegt …")).weak());
+                });
+            }
+            Some(Schreiben::Rueckfrage(v)) => {
+                let bytes: u64 = v.iter().map(|k| k.groesse).sum();
+                ui.label(
+                    RichText::new(
+                        tr.tn("{n} Datei ({g}) von der Karte löschen?", "{n} Dateien ({g}) von der Karte löschen?", v.len())
+                            .replace("{g}", &tr.groesse(bytes))
+                            + " "
+                            + tr.t("Jede wird vorher noch einmal gegen ihre Kopie in der Bibliothek geprüft; gelöscht ist endgültig."),
+                    )
+                    .color(fb(ui, ORANGE)),
+                );
+                ui.horizontal(|ui| {
+                    if ui.button(RichText::new(tr.t("Endgültig löschen")).strong()).clicked() {
+                        weiter = Some(true);
+                    }
+                    if ui.button(tr.t("Abbrechen")).clicked() {
+                        weiter = Some(false);
+                    }
+                });
+            }
+            Some(Schreiben::Laeuft { stand: (i, n), .. }) => {
+                ui.horizontal(|ui| {
+                    let anteil = if *n > 0 { *i as f32 / *n as f32 } else { 0.0 };
+                    ui.add(egui::ProgressBar::new(anteil).desired_width(300.0).text(format!("{i} / {n}")));
+                    if ui.button(tr.t("Abbrechen")).clicked() {
+                        self.schreiben_halt.store(true, Ordering::Relaxed);
+                    }
+                });
+            }
+            Some(Schreiben::Fertig { aktion, bericht: b }) => {
+                let farbe = fb(ui, if b.fehler.is_empty() && !b.abgebrochen { GRUEN } else { ORANGE });
+                let text = match aktion {
+                    Aktion::Leeren if b.dateien.is_empty() && b.fehler.is_empty() && !b.abgebrochen => {
+                        tr.t("Nichts zu löschen – keine gesicherte Aufnahme liegt schon in der Bibliothek.").to_owned()
+                    }
+                    Aktion::Leeren => tr
+                        .tn("{n} Datei gelöscht ({g} frei).", "{n} Dateien gelöscht ({g} frei).", b.dateien.len())
+                        .replace("{g}", &tr.groesse(b.bytes)),
+                    Aktion::Begleitdateien => {
+                        tr.tn("{n} Begleitdatei geschrieben", "{n} Begleitdateien geschrieben", b.dateien.len())
+                            + ", "
+                            + &tr.tn("{n} Video ohne Telemetrie.", "{n} Videos ohne Telemetrie.", b.uebersprungen)
+                    }
+                };
+                ui.label(RichText::new(text).color(farbe));
+                if b.abgebrochen {
+                    ui.label(RichText::new(tr.t("Abgebrochen.")).color(fb(ui, ORANGE)));
+                }
+                for (p, e) in b.fehler.iter().take(8) {
+                    ui.label(RichText::new(format!("{}: {e}", p.display())).color(fb(ui, ROT)).small());
+                }
+            }
+        }
+        match weiter {
+            Some(true) => {
+                if let Some(Schreiben::Rueckfrage(v)) = self.schreiben.take() {
+                    self.schreiben_starten(ui.ctx(), Aktion::Leeren, v);
+                }
+            }
+            Some(false) => self.schreiben = None,
+            None => {}
         }
     }
 
@@ -335,6 +554,7 @@ impl Dialog {
 
     pub fn zeigen(&mut self, ctx: &egui::Context, tr: &Uebersetzer) -> Option<Wunsch> {
         self.pruefen();
+        self.schreiben_pruefen();
         // Schätzung einmal im Hintergrund (liest nur Verzeichnisse)
         if self.schaetzung.is_none() && self.schaetzung_rx.is_none() {
             let (tx, rx) = channel();
@@ -355,7 +575,7 @@ impl Dialog {
         }
         let mut wunsch = None;
         let mut offen = self.offen;
-        let laeuft = self.lauf.is_some();
+        let laeuft = self.lauf.is_some() || self.schreiben_laeuft();
         let mut starten = false;
         egui::Window::new(tr.t("Speicherkarte"))
             .open(&mut offen)
@@ -456,7 +676,7 @@ impl Dialog {
                 {
                     self.planen(ctx);
                 }
-                if laeuft && self.plan.is_none() {
+                if self.lauf.is_some() && self.plan.is_none() {
                     ui.spinner();
                 }
                 if let Some(p) = &self.plan {
@@ -504,7 +724,7 @@ impl Dialog {
                         {
                             starten = true;
                         }
-                        if laeuft && ui.button(tr.t("Abbrechen")).clicked() {
+                        if self.lauf.is_some() && ui.button(tr.t("Abbrechen")).clicked() {
                             self.abbrechen.store(true, Ordering::Relaxed);
                         }
                     });
@@ -563,11 +783,12 @@ impl Dialog {
                         }
                     });
                 }
+                self.schreiben_zeigen(ui, tr, laeuft);
             });
         if starten {
             self.importieren(ctx);
         }
-        if laeuft || starten {
+        if laeuft || starten || self.schreiben_laeuft() {
             offen = true;
         }
         self.offen = offen;

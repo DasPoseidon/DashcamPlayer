@@ -1825,3 +1825,75 @@ msgstr "Cancelled – “Resume” continues from this point."
 
 msgid "Angefangen {zeit} – geht an der abgebrochenen Stelle weiter."
 msgstr "Started {zeit} – continues where it stopped."
+
+msgid "Auf die Speicherkarte schreiben"
+msgstr "Writing to the memory card"
+
+msgid "Sonst wird die Karte nur gelesen. Beides geschieht nur auf Klick im Fenster „Speicherkarte“."
+msgstr "Otherwise the card is only read. Both happen only on click in the “Memory card” window."
+
+msgid "Gesicherte Aufnahmen nach dem Import von der Karte löschen erlauben"
+msgstr "Allow deleting protected recordings from the card after import"
+
+msgid "Nur Dateien, die unverändert in der Bibliothek liegen – jede wird vorher erneut gegen ihre Kopie geprüft. Ungesicherte Aufnahmen bleiben immer."
+msgstr "Only files that are unchanged in the library – each is checked against its copy again first. Unprotected recordings always stay."
+
+msgid "Begleitdateien mit der Telemetrie auf die Karte schreiben erlauben"
+msgstr "Allow writing companion files with telemetry to the card"
+
+msgid "Kleine .gps.json-Dateien neben den Videos, nur wo noch keine liegt."
+msgstr "Small .gps.json files next to the videos, only where none exists yet."
+
+msgid "Auf die Karte schreiben"
+msgstr "Write to the card"
+
+msgid "Karte leeren …"
+msgstr "Empty card …"
+
+msgid "Gesicherte Aufnahmen löschen, die schon unverändert in der Bibliothek liegen. Ungesicherte bleiben."
+msgstr "Delete protected recordings that are already unchanged in the library. Unprotected ones stay."
+
+msgid "Begleitdateien schreiben"
+msgstr "Write companion files"
+
+msgid "Telemetrie als .gps.json neben die Videos, nur wo noch keine liegt."
+msgstr "Telemetry as .gps.json next to the videos, only where none exists yet."
+
+msgid "Prüft, was schon in der Bibliothek liegt …"
+msgstr "Checking what is already in the library …"
+
+
+msgid "Endgültig löschen"
+msgstr "Delete permanently"
+
+msgid "Nichts zu löschen – keine gesicherte Aufnahme liegt schon in der Bibliothek."
+msgstr "Nothing to delete – no protected recording is in the library yet."
+
+
+
+msgid "{n} Datei ({g}) von der Karte löschen?"
+msgstr "Delete {n} file ({g}) from the card?"
+
+msgid "{n} Dateien ({g}) von der Karte löschen?"
+msgstr "Delete {n} files ({g}) from the card?"
+
+msgid "Jede wird vorher noch einmal gegen ihre Kopie in der Bibliothek geprüft; gelöscht ist endgültig."
+msgstr "Each is checked against its copy in the library once more first; deletion is permanent."
+
+msgid "{n} Datei gelöscht ({g} frei)."
+msgstr "{n} file deleted ({g} freed)."
+
+msgid "{n} Dateien gelöscht ({g} frei)."
+msgstr "{n} files deleted ({g} freed)."
+
+msgid "{n} Begleitdatei geschrieben"
+msgstr "{n} companion file written"
+
+msgid "{n} Begleitdateien geschrieben"
+msgstr "{n} companion files written"
+
+msgid "{n} Video ohne Telemetrie."
+msgstr "{n} video without telemetry."
+
+msgid "{n} Videos ohne Telemetrie."
+msgstr "{n} videos without telemetry."

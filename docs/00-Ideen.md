@@ -71,7 +71,7 @@ Die Kombination, die es **nirgends** gibt:
 | F6 | Filter nach Fahrt, Tag, Ort | L-8 |
 | F7 | Verlustfreier Zuschnitt zum Ablegen | L-13 |
 | F8 | Automatischer Import von der Speicherkarte – nur Gesichertes, Nachsichern möglich | L-2 |
-| F9 | Einsendung an YouTube-Kanäle, Integrationen nachrüstbar | L-14 |
+| F9 | Einsendung an Kanäle, Integrationen nachrüstbar (YouTube gestrichen 2026-12-03) | L-14 |
 | F10 | Mehrsprachige Oberfläche | L-18 |
 
 ### 2.2 Vorschläge und was daraus wurde

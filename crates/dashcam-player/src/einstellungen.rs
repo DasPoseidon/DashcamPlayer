@@ -29,6 +29,10 @@ pub struct Einstellungen {
     pub import_telemetrie: bool,
     /// Ordnerstruktur beim Import (L-2.8): `tag`, `monat` oder `karte`.
     pub import_struktur: String,
+    /// Ausdrücklich erlaubt: gesicherte, geprüft kopierte Aufnahmen von der Karte löschen (L-2.12, mit Rückfrage).
+    pub karte_leeren_erlaubt: bool,
+    /// Ausdrücklich erlaubt: Begleitdateien (`.gps.json`) neben die Videos auf der Karte schreiben.
+    pub karte_begleitdateien_erlaubt: bool,
     /// Kartenkacheln aus dem Internet laden – nur nach Zustimmung (L-0.4).
     pub online_karte: bool,
     /// Geladene Offline-Karte verwenden (statt der Online-Karte).
@@ -119,6 +123,8 @@ impl Default for Einstellungen {
             import_nur_gesicherte: true,
             import_telemetrie: true,
             import_struktur: "tag".into(),
+            karte_leeren_erlaubt: false,
+            karte_begleitdateien_erlaubt: false,
             online_karte: false,
             offline_karte: true,
             offline_radius_m: 2000.0,
