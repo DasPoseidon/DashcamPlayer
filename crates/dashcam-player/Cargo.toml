@@ -11,11 +11,11 @@ publish.workspace = true
 [features]
 default = ["ffmpeg", "online-karte", "ton"]
 # Videodateien über FFmpeg dekodieren (ohne: nur Demo mit Testbild)
-ffmpeg = ["dp-wiedergabe/ffmpeg", "dep:dp-schnitt"]
+ffmpeg = ["dp-wiedergabe/ffmpeg", "dep:dp-schnitt", "dp-export/ffmpeg"]
 # Ton der Hauptperspektive ausgeben (unter Linux mit ALSA)
 ton = ["ffmpeg", "dp-wiedergabe/ton"]
 # FFmpeg statisch einbinden – die portable Windows-EXE aus einem Stück (siehe docs/07-Release.md)
-ffmpeg-statisch = ["ffmpeg", "dp-wiedergabe/statisch", "dp-schnitt/statisch"]
+ffmpeg-statisch = ["ffmpeg", "dp-wiedergabe/statisch", "dp-schnitt/statisch", "dp-export/statisch"]
 # Kartenkacheln aus dem Netz laden (Online-Karte)
 online-karte = ["dp-kacheln/netz", "dp-tempolimit/netz", "dp-vektorkarte/netz", "dp-einsendung/netz"]
 # Android (NativeActivity) – genutzt von crates/dashcam-player-android
@@ -37,6 +37,7 @@ dp-tempolimit = { workspace = true, default-features = false }
 dp-vektorkarte = { workspace = true, default-features = false }
 dp-einsendung = { workspace = true, default-features = false }
 dp-schnitt = { workspace = true, optional = true }
+dp-export.workspace = true
 dc-begleit.workspace = true
 dc-heuristik.workspace = true
 dc-format.workspace = true

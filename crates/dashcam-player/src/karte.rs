@@ -28,7 +28,7 @@ const VERLAUF: [(f64, [u8; 3]); 5] = [
     (120.0, [255, 107, 92]),
 ];
 
-fn farbe_dunkel(kmh: Option<f64>) -> Color32 {
+pub fn farbe_dunkel(kmh: Option<f64>) -> Color32 {
     let v = kmh.unwrap_or(0.0).max(0.0);
     let i = VERLAUF.partition_point(|(ab, _)| *ab <= v);
     let rgb = match (VERLAUF.get(i.wrapping_sub(1)), VERLAUF.get(i)) {

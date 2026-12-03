@@ -845,6 +845,7 @@ dependencies = [
  "dirs",
  "dp-bibliothek",
  "dp-einsendung",
+ "dp-export",
  "dp-import",
  "dp-kacheln",
  "dp-l10n",
@@ -1040,6 +1041,17 @@ dependencies = [
  "serde",
  "serde_json",
  "ureq",
+]
+
+[[package]]
+name = "dp-export"
+version = "0.1.0"
+dependencies = [
+ "ab_glyph",
+ "dp-wiedergabe",
+ "epaint_default_fonts",
+ "ffmpeg-next",
+ "tiny-skia",
 ]
 
 [[package]]

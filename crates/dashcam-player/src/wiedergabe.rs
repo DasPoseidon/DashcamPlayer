@@ -7,7 +7,6 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 /// Größte Bildbreite für die Wiedergabe (Proxy-Gedanke: mehrere Perspektiven gleichzeitig flüssig).
-#[cfg(feature = "ffmpeg")]
 pub const MAX_BREITE: u32 = 1280;
 
 pub struct Perspektive {
@@ -50,7 +49,8 @@ enum Ton {
     Fehler(String),
 }
 
-fn oeffnen(q: &Quelle, hardware: bool) -> Result<Box<dyn Dekoder>, Fehler> {
+/// Dekoder für eine Quelle; Bilder höchstens `max_breite` breit (ohne FFmpeg ungenutzt).
+pub fn oeffnen(q: &Quelle, hardware: bool, max_breite: u32) -> Result<Box<dyn Dekoder>, Fehler> {
     match q {
         Quelle::Testbild { farbe, breite, hoehe, bilder_je_s } => {
             Ok(Box::new(Testbild::neu(*breite, *hoehe, *bilder_je_s, 1e9, *farbe)))
@@ -58,11 +58,11 @@ fn oeffnen(q: &Quelle, hardware: bool) -> Result<Box<dyn Dekoder>, Fehler> {
         Quelle::NurTelemetrie(p) => Err(Fehler(format!("{}: nur Telemetrie", p.display()))),
         #[cfg(feature = "ffmpeg")]
         Quelle::Datei(p) => {
-            Ok(Box::new(dp_wiedergabe::ffmpeg::FfmpegDekoder::oeffnen_mit(p, Some(MAX_BREITE), hardware)?))
+            Ok(Box::new(dp_wiedergabe::ffmpeg::FfmpegDekoder::oeffnen_mit(p, Some(max_breite), hardware)?))
         }
         #[cfg(not(feature = "ffmpeg"))]
         Quelle::Datei(p) => {
-            let _ = hardware;
+            let _ = (hardware, max_breite);
             Err(Fehler(format!("{}: ohne FFmpeg gebaut", p.display())))
         }
     }
@@ -96,7 +96,8 @@ impl Wiedergabe {
                 let (b, h) = (u32::from(a.breite).max(2), u32::from(a.hoehe).max(2));
                 let fps = a.bilder_je_s.unwrap_or(30.0);
                 let strom = Strom::starten(move || {
-                    let k = Kette::neu(&teile, (b, h, fps), Box::new(move |i| oeffnen(&quellen[i], hardware)));
+                    let k =
+                        Kette::neu(&teile, (b, h, fps), Box::new(move |i| oeffnen(&quellen[i], hardware, MAX_BREITE)));
                     Ok(Box::new(k) as Box<dyn Dekoder>)
                 });
                 Some(Perspektive {

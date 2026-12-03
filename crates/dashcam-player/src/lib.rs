@@ -24,6 +24,7 @@ mod pfade;
 mod profile;
 mod texte;
 mod tonsignale;
+mod videoexport;
 mod vorschlaege;
 mod wiedergabe;
 mod zeitleiste;

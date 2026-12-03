@@ -92,6 +92,7 @@ pub struct App {
     /// In- und Out-Punkt (s ab Fahrtbeginn).
     marken: (Option<f64>, Option<f64>),
     zuschnitt: Option<zuschnitt::Dialog>,
+    videoexport: Option<crate::videoexport::Dialog>,
     /// Bibliothek filtern: nur dieser Tag (Tage seit 1970), nur gesicherte Fahrten.
     filter: dp_bibliothek::filter::Filter,
     /// Filter „nur im Kartenausschnitt“ (der Ausschnitt kommt jedes Bild aus der Karte).
@@ -259,6 +260,7 @@ impl App {
             stand_lauf: None,
             marken: (None, None),
             zuschnitt: None,
+            videoexport: None,
             filter: Default::default(),
             filter_ausschnitt: false,
             kalender: None,
@@ -626,6 +628,24 @@ impl App {
         self.maximiert = None;
         self.marken = self.start.marken.map_or((None, None), |(a, b)| (Some(a), Some(b)));
         self.zuschnitt = None;
+        self.videoexport = None;
+        if self.start.fenster.as_deref() == Some("videoexport")
+            && let (Some(b), Some((von, bis))) = (&self.bibliothek, self.start.marken)
+        {
+            self.videoexport = Some(crate::videoexport::Dialog::neu(
+                b,
+                &b.fahrten[i],
+                von,
+                bis,
+                crate::videoexport::Vorgaben {
+                    wahl: self.einstellungen.videoexport.clone(),
+                    ausrichtung: &self.einstellungen.ausrichtung,
+                    markierungen: &self.markierungen.alle,
+                    perspektiven: self.einstellungen.perspektiven.clone(),
+                    meilen: self.einstellungen.meilen,
+                },
+            ));
+        }
         if matches!(self.start.fenster.as_deref(), Some("hier" | "vergleich"))
             && let Some(b) = &self.bibliothek
             && let Some(p) = b.fahrten[i].gps.get(20)
@@ -3549,6 +3569,30 @@ impl eframe::App for App {
                                 },
                             ));
                         }
+                        if ui
+                            .add_enabled(
+                                bereich.is_some() && self.videoexport.is_none(),
+                                egui::Button::new(tr.t("Video exportieren …")),
+                            )
+                            .on_hover_text(tr.t("Ausschnitt neu kodiert, mit Einblendungen und mehreren Perspektiven"))
+                            .on_disabled_hover_text(tr.t("Erst In- und Out-Punkt setzen (Out nach In)."))
+                            .clicked()
+                            && let Some((a, b)) = bereich
+                        {
+                            self.videoexport = Some(crate::videoexport::Dialog::neu(
+                                bib,
+                                fahrt,
+                                a,
+                                b,
+                                crate::videoexport::Vorgaben {
+                                    wahl: self.einstellungen.videoexport.clone(),
+                                    ausrichtung: &self.einstellungen.ausrichtung,
+                                    markierungen: &self.markierungen.alle,
+                                    perspektiven: self.einstellungen.perspektiven.clone(),
+                                    meilen: self.einstellungen.meilen,
+                                },
+                            ));
+                        }
                         if self.marken != (None, None) && ui.button(tr.t("Marken löschen")).clicked() {
                             self.marken = (None, None);
                         }
@@ -3676,6 +3720,16 @@ impl eframe::App for App {
                 self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
                 self.zuschnitt = None;
                 self.neu_einlesen = self.einstellungen.zuschnitte_zeigen;
+            }
+        }
+        if let Some(d) = &mut self.videoexport {
+            let bilder: Vec<(Rolle, &dp_wiedergabe::Bild)> =
+                w.perspektiven.iter().filter_map(|p| Some((p.rolle, p.letztes.as_ref()?))).collect();
+            d.zeigen(&ctx, &tr, &bilder, w.zeit(), self.ordner.as_deref());
+            if !d.offen {
+                self.einstellungen.videoexport = d.wahl().clone();
+                self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
+                self.videoexport = None;
             }
         }
         if let Some(z) = sprung {

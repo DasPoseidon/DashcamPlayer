@@ -68,6 +68,8 @@ pub struct Einstellungen {
     /// Ab welcher Stärke G-Spitzen, starkes Bremsen und Ausweichen als Ereignis gelten (L-7).
     pub schwellen: dp_bibliothek::Schwellen,
     pub automatik: Automatik,
+    /// Zuletzt gewählte Einstellungen des Videoexports (L-16.3).
+    pub videoexport: crate::videoexport::Wahl,
 }
 
 /// Was der Player von sich aus tut – jedes einzeln abschaltbar.
@@ -134,6 +136,7 @@ impl Default for Einstellungen {
             max_luecke_s: 300.0,
             schwellen: dp_bibliothek::Schwellen::default(),
             automatik: Automatik::default(),
+            videoexport: crate::videoexport::Wahl::default(),
         }
     }
 }

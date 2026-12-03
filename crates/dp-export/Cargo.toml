@@ -1,0 +1,26 @@
+[package]
+name = "dp-export"
+description = "Videoexport mit Neukodierung: Perspektiven zu einem Bild zusammensetzen, Einblendungen zeichnen, H.264/MPEG-4 schreiben"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+default = ["ffmpeg"]
+# Kodieren und Schreiben über die FFmpeg-Bibliotheken; ohne nur Leinwand und Zusammensetzen (z. B. für die Vorschau)
+ffmpeg = ["dep:ffmpeg-next", "dp-wiedergabe/ffmpeg"]
+# FFmpeg statisch einbinden (portable Windows-EXE)
+statisch = ["ffmpeg", "ffmpeg-next/static"]
+
+[dependencies]
+dp-wiedergabe.workspace = true
+tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }
+ab_glyph = "0.2"
+epaint_default_fonts = "0.38"
+ffmpeg-next = { version = "9", optional = true, default-features = false, features = ["codec", "format", "software-scaling"] }
+
+[lints]
+workspace = true

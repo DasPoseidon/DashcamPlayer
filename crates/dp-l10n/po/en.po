@@ -1670,3 +1670,61 @@ msgstr "Load speed limits for all trips now – then they also work offline."
 
 msgid "Tempolimits vorab {n} von {m}"
 msgstr "Preloading speed limits {n} of {m}"
+
+# Videoexport (L-16.3)
+msgid "Video exportieren"
+msgstr "Export video"
+
+msgid "Video exportieren …"
+msgstr "Export video …"
+
+msgid "Ausschnitt neu kodiert, mit Einblendungen und mehreren Perspektiven"
+msgstr "Re-encode the range with overlays and several views"
+
+msgid "Neu kodiert, Bild für Bild mit Einblendungen – dauert länger als der verlustfreie Zuschnitt."
+msgstr "Re-encoded frame by frame with overlays – takes longer than the lossless trim."
+
+msgid "Anordnung"
+msgstr "Arrangement"
+
+msgid "nebeneinander"
+msgstr "side by side"
+
+msgid "Hauptbild"
+msgstr "Main view"
+
+msgid "Die erste Perspektive groß, die anderen klein darin."
+msgstr "The first view large, the others small inside it."
+
+msgid "Größe"
+msgstr "Size"
+
+msgid "Qualität"
+msgstr "Quality"
+
+msgid "Einblenden"
+msgstr "Overlay"
+
+msgid "Markierungen verpixeln (z. B. Kennzeichen)"
+msgstr "Pixelate markings (e.g. licence plates)"
+
+msgid "{n} Markierung im Ausschnitt"
+msgstr "{n} marking in range"
+
+msgid "{n} Markierungen im Ausschnitt"
+msgstr "{n} markings in range"
+
+msgid "Zieldatei"
+msgstr "Target file"
+
+msgid "Exportieren"
+msgstr "Export"
+
+msgid "Abgebrochen."
+msgstr "Cancelled."
+
+msgid "Gespeichert: {datei} ({n} Bilder, {kodierer})"
+msgstr "Saved: {datei} ({n} frames, {kodierer})"
+
+msgid "Videoexport braucht FFmpeg – in diesem Build nicht enthalten."
+msgstr "Video export needs FFmpeg – not included in this build."
