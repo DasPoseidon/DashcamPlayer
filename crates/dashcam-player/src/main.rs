@@ -36,11 +36,11 @@ fn start() -> Result<Start, String> {
             "--fenster" => s.fenster = Some(
                 a.next()
                     .filter(|f| {
-                        ["einstellungen", "zuschnitt", "import", "hier", "ereignisse", "vergleich", "vorgemerkt", "kalender", "ocr", "einsenden"]
+                        ["einstellungen", "zuschnitt", "import", "hier", "ereignisse", "vergleich", "vorgemerkt", "kalender", "ocr", "einsenden", "gps"]
                             .contains(&f.as_str())
                     })
                     .ok_or(
-                        "--fenster braucht einstellungen, zuschnitt, import, hier, ereignisse, vergleich, vorgemerkt, kalender, ocr oder einsenden",
+                        "--fenster braucht einstellungen, zuschnitt, import, hier, ereignisse, vergleich, vorgemerkt, kalender, ocr, einsenden oder gps",
                     )?,
             ),
             "--online-karte" => s.online_karte = true,

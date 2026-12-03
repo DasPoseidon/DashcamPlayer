@@ -108,26 +108,30 @@ fn telemetrie_aus(r: &Datei, film: &dc_mp4::Film, a: &mut DateiAnalyse) -> Optio
     })
 }
 
+/// HUD nur mit dem Tempo der Spur (Kameras ohne eigene Fahrzeugdaten).
+pub(crate) fn hud_aus_spur(s: &Spur) -> Vec<HudPunkt> {
+    s.punkte
+        .iter()
+        .map(|p| HudPunkt {
+            t_s: p.t_ms as f64 / 1000.0,
+            kmh: p.kmh,
+            gang: None,
+            lenkwinkel: None,
+            blinker_links: false,
+            blinker_rechts: false,
+            bremse: false,
+            autopilot: None,
+        })
+        .collect()
+}
+
 /// Begleitdatei → bereinigte Spur, HUD (falls noch leer) und Ereignisse aus dem Tempo.
 fn aus_begleitung(a: &mut DateiAnalyse, b: &dc_begleit::Begleitdatei) {
     let Some(mut s) = dc_spur::aus_begleitdatei(b, 0, false) else { return };
     dc_spur::position::im_meer_verwerfen(&mut s);
     dc_spur::position::spruenge_verwerfen(&mut s, 2);
     if a.hud.is_empty() {
-        a.hud = s
-            .punkte
-            .iter()
-            .map(|p| HudPunkt {
-                t_s: p.t_ms as f64 / 1000.0,
-                kmh: p.kmh,
-                gang: None,
-                lenkwinkel: None,
-                blinker_links: false,
-                blinker_rechts: false,
-                bremse: false,
-                autopilot: None,
-            })
-            .collect();
+        a.hud = hud_aus_spur(&s);
     }
     let tempo: Vec<(f64, f64)> = a.hud.iter().filter_map(|h| Some((h.t_s, h.kmh?))).collect();
     a.ereignisse.extend(ereignisse::starkes_bremsen(&tempo, ERFASSEN_AB_G.1, 1.0));

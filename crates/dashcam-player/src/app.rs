@@ -94,6 +94,9 @@ pub struct App {
     lesezeichen: Lesezeichenliste,
     /// Notizen zu Fahrten (L-15) und die gerade bearbeitete (Fahrtbeginn, Text).
     fahrtnotizen: crate::notizen::Fahrtnotizen,
+    /// GPS-Korrekturen von Hand (L-5.6) und der offene Dialog dazu.
+    korrekturen: crate::gps_korrektur::Korrekturen,
+    gps_korrektur: Option<crate::gps_korrektur::Dialog>,
     notiz_entwurf: Option<(f64, String)>,
     verworfen: crate::vorschlaege::Verworfen,
     /// Notiz für das nächste Lesezeichen.
@@ -124,8 +127,8 @@ pub struct App {
     schriften: crate::ocr::Schriften,
     /// Im nächsten Bild zu dieser Fahrt und Stelle (s ab Fahrtbeginn) wechseln.
     zur_stelle: Option<(usize, f64)>,
-    /// Nach dem Schließen des Zuschnitt-Dialogs die Liste auffrischen (neue Zuschnitte zeigen).
-    nach_zuschnitt_auffrischen: bool,
+    /// Im nächsten Bild neu einlesen und auffrischen (neue Zuschnitte, OCR-Spur, GPS-Korrektur).
+    neu_einlesen: bool,
     /// Schmale Ansicht (Telefon im Hochformat): welcher Bereich gerade zu sehen ist.
     bereich: Bereich,
     /// Laden der Offline-Karte (Größe ermitteln, dann laden).
@@ -213,6 +216,12 @@ impl App {
                 Lesezeichenliste::pfad()
             }),
             lesezeichen_notiz: String::new(),
+            korrekturen: crate::gps_korrektur::Korrekturen::laden(if start.ohne_einstellungen {
+                None
+            } else {
+                crate::gps_korrektur::Korrekturen::pfad()
+            }),
+            gps_korrektur: None,
             fahrtnotizen: crate::notizen::Fahrtnotizen::laden(if start.ohne_einstellungen {
                 None
             } else {
@@ -234,7 +243,7 @@ impl App {
             limits: None,
             ereignis_filter: [true; 5],
             import: None,
-            nach_zuschnitt_auffrischen: false,
+            neu_einlesen: false,
             zur_stelle: None,
             einsenden: (start.fenster.as_deref() == Some("einsenden")).then(crate::einsenden::Dialog::neu),
             gemerkt: dp_einsendung::gemerkt::Gemerkt::laden(
@@ -404,6 +413,7 @@ impl App {
             telemetrie: a.telemetrie_lesen,
             schwellen: self.einstellungen.schwellen,
             ocr_ordner: crate::ocr::ordner(),
+            korrekturen: self.korrekturen.alle.clone(),
         };
         let zuschnitte = self.zuschnitt_ordner().filter(|z| !ordner.iter().any(|o| z.starts_with(o)));
         let abbrechen = Arc::new(AtomicBool::new(false));
@@ -2101,7 +2111,7 @@ impl eframe::App for App {
                 w.suchen(t);
             }
         }
-        if std::mem::take(&mut self.nach_zuschnitt_auffrischen) && self.einlesen.is_none() {
+        if std::mem::take(&mut self.neu_einlesen) && self.einlesen.is_none() {
             self.auffrischen(&ctx);
         }
         self.tasten(&ctx);
@@ -2334,6 +2344,30 @@ impl eframe::App for App {
                                     }
                                 }
                             });
+                            // Herkunft der Spur (L-5.4/5.5) und Korrektur von Hand (L-5.6)
+                            if !fahrt.gps.is_empty() {
+                                let h = crate::gps_korrektur::herkunft(&tr, bib, fahrt);
+                                ui.horizontal_wrapped(|ui| {
+                                    let mut text = tr.tf("GPS: {q}", &[("q", h.quellen.join(", "))]);
+                                    if h.von_hand {
+                                        text.push_str(&format!(" · {}", tr.t("von Hand korrigiert")));
+                                    }
+                                    let mut l = ui.label(RichText::new(text).weak());
+                                    if !h.hinweise.is_empty() {
+                                        l = l.on_hover_text(h.hinweise.join("\n"));
+                                    }
+                                    let _ = l;
+                                    let echt = bib.clips.iter().any(|c| c.inhalt.is_some());
+                                    if ui
+                                        .add_enabled(echt, egui::Button::new(tr.t("Korrigieren …")).small())
+                                        .on_hover_text(tr.t("Einheit, Versatz und falsche Positionen von Hand korrigieren"))
+                                        .clicked()
+                                    {
+                                        self.gps_korrektur =
+                                            Some(crate::gps_korrektur::Dialog::neu(bib, fahrt, &self.korrekturen));
+                                    }
+                                });
+                            }
                             if let Some((la, lo, r)) = aktion.ort_anlegen {
                     self.neuer_ort = Some((la, lo, r, String::new()));
                 }
@@ -2836,10 +2870,29 @@ impl eframe::App for App {
             if let Some(crate::ocr::Wunsch::Auffrischen) =
                 d.zeigen(&ctx, &tr, bild, &mut self.schriften, &region, &clips)
             {
-                self.nach_zuschnitt_auffrischen = true;
+                self.neu_einlesen = true;
             }
             if !d.offen {
                 self.ocr = None;
+            }
+        }
+        // --fenster gps: Korrektur-Dialog der ersten Fahrt
+        if self.start.fenster.as_deref() == Some("gps") {
+            self.start.fenster = None;
+            self.gps_korrektur = Some(crate::gps_korrektur::Dialog::neu(bib, fahrt, &self.korrekturen));
+        }
+        if let Some(d) = &mut self.gps_korrektur {
+            if d.fahrt_start != fahrt.start_s {
+                d.offen = false;
+            } else {
+                match d.zeigen(&ctx, &tr, bib, fahrt, self.marken, &mut self.korrekturen) {
+                    Ok(true) => self.neu_einlesen = true,
+                    Ok(false) => {}
+                    Err(e) => self.meldung = Some(e),
+                }
+            }
+            if !d.offen {
+                self.gps_korrektur = None;
             }
         }
         if let Some(d) = &mut self.zuschnitt {
@@ -2851,7 +2904,7 @@ impl eframe::App for App {
                 self.einstellungen.zuschnitt_vorlage = d.vorlage.clone();
                 self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
                 self.zuschnitt = None;
-                self.nach_zuschnitt_auffrischen = self.einstellungen.zuschnitte_zeigen;
+                self.neu_einlesen = self.einstellungen.zuschnitte_zeigen;
             }
         }
         if let Some(z) = sprung {
@@ -3347,6 +3400,7 @@ mod uebersetzung {
             include_str!("vorschlaege.rs"),
             include_str!("limits.rs"),
             include_str!("notizen.rs"),
+            include_str!("gps_korrektur.rs"),
             include_str!("tonsignale.rs"),
         ];
         let mut fehlend = Vec::new();

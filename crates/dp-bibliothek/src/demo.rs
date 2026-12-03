@@ -18,6 +18,7 @@ pub fn demo() -> Bibliothek {
             start_s: Some(1_795_887_663.0),
             einordnung: Einordnung { sicherung: Sicherung::Ungesichert, grund: None, merkmal: String::new() },
             duplikat_von: None,
+            inhalt: None,
             analyse: DateiAnalyse {
                 dauer_s: Some(dauer),
                 breite: 640,

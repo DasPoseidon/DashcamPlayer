@@ -26,7 +26,7 @@ pub use speicher::{Speicher, inhalt, schluessel};
 
 use dc_format::ereignis::{self, Einordnung, Sicherung};
 use dc_heuristik::{Rolle, aufnahme_schluessel, aufnahme_zeit, erkenne_rolle};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 /// Woher die Bilder eines Clips kommen.
@@ -58,6 +58,8 @@ pub struct Clip {
     /// Gleicher Inhalt wie dieser Clip (Index) – eine Kopie derselben Aufnahme an anderem Ort (L-1.4). Duplikate
     /// zählen nicht zu den Fahrten.
     pub duplikat_von: Option<usize>,
+    /// Inhalts-Fingerabdruck ([`speicher::inhalt`]) – Schlüssel für Korrekturen von Hand.
+    pub inhalt: Option<u64>,
 }
 
 /// Eine Fahrt.
@@ -136,11 +138,19 @@ pub struct Optionen {
     pub schwellen: Schwellen,
     /// Ordner mit per OCR gelesenen Spuren (Zwischenspeicher), siehe [`ocr_pfad`].
     pub ocr_ordner: Option<PathBuf>,
+    /// GPS-Korrekturen von Hand je Datei ([`korrektur_schluessel`]).
+    pub korrekturen: BTreeMap<String, dc_spur::spur::Korrektur>,
 }
 
 impl Default for Optionen {
     fn default() -> Self {
-        Self { max_luecke_s: 300.0, telemetrie: true, schwellen: Schwellen::default(), ocr_ordner: None }
+        Self {
+            max_luecke_s: 300.0,
+            telemetrie: true,
+            schwellen: Schwellen::default(),
+            ocr_ordner: None,
+            korrekturen: BTreeMap::new(),
+        }
     }
 }
 
@@ -205,31 +215,60 @@ pub fn ocr_pfad(ocr: &Path, video: &Path) -> Option<PathBuf> {
 /// Begleitdatei neben dem Video (`clip.mp4.gps.json`, z. B. von einem Zuschnitt): Liefert das Video selbst keine
 /// GPS-Spur (beim verlustfreien Schneiden gehen herstellereigene Telemetrie-Blöcke verloren), kommen Spur, HUD und
 /// Ereignisse aus der Begleitdatei.
+///
+/// Rangfolge (L-5.4): Begleitdatei neben dem Video → eingebettete Herstellerdaten → OCR der Einblendung. Fahrzeugdaten
+/// von Tesla (HUD, G-Kräfte) bleiben auch neben einer Begleitdatei, sie sind bildgenau.
 pub fn begleitdatei_ergaenzen(a: &mut DateiAnalyse, video: &Path, ocr: Option<&Path>) {
-    if a.spur.is_some() {
-        return;
-    }
     let neben = PathBuf::from(format!("{}{}", video.to_string_lossy(), dc_begleit::ENDUNG));
-    // sonst: per OCR aus der Einblendung gelesen (im Zwischenspeicher, nie neben dem Video)
-    let neben = if neben.is_file() {
-        neben
-    } else {
+    let (datei, quelle) = if neben.is_file() {
+        (neben, "begleitdatei")
+    } else if a.spur.is_none() {
+        // per OCR aus der Einblendung gelesen (im Zwischenspeicher, nie neben dem Video)
         match ocr.and_then(|o| ocr_pfad(o, video)).filter(|p| p.is_file()) {
-            Some(p) => p,
+            Some(p) => (p, "ocr"),
             None => return,
         }
+    } else {
+        return;
     };
-    let b = analysieren_begleitdatei(&neben);
+    let b = analysieren_begleitdatei(&datei);
     if b.spur.is_none() {
         return;
     }
+    let tesla = a.telemetrie_quelle.as_deref() == Some("tesla-sei");
     a.spur = b.spur;
-    if a.hud.is_empty() {
+    if !tesla || a.hud.is_empty() {
         a.hud = b.hud;
+        a.ereignisse = b.ereignisse;
+    } else {
+        a.ereignisse.extend(b.ereignisse);
     }
-    a.ereignisse.extend(b.ereignisse);
     a.ereignisse.sort_by(|x, y| x.t_s.total_cmp(&y.t_s));
-    a.telemetrie_quelle = a.telemetrie_quelle.take().or(b.telemetrie_quelle).or_else(|| Some("begleitdatei".into()));
+    a.telemetrie_quelle = Some(if tesla { "tesla-sei".into() } else { quelle.into() });
+    if let Some(s) = &mut a.spur
+        && quelle == "begleitdatei"
+    {
+        s.quelle = "begleitdatei".into();
+    }
+}
+
+/// Schlüssel einer Korrektur von Hand: Inhalts-Fingerabdruck der Datei ([`speicher::inhalt`]) – passt auch nach
+/// Umbenennen, Verschieben oder Kopieren.
+pub fn korrektur_schluessel(inhalt: u64) -> String {
+    format!("{inhalt:016x}")
+}
+
+/// GPS-Korrektur von Hand anwenden (L-5.6). Ohne Fahrzeugdaten folgt das Tempo im HUD der korrigierten Spur.
+pub fn korrektur_auf(a: &mut DateiAnalyse, k: &dc_spur::spur::Korrektur) {
+    if k.ist_leer() || a.spur.is_none() {
+        return;
+    }
+    a.spur = dc_spur::spur::korrektur_anwenden(a.spur.as_ref(), k);
+    if a.telemetrie_quelle.as_deref() != Some("tesla-sei")
+        && let Some(s) = &a.spur
+    {
+        a.hud = analyse::hud_aus_spur(s);
+    }
 }
 
 /// Mehrere Ordner zu einer Bibliothek einlesen (Lastenheft L-1.1).
@@ -331,6 +370,9 @@ pub fn einlesen_abbrechbar(
         bib.statistik.duplikate += usize::from(duplikat_von.is_some());
         if optionen.telemetrie {
             begleitdatei_ergaenzen(&mut analyse, pfad, optionen.ocr_ordner.as_deref());
+            if let Some(k) = inhalt.and_then(|i| optionen.korrekturen.get(&korrektur_schluessel(i))) {
+                korrektur_auf(&mut analyse, k);
+            }
         }
         if aus_speicher {
             bib.statistik.aus_speicher += 1;
@@ -371,6 +413,7 @@ pub fn einlesen_abbrechbar(
             einordnung,
             analyse,
             duplikat_von,
+            inhalt,
         });
     }
     // Begleitdateien ohne Video: Telemetrie ungesicherter Aufnahmen (L-2.3)
@@ -379,7 +422,11 @@ pub fn einlesen_abbrechbar(
             .file_name()
             .map(|n| n.to_string_lossy().trim_end_matches(dc_begleit::ENDUNG).to_owned())
             .unwrap_or_default();
-        let analyse = if optionen.telemetrie { analysieren_begleitdatei(b) } else { DateiAnalyse::default() };
+        let mut analyse = if optionen.telemetrie { analysieren_begleitdatei(b) } else { DateiAnalyse::default() };
+        let inhalt = speicher::inhalt(b);
+        if let Some(k) = inhalt.and_then(|i| optionen.korrekturen.get(&korrektur_schluessel(i))) {
+            korrektur_auf(&mut analyse, k);
+        }
         let start_s = aufnahme_zeit(&name)
             .map(|s| s as f64)
             .or_else(|| aenderungszeit(b).map(|m| m - analyse.dauer_s.unwrap_or(0.0)));
@@ -392,6 +439,7 @@ pub fn einlesen_abbrechbar(
             analyse,
             name,
             duplikat_von: None,
+            inhalt,
         });
     }
     bib.statistik.dateien = bib.clips.len();

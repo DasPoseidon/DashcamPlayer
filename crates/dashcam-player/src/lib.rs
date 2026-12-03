@@ -8,6 +8,7 @@ mod dialog;
 mod einsenden;
 mod einstellungen;
 mod farben;
+mod gps_korrektur;
 mod import;
 mod karte;
 mod lesezeichen;

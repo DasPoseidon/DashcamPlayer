@@ -1255,3 +1255,144 @@ msgstr "{n} trip marked"
 
 msgid "{n} Fahrten vorgemerkt"
 msgstr "{n} trips marked"
+
+msgid "von Hand korrigiert"
+msgstr "corrected by hand"
+
+msgid "Korrigieren …"
+msgstr "Correct …"
+
+msgid "Einheit, Versatz und falsche Positionen von Hand korrigieren"
+msgstr "Correct unit, offset and wrong positions by hand"
+
+msgid "GPS: {q}"
+msgstr "GPS: {q}"
+
+msgid "Quelle: {q}"
+msgstr "Source: {q}"
+
+msgid "eingebettet (Tesla)"
+msgstr "embedded (Tesla)"
+
+msgid "eingebettet (Novatek)"
+msgstr "embedded (Novatek)"
+
+msgid "aus der Einblendung (OCR)"
+msgstr "from the on-screen overlay (OCR)"
+
+msgid "Begleitdatei"
+msgstr "companion file"
+
+msgid "aus den Positionen erkannt"
+msgstr "detected from the positions"
+
+msgid "laut Datei"
+msgstr "according to the file"
+
+msgid "angenommen"
+msgstr "assumed"
+
+msgid "bildgenau zum Video (Tesla)"
+msgstr "frame-accurate to the video (Tesla)"
+
+msgid "GPS korrigieren"
+msgstr "Correct GPS"
+
+msgid "keine"
+msgstr "none"
+
+msgid "Die Bereinigung hat nichts geändert."
+msgstr "The clean-up changed nothing."
+
+msgid "Tempo-Einheit"
+msgstr "Speed unit"
+
+msgid "wie erkannt"
+msgstr "as detected"
+
+msgid "Tempo mal"
+msgstr "Speed times"
+
+msgid "Zeigt der Tacho z. B. 50, die Spur aber 55: 50/55 = 0,909"
+msgstr "If the speedometer shows e.g. 50 but the track 55: 50/55 = 0.909"
+
+msgid "Versatz zum Bild"
+msgstr "Offset to the video"
+
+msgid "Positiv: die GPS-Werte kommen später als das Bild und werden nach vorn gezogen."
+msgstr "Positive: the GPS values arrive later than the picture and are moved forward."
+
+msgid "Positionen verwerfen (falsche Orte; das Tempo bleibt)"
+msgstr "Discard positions (wrong places; the speed stays)"
+
+msgid "Von In bis Out verwerfen"
+msgstr "Discard from In to Out"
+
+msgid "Erst In und Out in der Zeitleiste setzen."
+msgstr "Set In and Out in the timeline first."
+
+msgid "Speichert und liest neu ein."
+msgstr "Saves and reads the folder again."
+
+msgid "Alles zurücksetzen"
+msgstr "Reset everything"
+
+msgid "Tempo-Einheit {e} ({wie})"
+msgstr "Speed unit {e} ({wie})"
+
+msgid "die Datei sagt {e}"
+msgstr "the file says {e}"
+
+msgid "Tempo-Einheit von Hand: {neu} statt {alt}"
+msgstr "Speed unit by hand: {neu} instead of {alt}"
+
+msgid "Tempo von Hand mal {f}"
+msgstr "Speed by hand times {f}"
+
+msgid "Versatz zum Bild {s} s"
+msgstr "Offset to the video {s} s"
+
+msgid "{n} Position im Meer verworfen"
+msgstr "{n} position in the sea discarded"
+
+msgid "{n} Positionen im Meer verworfen"
+msgstr "{n} positions in the sea discarded"
+
+msgid "{n} springende Position verworfen"
+msgstr "{n} jumping position discarded"
+
+msgid "{n} springende Positionen verworfen"
+msgstr "{n} jumping positions discarded"
+
+msgid "{n} Position von Hand verworfen"
+msgstr "{n} position discarded by hand"
+
+msgid "{n} Positionen von Hand verworfen"
+msgstr "{n} positions discarded by hand"
+
+msgid "{n} Tempo-Sprung entfernt"
+msgstr "{n} speed spike removed"
+
+msgid "{n} Tempo-Sprünge entfernt"
+msgstr "{n} speed spikes removed"
+
+msgid "km/h"
+msgstr "km/h"
+
+msgid "m/s"
+msgstr "m/s"
+
+msgid "Knoten"
+msgstr "knots"
+
+msgid "mph"
+msgstr "mph"
+
+msgid "km/h (exiftool: als mph umgerechnet)"
+msgstr "km/h (exiftool: converted as mph)"
+
+msgid "km/h (exiftool: als Knoten umgerechnet)"
+msgstr "km/h (exiftool: converted as knots)"
+
+msgid "Anwenden"
+msgstr "Apply"

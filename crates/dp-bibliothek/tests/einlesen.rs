@@ -217,3 +217,46 @@ fn einlesen_abbrechen_und_fortsetzen() {
     assert_eq!(b.statistik.neu_ausgewertet, 0);
     std::fs::remove_dir_all(k).unwrap();
 }
+
+/// Rangfolge (L-5.4): Begleitdatei neben dem Video schlägt die eingebetteten Daten; Korrektur von Hand (L-5.6)
+/// verschiebt die Spur und verwirft Positionen, das Tempo im HUD folgt.
+#[test]
+fn quelle_und_korrektur() {
+    let k = ordner("korrektur");
+    let video = k.join("2026_0314_092650_0001F.MP4");
+    std::fs::copy(testdatei("novatek_a119s.mp4"), &video).unwrap();
+    let opt = Optionen::default();
+    let ohne = einlesen(&k, None, &opt, &mut |_, _| {});
+    let c = &ohne.clips[0];
+    assert_eq!(c.analyse.telemetrie_quelle.as_deref(), Some("novatek"));
+    let n = ohne.fahrten[0].gps.len();
+    assert!(n >= 2, "Testdatei hat GPS");
+    // Korrektur: 1 s Versatz, Positionen der ersten 2 s verwerfen, Tempo mal 2
+    let spur = c.analyse.spur.as_ref().unwrap();
+    let t0 = spur.punkte[0].t_ms;
+    let kmh0 = ohne.fahrten[0].hud.iter().find_map(|h| h.kmh).unwrap();
+    let mut opt2 = opt.clone();
+    opt2.korrekturen.insert(
+        korrektur_schluessel(c.inhalt.unwrap()),
+        dc_spur::spur::Korrektur {
+            versatz_ms: Some(1000),
+            faktor: Some(2.0),
+            positionen_verwerfen: vec![(t0, t0 + 2000)],
+            ..Default::default()
+        },
+    );
+    let mit = einlesen(&k, None, &opt2, &mut |_, _| {});
+    let s2 = mit.clips[0].analyse.spur.as_ref().unwrap();
+    assert_eq!(s2.punkte[0].t_ms, t0 - 1000);
+    assert!(s2.punkte.iter().take_while(|p| p.t_ms <= t0 + 1000).all(|p| !p.hat_position()));
+    assert!(mit.fahrten[0].gps.len() < n, "weniger Positionen");
+    let kmh1 = mit.fahrten[0].hud.iter().find_map(|h| h.kmh).unwrap();
+    assert!((kmh1 - 2.0 * kmh0).abs() < 0.5, "HUD folgt der Korrektur: {kmh0} → {kmh1}");
+    // Begleitdatei neben dem Video gewinnt
+    let b = telemetrie_lesen(&video).unwrap();
+    std::fs::write(dc_begleit::pfad_fuer(&video), b.schreiben()).unwrap();
+    let neben = einlesen(&k, None, &opt, &mut |_, _| {});
+    assert_eq!(neben.clips[0].analyse.telemetrie_quelle.as_deref(), Some("begleitdatei"));
+    assert_eq!(neben.fahrten[0].gps.len(), n);
+    std::fs::remove_dir_all(k).unwrap();
+}

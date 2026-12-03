@@ -42,6 +42,7 @@ dc-heuristik.workspace = true
 dc-format.workspace = true
 dc-ocr.workspace = true
 dc-analyse.workspace = true
+dc-spur.workspace = true
 
 [lints]
 workspace = true

@@ -39,7 +39,7 @@ in der Tabelle mit „(Windows)“ ergänzen, z. B. „erledigt (Windows)“.
 | D-9 | offen | Portable Ausgaben (AppImage, Windows-ZIP, Einzel-EXE) ausprobieren |
 | D-10 | offen | OCR-Rückfall mit echten Clips ohne eingebettete Telemetrie |
 | D-11 | offen | Ton echter Clips: hörbar, synchron zum Bild, über Dateigrenzen; Zeitversatz je Perspektive; laute Stellen/Hupen |
-| D-12 | offen | Bedienung neuer Funktionen: eigene Layouts, Notizen/Schlagwörter, Namensvorlage für Zuschnitte, Duplikate, Einlesen abbrechen, Vergleich vorgemerkter Fahrten |
+| D-12 | offen | Bedienung neuer Funktionen: eigene Layouts, Notizen/Schlagwörter, Namensvorlage für Zuschnitte, Duplikate, Einlesen abbrechen, Vergleich vorgemerkter Fahrten, GPS-Korrektur |
 
 ### D-1 Leistung mit echter Hardware
 
@@ -187,3 +187,7 @@ Ohne echte Clips mit der Demo möglich (Zuschnitt braucht echte Clips).
 6. Durchfahrten vergleichen mit echten Fahrten derselben Strecke: zwei bis vier Fahrten per Rechtsklick in der
    Fahrtenliste „Zum Vergleich vormerken“, „Vergleichen“. Passt der gemeinsame Punkt, laufen die Videos ortsgleich
    (gleiche Kreuzung zur gleichen Zeit), stimmt die Zeitdifferenz ungefähr? Ruckelt es mit vier Videos?
+7. GPS korrigieren an einer echten Fahrt (Novatek/Viofo o. ä.): unter der Karte „GPS: …“ – stimmt die Quelle, zeigt
+   der Hinweis beim Überfahren die Bereinigung? „Korrigieren …“: Versatz so einstellen, dass der Pfeil an einer
+   Kreuzung mit dem Bild übereinstimmt; einen Abschnitt mit In/Out wählen und „Von In bis Out verwerfen“;
+   „Anwenden“. Liest der Player neu ein und gilt die Korrektur nach einem Neustart noch? „Alles zurücksetzen“.

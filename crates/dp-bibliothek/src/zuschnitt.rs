@@ -208,6 +208,7 @@ mod tests {
             einordnung: Einordnung { sicherung: Sicherung::Ungesichert, grund: None, merkmal: String::new() },
             analyse: Default::default(),
             duplikat_von: None,
+            inhalt: None,
         }
     }
 
