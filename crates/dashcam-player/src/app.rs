@@ -2701,6 +2701,12 @@ impl eframe::App for App {
                                     })
                                 })
                                 .collect();
+                            // Tempoüberschreitungen (L-11)
+                            self.karte.ueber = self
+                                .limits
+                                .as_ref()
+                                .map(|l| l.ueber().iter().map(|u| (u.von_s, u.bis_s)).collect())
+                                .unwrap_or_default();
                             let aktion = self.karte.zeichnen(ui, &tr, &fahrt.gps, t);
                             if let Some(z) = aktion.sprung {
                                 sprung = Some(z);

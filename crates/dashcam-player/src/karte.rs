@@ -150,6 +150,8 @@ pub struct Karte {
     richtung: Option<egui::Vec2>,
     /// Weitere Positionen (verglichene Fahrten, L-10) – je Bild neu gesetzt.
     pub weitere: Vec<Weitere>,
+    /// Tempoüberschreitungen (s ab Fahrtbeginn, von–bis, L-11) – rot unterlegt, Marke am Beginn; je Bild neu gesetzt.
+    pub ueber: Vec<(f64, f64)>,
     /// Zuletzt gezeigter Ausschnitt (Süd, West, Nord, Ost) – für den Filter „im Kartenausschnitt“.
     pub ausschnitt: Option<dp_bibliothek::filter::Rechteck>,
     /// Für welche Spur die Ansicht zuletzt eingepasst wurde.
@@ -186,6 +188,7 @@ impl Karte {
             folgen: true,
             richtung: None,
             weitere: Vec::new(),
+            ueber: Vec::new(),
             ausschnitt: None,
             eingepasst: None,
             kacheln: None,
@@ -342,7 +345,12 @@ impl Karte {
             k.zeichnen(&p, rect, zoom, m, self.bild);
         }
 
-        // Strecke und Position
+        // Strecke und Position; Überschreitungen darunter breit rot
+        let rot = crate::farben::passend(dunkel, Color32::from_rgb(229, 57, 53));
+        let drin = |t: f64| self.ueber.iter().any(|&(a, b)| (a..=b).contains(&t));
+        for w in gps.windows(2).filter(|w| drin(w[0].t_s) && drin(w[1].t_s)) {
+            p.line_segment([bildschirm(w[0].lat, w[0].lon), bildschirm(w[1].lat, w[1].lon)], Stroke::new(9.0, rot));
+        }
         for w in gps.windows(2) {
             p.line_segment(
                 [bildschirm(w[0].lat, w[0].lon), bildschirm(w[1].lat, w[1].lon)],
@@ -359,6 +367,11 @@ impl Karte {
                 Stroke::new(2.0, crate::farben::passend(dunkel, Color32::from_rgb(255, 213, 79))),
             );
             p.circle_filled(ort, 3.0, crate::farben::passend(dunkel, Color32::from_rgb(255, 213, 79)));
+        }
+        for &(a, _) in &self.ueber {
+            if let Some((la, lo)) = position(gps, a) {
+                p.circle(bildschirm(la, lo), 5.0, rot, Stroke::new(2.0, Color32::WHITE));
+            }
         }
         for w in &self.weitere {
             let ort = bildschirm(w.lat, w.lon);
