@@ -9,7 +9,7 @@
 use crate::ansicht::Ausrichtung;
 use crate::einstellungen::Einstellungen;
 use dc_heuristik::Rolle;
-use dp_bibliothek::{Bibliothek, Quelle};
+use dp_bibliothek::Bibliothek;
 use dp_l10n::Uebersetzer;
 use egui::RichText;
 use serde::{Deserialize, Serialize};
@@ -39,27 +39,11 @@ pub struct Profil {
 }
 
 /// Kameraarten, an denen ein Profil erkannt werden kann.
-pub const KAMERAARTEN: [&str; 2] = ["tesla", "novatek"];
+pub use dp_bibliothek::filter::KAMERAARTEN;
 
 /// Kameraart der eingelesenen Aufnahmen: die häufigste unter den Clips mit Video, `None` bei keiner erkannten.
 pub fn kameraart(bib: &Bibliothek) -> Option<&'static str> {
-    let mut zahl = [0usize; KAMERAARTEN.len()];
-    for c in bib.clips.iter().filter(|c| c.duplikat_von.is_none()) {
-        let pfad = match &c.quelle {
-            Quelle::Datei(p) | Quelle::NurTelemetrie(p) => Some(p.as_path()),
-            Quelle::Testbild { .. } => None,
-        };
-        let tesla = c.analyse.telemetrie_quelle.as_deref() == Some("tesla-sei")
-            || c.einordnung.merkmal.starts_with("tesla:")
-            || pfad.is_some_and(|p| p.components().any(|k| k.as_os_str().eq_ignore_ascii_case("TeslaCam")));
-        if tesla {
-            zahl[0] += 1;
-        } else if c.analyse.telemetrie_quelle.as_deref() == Some("novatek") {
-            zahl[1] += 1;
-        }
-    }
-    let (i, n) = zahl.iter().enumerate().max_by_key(|(_, n)| **n)?;
-    (*n > 0).then_some(KAMERAARTEN[i])
+    dp_bibliothek::filter::kameraart_von(bib.clips.iter())
 }
 
 /// Kennung einer Speicherkarte: der Name des Datenträgers, wie er im Einhängepunkt steht (`/media/nutzer/A229 PRO`
@@ -212,11 +196,12 @@ pub struct Fensterdaten {
     pub art: Option<&'static str>,
 }
 
-fn art_text(tr: &Uebersetzer, art: &str) -> String {
+pub fn art_text(tr: &Uebersetzer, art: &str) -> String {
     match art {
         "tesla" => "Tesla".into(),
         "novatek" => tr.t("Novatek (Viofo u. a.)").to_owned(),
         "" => tr.t("nicht automatisch").to_owned(),
+        dp_bibliothek::filter::ANDERE => tr.t("andere Kameras").to_owned(),
         a => a.to_owned(),
     }
 }

@@ -1,7 +1,7 @@
 //! Fahrten filtern und suchen (Lastenheft L-8): Tag, gesichert, benannter Ort, Kartenausschnitt, Ereignisse,
-//! Tempo, Dauer und Freitext.
+//! Tempo, Dauer, Kamera und Freitext.
 
-use crate::{Fahrt, FahrtEreignisArt, zeit};
+use crate::{Bibliothek, Clip, Fahrt, FahrtEreignisArt, Quelle, zeit};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -39,6 +39,48 @@ pub struct Filter {
     pub text: String,
     /// Schlagwort (ohne „#“, klein): eine Notiz der Fahrt oder eines ihrer Lesezeichen trägt „#schlagwort“ (L-15).
     pub schlagwort: Option<String>,
+    /// Kameraart (ein Wert aus [`KAMERAARTEN`] oder [`ANDERE`]); prüft nur [`Filter::passt_in`].
+    pub kamera: Option<String>,
+}
+
+/// Kameraarten, die an den Aufnahmen erkannt werden (L-8.4, L-19).
+pub const KAMERAARTEN: [&str; 2] = ["tesla", "novatek"];
+/// Für den Filter: keine erkannte Kameraart.
+pub const ANDERE: &str = "andere";
+
+/// Kameraart eines Clips: Tesla (Telemetrie, Merkmal oder Ordner „TeslaCam“), Novatek (eingebettetes GPS).
+pub fn kameraart_clip(c: &Clip) -> Option<&'static str> {
+    let pfad = match &c.quelle {
+        Quelle::Datei(p) | Quelle::NurTelemetrie(p) => Some(p.as_path()),
+        Quelle::Testbild { .. } => None,
+    };
+    let tesla = c.analyse.telemetrie_quelle.as_deref() == Some("tesla-sei")
+        || c.einordnung.merkmal.starts_with("tesla:")
+        || pfad.is_some_and(|p| p.components().any(|k| k.as_os_str().eq_ignore_ascii_case("TeslaCam")));
+    if tesla {
+        Some(KAMERAARTEN[0])
+    } else if c.analyse.telemetrie_quelle.as_deref() == Some("novatek") {
+        Some(KAMERAARTEN[1])
+    } else {
+        None
+    }
+}
+
+/// Häufigste erkannte Kameraart unter Clips (ohne Duplikate); `None`, wenn keine erkannt ist.
+pub fn kameraart_von<'a>(clips: impl Iterator<Item = &'a Clip>) -> Option<&'static str> {
+    let mut zahl = [0usize; KAMERAARTEN.len()];
+    for c in clips.filter(|c| c.duplikat_von.is_none()) {
+        if let Some(i) = kameraart_clip(c).and_then(|a| KAMERAARTEN.iter().position(|k| *k == a)) {
+            zahl[i] += 1;
+        }
+    }
+    let (i, n) = zahl.iter().enumerate().max_by_key(|(_, n)| **n)?;
+    (*n > 0).then_some(KAMERAARTEN[i])
+}
+
+/// Kameraart einer Fahrt für den Filter: die häufigste ihrer Dateien, sonst [`ANDERE`].
+pub fn kameraart_fahrt(bib: &Bibliothek, f: &Fahrt) -> &'static str {
+    kameraart_von(f.spuren.iter().flat_map(|s| &s.teile).filter_map(|t| bib.clips.get(t.clip))).unwrap_or(ANDERE)
 }
 
 /// Abstand zweier Punkte in m (für kurze Strecken genau genug).
@@ -94,6 +136,11 @@ impl Filter {
             && self.dauer_ab_s.is_none_or(|d| f.dauer_s >= d)
             && text_passt(&self.text, texte)
             && self.schlagwort.as_ref().is_none_or(|s| texte.iter().any(|t| schlagwoerter(t).contains(s)))
+    }
+
+    /// Wie [`Filter::passt`], dazu die Bedingungen, die die Bibliothek brauchen (Kamera).
+    pub fn passt_in(&self, bib: &Bibliothek, f: &Fahrt, texte: &[String]) -> bool {
+        self.passt(f, texte) && self.kamera.as_deref().is_none_or(|k| kameraart_fahrt(bib, f) == k)
     }
 }
 
@@ -167,6 +214,15 @@ mod tests {
         assert!(!Filter { ausschnitt: Some((52.0, 7.0, 52.1, 7.1)), ..Default::default() }.passt(&f, &[]));
         assert!(Filter { mit_ereignis: true, ..Default::default() }.passt(&f, &[]));
         assert!(!Filter { nur_zuschnitte: true, ..Default::default() }.passt(&f, &[]));
+        // Kamera: die Demo hat Testbilder ohne erkannte Kamera
+        let mut b = crate::demo();
+        let k = |k: &str| Filter { kamera: Some(k.into()), ..Default::default() };
+        assert!(k(ANDERE).passt_in(&b, &b.fahrten[0], &[]) && k(ANDERE).aktiv());
+        assert!(!k("tesla").passt_in(&b, &b.fahrten[0], &[]));
+        for c in &mut b.clips {
+            c.analyse.telemetrie_quelle = Some("tesla-sei".into());
+        }
+        assert!(k("tesla").passt_in(&b, &b.fahrten[0], &[]));
         assert!(
             Filter { nur_zuschnitte: true, ..Default::default() }.passt(&Fahrt { zuschnitt: true, ..f.clone() }, &[])
         );

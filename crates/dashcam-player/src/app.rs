@@ -1172,7 +1172,7 @@ impl App {
                     // Texte nur sammeln, wenn Suche oder Schlagwort sie brauchen
                     let brauchen = !filter.text.trim().is_empty() || filter.schlagwort.is_some();
                     let texte = if brauchen { self.fahrt_texte(f) } else { Vec::new() };
-                    filter.passt(f, &texte)
+                    filter.passt_in(b, f, &texte)
                 })
                 .collect()
         });
@@ -1568,6 +1568,37 @@ impl App {
                                 ui.selectable_value(&mut self.filter.schlagwort, Some(s.clone()), format!("#{s}"));
                             }
                         });
+                }
+                // Kamera (L-8.4): nur bei mehreren Kameraarten in der Bibliothek, mit den Profilen dazu
+                let mut arten: Vec<&str> = self.bibliothek.as_ref().map_or_else(Vec::new, |b| {
+                    b.fahrten.iter().map(|f| dp_bibliothek::filter::kameraart_fahrt(b, f)).collect()
+                });
+                arten.sort_unstable();
+                arten.dedup();
+                if arten.len() > 1 || self.filter.kamera.is_some() {
+                    let text = |a: &str| {
+                        let profile: Vec<&str> = self
+                            .einstellungen
+                            .profile
+                            .iter()
+                            .filter(|p| p.kameraart == a)
+                            .map(|p| p.name.as_str())
+                            .collect();
+                        let art = crate::profile::art_text(&tr, a);
+                        if profile.is_empty() { art } else { format!("{art} ({})", profile.join(", ")) }
+                    };
+                    let mut kamera = self.filter.kamera.clone();
+                    egui::ComboBox::from_id_salt("kamera")
+                        .selected_text(kamera.as_deref().map_or_else(|| tr.t("Alle Kameras").to_owned(), text))
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut kamera, None, tr.t("Alle Kameras"));
+                            for a in &arten {
+                                ui.selectable_value(&mut kamera, Some((*a).to_owned()), text(a));
+                            }
+                        })
+                        .response
+                        .on_hover_text(tr.t("Kameraart, an den Aufnahmen erkannt; in Klammern die Profile dazu"));
+                    self.filter.kamera = kamera;
                 }
                 ui.checkbox(&mut self.filter_ausschnitt, tr.t("nur im Kartenausschnitt"));
                 ui.checkbox(&mut self.filter.mit_ereignis, tr.t("mit Ereignissen"));

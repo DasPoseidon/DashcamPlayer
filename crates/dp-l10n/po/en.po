@@ -1595,3 +1595,12 @@ msgstr "Recording note"
 
 msgid "Alle Perspektiven dieses Abschnitts der Fahrt"
 msgstr "All perspectives of this part of the drive"
+
+msgid "andere Kameras"
+msgstr "other cameras"
+
+msgid "Alle Kameras"
+msgstr "All cameras"
+
+msgid "Kameraart, an den Aufnahmen erkannt; in Klammern die Profile dazu"
+msgstr "Camera type, recognized from the recordings; profiles for it in brackets"

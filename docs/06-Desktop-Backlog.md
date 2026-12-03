@@ -220,3 +220,5 @@ Ohne echte Clips mit der Demo möglich (Zuschnitt braucht echte Clips).
 15. Notiz zur Aufnahme an echten Minuten-Dateien: rechts „Notiz zur Aufnahme“ – stimmt der Zeitraum mit den Dateien
     überein (alle Perspektiven)? Notiz eingeben und weiterspielen: Wechselt das Feld bei der nächsten Datei, und ist
     die Notiz beim Zurückspulen wieder da? Findet die Suche sie, steht sie in der CSV?
+16. Filter „Kamera“ mit Aufnahmen zweier Kameras (z. B. Tesla und Viofo) in der Bibliothek: unter „Weitere Filter“
+    „Alle Kameras“ – stimmen die Arten und die Profile in Klammern, zeigt die Auswahl nur die passenden Fahrten?
