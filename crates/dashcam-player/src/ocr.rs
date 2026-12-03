@@ -730,11 +730,14 @@ impl Eingabe {
     /// Text der Eingabe (unbekannt = „?“, mit den Leerzeichen der Zeile).
     fn text(&self, zeile: &Zeile) -> String {
         let mut t = String::new();
+        // Leerzeichen vor einem weggelassenen Teil (Störung in der Lücke) gilt für das nächste Zeichen
+        let mut leer = false;
         for (i, _) in self.laeufe() {
+            leer |= zeile.leer_vor.get(i).copied().unwrap_or(false);
             if self.zellen[i] == Zelle::Weg {
                 continue;
             }
-            if zeile.leer_vor.get(i).copied().unwrap_or(false) && !t.is_empty() {
+            if std::mem::take(&mut leer) && !t.is_empty() {
                 t.push(' ');
             }
             t.push(self.zeichen(i).unwrap_or('?'));
@@ -1630,6 +1633,13 @@ mod tests {
         let (v, text) = e.zum_lernen(zeile).unwrap();
         assert_eq!(v.glyphen.len(), 17);
         assert_eq!(text, "08/?/20221???8?1?");
+        // eine Störung direkt nach dem Leerzeichen weglassen: das Leerzeichen bleibt
+        let a = e.laeufe().iter().position(|(i, _)| zeile.leer_vor[*i]).unwrap();
+        let i = e.laeufe()[a].0;
+        e.auswahl = i;
+        e.markieren(Zelle::Weg);
+        let t = e.text(zeile);
+        assert_eq!(t, "08//2022 ???8?1?", "die „1“ nach dem Leerzeichen fehlt, das Leerzeichen nicht");
     }
 
     #[test]
