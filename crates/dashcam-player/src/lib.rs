@@ -12,6 +12,7 @@ mod import;
 mod karte;
 mod lesezeichen;
 mod limits;
+mod notizen;
 mod ocr;
 mod offline;
 mod ortsnamen;

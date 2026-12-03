@@ -737,8 +737,8 @@ msgstr "Video"
 msgid "Menü"
 msgstr "Menu"
 
-msgid "Suchen: Datum, Ort, Notiz, Ereignis …"
-msgstr "Search: date, place, note, event …"
+msgid "Suchen: Datum, Ort, Notiz, #Schlagwort, Ereignis …"
+msgstr "Search: date, place, note, #tag, event …"
 
 msgid "Kalender"
 msgstr "Calendar"
@@ -1147,3 +1147,21 @@ msgstr "above the ambient level"
 
 msgid "Hupe oder Signalton ab"
 msgstr "Horn or signal tone from"
+
+msgid "Alle Schlagwörter"
+msgstr "All tags"
+
+msgid "Notiz zur Fahrt"
+msgstr "Trip note"
+
+msgid "Notiz, #Schlagwörter"
+msgstr "Note, #tags"
+
+msgid "Alle Fahrten mit diesem Schlagwort"
+msgstr "All trips with this tag"
+
+msgid "Alle Notizen und Lesezeichen als CSV …"
+msgstr "All notes and bookmarks as CSV …"
+
+msgid "Über alle Fahrten, mit Schlagwörtern"
+msgstr "Across all trips, with tags"

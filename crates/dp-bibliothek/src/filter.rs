@@ -37,6 +37,8 @@ pub struct Filter {
     pub dauer_ab_s: Option<f64>,
     /// Alle Wörter müssen in den Texten der Fahrt vorkommen (Groß-/Kleinschreibung egal).
     pub text: String,
+    /// Schlagwort (ohne „#“, klein): eine Notiz der Fahrt oder eines ihrer Lesezeichen trägt „#schlagwort“ (L-15).
+    pub schlagwort: Option<String>,
 }
 
 /// Abstand zweier Punkte in m (für kurze Strecken genau genug).
@@ -91,7 +93,27 @@ impl Filter {
             && self.tempo_ab_kmh.is_none_or(|v| hoechsttempo(f).is_some_and(|h| h >= v))
             && self.dauer_ab_s.is_none_or(|d| f.dauer_s >= d)
             && text_passt(&self.text, texte)
+            && self.schlagwort.as_ref().is_none_or(|s| texte.iter().any(|t| schlagwoerter(t).contains(s)))
     }
+}
+
+/// Schlagwörter in einem Text: Wörter mit „#“ davor (Buchstaben, Ziffern, „-“ und „_“), klein geschrieben, ohne
+/// Doppelte, in der Reihenfolge des Auftretens. „#“ allein oder vor einer Zahl allein („#3“) zählt nicht.
+pub fn schlagwoerter(text: &str) -> Vec<String> {
+    let mut v: Vec<String> = Vec::new();
+    for (i, _) in text.match_indices('#') {
+        // nur am Wortanfang
+        if text[..i].chars().next_back().is_some_and(|c| c.is_alphanumeric()) {
+            continue;
+        }
+        let wort: String =
+            text[i + 1..].chars().take_while(|c| c.is_alphanumeric() || *c == '-' || *c == '_').collect();
+        let wort = wort.trim_end_matches(['-', '_']).to_lowercase();
+        if wort.chars().any(char::is_alphabetic) && !v.contains(&wort) {
+            v.push(wort);
+        }
+    }
+    v
 }
 
 /// Alle Wörter der Suche kommen in einem der Texte vor (ohne Groß-/Kleinschreibung).
@@ -156,6 +178,14 @@ mod tests {
         assert!(suche("brücke").passt(&f, &texte));
         assert!(suche("  baustelle 28.11 ").passt(&f, &texte));
         assert!(!suche("baustelle tunnel").passt(&f, &texte));
+        // Schlagwörter
+        let texte = vec!["Lkw schneidet #Gefahr #lkw-überholer, Video #2".to_owned(), "x#nicht".to_owned()];
+        assert_eq!(schlagwoerter(&texte[0]), ["gefahr", "lkw-überholer"]);
+        assert!(schlagwoerter(&texte[1]).is_empty());
+        let mit = |s: &str| Filter { schlagwort: Some(s.into()), ..Default::default() };
+        assert!(mit("gefahr").passt(&f, &texte));
+        assert!(!mit("gefah").passt(&f, &texte));
+        assert!(mit("gefahr").aktiv());
         assert!(!suche("   ").aktiv());
         assert!(suche("x").aktiv());
     }

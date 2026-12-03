@@ -78,6 +78,9 @@ pub struct App {
     ortsnamen: crate::ortsnamen::Ortsnamen,
     kartensuche: import::Kartensuche,
     lesezeichen: Lesezeichenliste,
+    /// Notizen zu Fahrten (L-15) und die gerade bearbeitete (Fahrtbeginn, Text).
+    fahrtnotizen: crate::notizen::Fahrtnotizen,
+    notiz_entwurf: Option<(f64, String)>,
     verworfen: crate::vorschlaege::Verworfen,
     /// Notiz für das nächste Lesezeichen.
     lesezeichen_notiz: String,
@@ -187,6 +190,12 @@ impl App {
                 Lesezeichenliste::pfad()
             }),
             lesezeichen_notiz: String::new(),
+            fahrtnotizen: crate::notizen::Fahrtnotizen::laden(if start.ohne_einstellungen {
+                None
+            } else {
+                crate::notizen::Fahrtnotizen::pfad()
+            }),
+            notiz_entwurf: None,
             verworfen: crate::vorschlaege::Verworfen::laden(if start.ohne_einstellungen {
                 None
             } else {
@@ -843,6 +852,13 @@ impl App {
                     text.push('\n');
                     text.push_str(&o);
                 }
+                let notiz = self.fahrtnotizen.bei(f.start_s);
+                if !notiz.is_empty() {
+                    // erste Zeile der Notiz, gekürzt
+                    let zeile: String = notiz.lines().next().unwrap_or_default().chars().take(60).collect();
+                    text.push('\n');
+                    text.push_str(&zeile);
+                }
                 if ui.selectable_label(aktiv, text).clicked() {
                     *gewaehlt = Some(i);
                 }
@@ -958,9 +974,9 @@ impl App {
         f.spuren.iter().flat_map(|s| &s.teile).all(|t| t.nur_telemetrie)
     }
 
-    /// Durchsuchbare Texte einer Fahrt: Datum, Notizen der Lesezeichen, durchfahrene Orte, Ereignisse.
+    /// Durchsuchbare Texte einer Fahrt: Datum, Notiz der Fahrt und ihrer Lesezeichen, durchfahrene Orte, Ereignisse.
     fn fahrt_texte(&self, f: &dp_bibliothek::Fahrt) -> Vec<String> {
-        let mut t = vec![texte::uhrzeit(f.start_s)];
+        let mut t = vec![texte::uhrzeit(f.start_s), self.fahrtnotizen.bei(f.start_s).to_owned()];
         t.extend(self.ortsnamen.von_nach(f));
         t.extend(self.lesezeichen.zwischen(f.start_s, f.start_s + f.dauer_s).map(|l| l.notiz.clone()));
         t.extend(self.orte.alle.iter().filter(|o| dp_bibliothek::filter::durch_ort(f, o)).map(|o| o.name.clone()));
@@ -974,7 +990,7 @@ impl App {
         let Some(b) = &self.bibliothek else { return };
         ui.add(
             egui::TextEdit::singleline(&mut self.filter.text)
-                .hint_text(tr.t("Suchen: Datum, Ort, Notiz, Ereignis …"))
+                .hint_text(tr.t("Suchen: Datum, Ort, Notiz, #Schlagwort, Ereignis …"))
                 .desired_width(f32::INFINITY),
         );
         // Tag: Kalender
@@ -1011,7 +1027,18 @@ impl App {
                 ui.checkbox(&mut self.filter.nur_zuschnitte, tr.t("nur Zuschnitte"));
             }
         });
-        let offen = self.start.fenster.as_deref() == Some("kalender");
+        let offen = self.start.fenster.as_deref() == Some("kalender") || self.filter.schlagwort.is_some();
+        // alle Schlagwörter aus Fahrt- und Lesezeichen-Notizen, alphabetisch
+        let mut schlagwoerter: Vec<String> = self
+            .fahrtnotizen
+            .alle
+            .iter()
+            .map(|n| n.notiz.as_str())
+            .chain(self.lesezeichen.alle.iter().map(|l| l.notiz.as_str()))
+            .flat_map(dp_bibliothek::filter::schlagwoerter)
+            .collect();
+        schlagwoerter.sort();
+        schlagwoerter.dedup();
         egui::CollapsingHeader::new(tr.t("Weitere Filter")).id_salt("weitere_filter").default_open(offen).show(
             ui,
             |ui| {
@@ -1038,6 +1065,21 @@ impl App {
                             .weak()
                             .small(),
                     );
+                }
+                if !schlagwoerter.is_empty() || self.filter.schlagwort.is_some() {
+                    egui::ComboBox::from_id_salt("schlagwort")
+                        .selected_text(
+                            self.filter
+                                .schlagwort
+                                .as_ref()
+                                .map_or(tr.t("Alle Schlagwörter").to_owned(), |s| format!("#{s}")),
+                        )
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.filter.schlagwort, None, tr.t("Alle Schlagwörter"));
+                            for s in &schlagwoerter {
+                                ui.selectable_value(&mut self.filter.schlagwort, Some(s.clone()), format!("#{s}"));
+                            }
+                        });
                 }
                 ui.checkbox(&mut self.filter_ausschnitt, tr.t("nur im Kartenausschnitt"));
                 ui.checkbox(&mut self.filter.mit_ereignis, tr.t("mit Ereignissen"));
@@ -2185,6 +2227,40 @@ impl eframe::App for App {
                                     });
                                 }
                             }
+                            // Notiz zur Fahrt (L-15), Schlagwörter mit „#“
+                            ui.add_space(8.0);
+                            ui.heading(tr.t("Notiz zur Fahrt"));
+                            if self.notiz_entwurf.as_ref().is_none_or(|(s, _)| *s != fahrt.start_s) {
+                                self.notiz_entwurf = Some((fahrt.start_s, self.fahrtnotizen.bei(fahrt.start_s).to_owned()));
+                            }
+                            if let Some((start, entwurf)) = &mut self.notiz_entwurf {
+                                let r = ui.add(
+                                    egui::TextEdit::multiline(entwurf)
+                                        .desired_rows(2)
+                                        .desired_width(f32::INFINITY)
+                                        .hint_text(tr.t("Notiz, #Schlagwörter")),
+                                );
+                                if r.lost_focus()
+                                    && entwurf.trim() != self.fahrtnotizen.bei(*start)
+                                    && let Err(e) = self.fahrtnotizen.setzen(*start, entwurf)
+                                {
+                                    self.meldung = Some(e);
+                                }
+                                let woerter = dp_bibliothek::filter::schlagwoerter(entwurf);
+                                if !woerter.is_empty() {
+                                    ui.horizontal_wrapped(|ui| {
+                                        for w in woerter {
+                                            if ui
+                                                .small_button(format!("#{w}"))
+                                                .on_hover_text(tr.t("Alle Fahrten mit diesem Schlagwort"))
+                                                .clicked()
+                                            {
+                                                self.filter.schlagwort = Some(w);
+                                            }
+                                        }
+                                    });
+                                }
+                            }
                             ui.add_space(8.0);
                             ui.heading(tr.t("Lesezeichen"));
                             let mut weg = None;
@@ -2211,6 +2287,20 @@ impl eframe::App for App {
                             }
                             if leer {
                                 ui.label(RichText::new(tr.t("Keine Lesezeichen – Taste B setzt eins.")).weak());
+                            }
+                            if (!self.lesezeichen.alle.is_empty() || !self.fahrtnotizen.alle.is_empty())
+                                && ui
+                                    .small_button(tr.t("Alle Notizen und Lesezeichen als CSV …"))
+                                    .on_hover_text(tr.t("Über alle Fahrten, mit Schlagwörtern"))
+                                    .clicked()
+                                && let Some(ziel) =
+                                    crate::dialog::speichern("CSV", "csv", "DashcamPlayer-Notizen.csv")
+                                && let Err(e) = std::fs::write(
+                                    &ziel,
+                                    crate::notizen::csv(&self.fahrtnotizen.alle, &self.lesezeichen.alle),
+                                )
+                            {
+                                self.meldung = Some(format!("{}: {e}", ziel.display()));
                             }
                             if let Some(z) = weg
                                 && let Err(e) = self.lesezeichen.entfernen(z)
@@ -2927,6 +3017,8 @@ mod uebersetzung {
             include_str!("einsenden.rs"),
             include_str!("vorschlaege.rs"),
             include_str!("limits.rs"),
+            include_str!("notizen.rs"),
+            include_str!("tonsignale.rs"),
         ];
         let mut fehlend = Vec::new();
         for q in quellen {
