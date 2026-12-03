@@ -338,8 +338,12 @@ impl App {
                 &b.fahrten[i],
                 von,
                 bis,
-                self.einstellungen.zuschnitt_ziel.clone(),
-                self.einstellungen.zuschnitt_begleitdatei,
+                zuschnitt::Vorgaben {
+                    ziel: self.einstellungen.zuschnitt_ziel.clone(),
+                    begleitdatei: self.einstellungen.zuschnitt_begleitdatei,
+                    vorlage: self.einstellungen.zuschnitt_vorlage.clone(),
+                    karte: self.offline_pfad(),
+                },
             ));
         }
         self.layout_stand += 1;
@@ -2341,6 +2345,7 @@ impl eframe::App for App {
             }
             if (runde == 0 && schmal) || (runde == 2 && !schmal) {
                 // ---- unten: Bedienung und Zeitleiste
+                let karte_fuer_namen = self.start.offline_karte.clone().or_else(crate::offline::pfad);
                 egui::Panel::bottom("unten").show(ui, |ui| {
                     ui.add_space(4.0);
                     ui.horizontal_wrapped(|ui| {
@@ -2444,8 +2449,12 @@ impl eframe::App for App {
                                 fahrt,
                                 a,
                                 b,
-                                self.einstellungen.zuschnitt_ziel.clone(),
-                                self.einstellungen.zuschnitt_begleitdatei,
+                                zuschnitt::Vorgaben {
+                                    ziel: self.einstellungen.zuschnitt_ziel.clone(),
+                                    begleitdatei: self.einstellungen.zuschnitt_begleitdatei,
+                                    vorlage: self.einstellungen.zuschnitt_vorlage.clone(),
+                                    karte: karte_fuer_namen.clone(),
+                                },
                             ));
                         }
                         if self.marken != (None, None) && ui.button(tr.t("Marken löschen")).clicked() {
@@ -2529,6 +2538,7 @@ impl eframe::App for App {
                 let (ziel, begleit) = d.wahl();
                 self.einstellungen.zuschnitt_ziel = ziel.map(Path::to_path_buf);
                 self.einstellungen.zuschnitt_begleitdatei = begleit;
+                self.einstellungen.zuschnitt_vorlage = d.vorlage.clone();
                 self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
                 self.zuschnitt = None;
                 self.nach_zuschnitt_auffrischen = self.einstellungen.zuschnitte_zeigen;

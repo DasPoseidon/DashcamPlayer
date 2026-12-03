@@ -19,6 +19,8 @@ pub struct Einstellungen {
     /// Zuschnitte aus dem Zielordner als eigene Einträge in der Fahrtenliste zeigen (L-13).
     pub zuschnitte_zeigen: bool,
     pub zuschnitt_begleitdatei: bool,
+    /// Vorlage für die Dateinamen von Zuschnitten (L-13.4), z. B. `{datum}_{ort}_{perspektive}`.
+    pub zuschnitt_vorlage: String,
     /// Ziel des Imports von der Speicherkarte.
     pub bibliothek_ordner: Option<PathBuf>,
     /// Beim Import nur gesicherte Aufnahmen kopieren (L-2.2).
@@ -85,6 +87,7 @@ impl Default for Einstellungen {
             bibliotheksordner: Vec::new(),
             zuschnitt_ziel: dirs::video_dir().map(|d| d.join("DashcamPlayer")),
             zuschnitt_begleitdatei: true,
+            zuschnitt_vorlage: dp_bibliothek::zuschnitt::VORLAGE.to_owned(),
             zuschnitte_zeigen: true,
             bibliothek_ordner: dirs::video_dir().map(|d| d.join("Dashcam")),
             import_nur_gesicherte: true,

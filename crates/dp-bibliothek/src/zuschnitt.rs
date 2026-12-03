@@ -59,10 +59,70 @@ pub fn planen(bib: &Bibliothek, fahrt: &Fahrt, von_s: f64, bis_s: f64) -> Vec<Pl
         .collect()
 }
 
-/// Dateiname des Ergebnisses: `JJJJ-MM-TT_hh-mm-ss_Rolle.mp4` (Beginn des Ausschnitts, Kamerazeit).
+/// Dateiname des Ergebnisses mit der Standard-Vorlage: `JJJJ-MM-TT_hh-mm-ss_Rolle.mp4` (Beginn des Ausschnitts,
+/// Kamerazeit).
 pub fn dateiname(fahrt: &Fahrt, von_s: f64, rolle: Rolle) -> String {
-    let r: String = rolle.name().chars().map(|c| if c.is_alphanumeric() { c } else { '-' }).collect();
-    format!("{}_{r}.mp4", zeit::dateiname(fahrt.start_s + von_s))
+    dateiname_aus(VORLAGE, &Namensfelder { beginn_s: fahrt.start_s + von_s, rolle, ort: None, grund: None })
+}
+
+/// Standard-Vorlage für Dateinamen von Zuschnitten (L-13.4).
+pub const VORLAGE: &str = "{datum}_{zeit}_{perspektive}";
+
+/// Platzhalter der Vorlage.
+pub const PLATZHALTER: [&str; 5] = ["{datum}", "{zeit}", "{perspektive}", "{ort}", "{grund}"];
+
+/// Werte für die Platzhalter.
+pub struct Namensfelder<'a> {
+    /// Beginn des Ausschnitts (Kamerazeit, s seit 1970).
+    pub beginn_s: f64,
+    pub rolle: Rolle,
+    /// Ort am Beginn (aus der Offline-Karte), falls bekannt.
+    pub ort: Option<&'a str>,
+    /// Grund der Nachsicherung, falls angegeben.
+    pub grund: Option<&'a str>,
+}
+
+/// Dateiname aus einer Vorlage (L-13.4). Platzhalter: `{datum}` (JJJJ-MM-TT), `{zeit}` (hh-mm-ss),
+/// `{perspektive}`, `{ort}`, `{grund}`. Werte bestehen nur aus Buchstaben, Ziffern und „-“; was in Dateinamen stört
+/// (`/ \ : * ? " < > |`, Steuerzeichen), wird zu „-“. Fehlt ein Wert, fällt der Platzhalter samt doppeltem Trenner
+/// weg. Immer mit Endung `.mp4`.
+pub fn dateiname_aus(vorlage: &str, f: &Namensfelder) -> String {
+    let wert = |t: &str| {
+        let mut w = String::new();
+        for c in t.chars() {
+            let c = if c.is_alphanumeric() { c } else { '-' };
+            if !(c == '-' && (w.is_empty() || w.ends_with('-'))) {
+                w.push(c);
+            }
+        }
+        w.trim_end_matches('-').to_owned()
+    };
+    let (datum, uhr) =
+        zeit::dateiname(f.beginn_s).split_once('_').map(|(a, b)| (a.to_owned(), b.to_owned())).unwrap_or_default();
+    let mut name = vorlage.trim().to_owned();
+    for (p, w) in [
+        ("{datum}", datum),
+        ("{zeit}", uhr),
+        ("{perspektive}", wert(f.rolle.name())),
+        ("{ort}", f.ort.map(wert).unwrap_or_default()),
+        ("{grund}", f.grund.map(wert).unwrap_or_default()),
+    ] {
+        name = name.replace(p, &w);
+    }
+    // störende Zeichen, dann doppelte Trenner und Trenner am Rand weg
+    let name: String =
+        name.chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '-' } else { c }).collect();
+    let mut sauber = String::new();
+    for c in name.chars() {
+        let trenner = |c: char| c == '_' || c == '-' || c == ' ';
+        if trenner(c) && sauber.chars().next_back().is_none_or(trenner) {
+            continue;
+        }
+        sauber.push(c);
+    }
+    let sauber = sauber.trim_end_matches(['_', '-', ' ', '.']);
+    let sauber = sauber.strip_suffix(".mp4").or_else(|| sauber.strip_suffix(".MP4")).unwrap_or(sauber);
+    if sauber.is_empty() { "Zuschnitt.mp4".to_owned() } else { format!("{sauber}.mp4") }
 }
 
 /// Vom Nutzer nachgesichert: Grund und Notiz, gespeichert in der Begleitdatei unter `nachgesichert`.
@@ -217,6 +277,22 @@ mod tests {
     fn name_und_begleitdatei() {
         let (_, f) = fahrt();
         assert_eq!(dateiname(&f, 10.0, Rolle::SaeuleLinks), "2026-11-28_17-41-13_Säule-links.mp4");
+        // Vorlagen
+        let felder = |ort, grund| Namensfelder { beginn_s: f.start_s + 10.0, rolle: Rolle::Front, ort, grund };
+        assert_eq!(
+            dateiname_aus("{datum}_{ort}_{perspektive}", &felder(Some("Söflingen, Ulm"), None)),
+            "2026-11-28_Söflingen-Ulm_Front.mp4"
+        );
+        // fehlender Ort: kein doppelter Trenner, kein Trenner am Ende
+        assert_eq!(dateiname_aus("{datum}_{ort}_{perspektive}", &felder(None, None)), "2026-11-28_Front.mp4");
+        assert_eq!(
+            dateiname_aus("{grund} {zeit}_{ort}", &felder(None, Some("Beinahe-Unfall!"))),
+            "Beinahe-Unfall 17-41-13.mp4"
+        );
+        // störende Zeichen, Endung schon in der Vorlage, leer
+        assert_eq!(dateiname_aus("a/b:c?{zeit}.mp4", &felder(None, None)), "a-b-c-17-41-13.mp4");
+        assert_eq!(dateiname_aus("{ort}", &felder(None, None)), "Zuschnitt.mp4");
+        assert_eq!(dateiname_aus(VORLAGE, &felder(None, None)), dateiname(&f, 10.0, Rolle::Front));
         let b = begleitdatei(&f, 10.0, 5.0, "x.mp4").unwrap();
         assert_eq!(b.points.len(), 6);
         assert_eq!(b.points[0].time.as_deref(), Some("2000-01-01T00:00:00.000"));

@@ -1165,3 +1165,18 @@ msgstr "All notes and bookmarks as CSV …"
 
 msgid "Über alle Fahrten, mit Schlagwörtern"
 msgstr "Across all trips, with tags"
+
+msgid "Dateiname"
+msgstr "File name"
+
+msgid "Platzhalter"
+msgstr "Placeholders"
+
+msgid "Standard"
+msgstr "Default"
+
+msgid "z. B."
+msgstr "e.g."
+
+msgid "Ort unbekannt – braucht GPS und die Offline-Karte"
+msgstr "place unknown – needs GPS and the offline map"
