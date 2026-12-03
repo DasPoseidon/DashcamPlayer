@@ -156,6 +156,8 @@ pub struct App {
     /// Laute Stellen und Hupen der gewählten Fahrt (L-12), im Hintergrund ausgewertet.
     tonsignale: Option<crate::tonsignale::TonSignale>,
     schriften: crate::ocr::Schriften,
+    /// Einstellungen, nach denen Tesseract zuletzt gesucht wurde.
+    tesseract_fuer: Option<(bool, String)>,
     /// Automatischer OCR-Lauf nach dem Einlesen (L-6): Lauf und Zahl der Dateien; `ocr_pruefen`: nach dem nächsten
     /// Einlesen nach Kandidaten suchen.
     #[cfg(feature = "ffmpeg")]
@@ -353,6 +355,7 @@ impl App {
             ),
             ocr: (start.fenster.as_deref() == Some("ocr")).then(crate::ocr::Dialog::neu),
             tonsignale: None,
+            tesseract_fuer: None,
             schriften: crate::ocr::Schriften::laden(if start.ohne_einstellungen {
                 None
             } else {
@@ -2168,7 +2171,7 @@ impl App {
                 #[cfg(feature = "ffmpeg")]
                 ui.checkbox(
                     &mut e.automatik.ocr_beim_einlesen,
-                    tr.t("Einblendung neuer Aufnahmen per OCR lesen (wenn die Schrift der Kamera gelernt ist)"),
+                    tr.t("Einblendung neuer Aufnahmen per OCR lesen (gelernte Schrift oder Tesseract)"),
                 );
                 ui.checkbox(&mut e.automatik.vorschlaege, tr.t("Interessante Stellen vorschlagen"));
                 if e.automatik.vorschlaege {
@@ -2360,6 +2363,19 @@ impl App {
                     }
                 });
                 ui.label(RichText::new(tr.t("Wirkt beim nächsten Einlesen.")).weak().small());
+                ui.add_space(8.0);
+                ui.heading(tr.t("Texterkennung (OCR)"));
+                ui.checkbox(&mut e.ocr_tesseract, tr.t("Tesseract für Einblendungen in gewöhnlicher Schrift verwenden (falls installiert)"));
+                if e.ocr_tesseract {
+                    ui.horizontal(|ui| {
+                        ui.label(tr.t("Pfad (leer = automatisch suchen)"));
+                        ui.text_edit_singleline(&mut e.ocr_tesseract_pfad);
+                    });
+                    match &self.schriften.tesseract {
+                        Some(t) => ui.label(RichText::new(tr.tf("Gefunden: {pfad}", &[("pfad", t.pfad().display().to_string())])).weak().small()),
+                        None => ui.label(RichText::new(tr.t("Nicht gefunden – unter Linux z. B. „sudo apt install tesseract-ocr“, unter Windows das Installationsprogramm der UB Mannheim; oder den Pfad angeben.")).color(crate::farben::fb(ui, crate::zeitleiste::ORANGE)).small()),
+                    };
+                }
                 ui.add_space(8.0);
                 ui.heading(tr.t("Speicherorte"));
                 if let Some(p) = &self.einstellungen_pfad {
@@ -2986,6 +3002,11 @@ impl eframe::App for App {
         }
         if std::mem::take(&mut self.neu_einlesen) && self.einlesen.is_none() {
             self.auffrischen(&ctx);
+        }
+        let tess = (self.einstellungen.ocr_tesseract, self.einstellungen.ocr_tesseract_pfad.clone());
+        if self.tesseract_fuer.as_ref() != Some(&tess) {
+            self.schriften.tesseract = if tess.0 { crate::tesseract::Tesseract::finden(&tess.1) } else { None };
+            self.tesseract_fuer = Some(tess);
         }
         #[cfg(feature = "ffmpeg")]
         self.ocr_automatisch(&ctx);

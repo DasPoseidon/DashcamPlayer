@@ -929,8 +929,8 @@ msgstr "Read all trips ({n} file without GPS)"
 msgid "Alle Fahrten lesen ({n} Dateien ohne GPS)"
 msgstr "Read all trips ({n} files without GPS)"
 
-msgid "Alle Aufnahmen der Bibliothek ohne GPS, für deren Bildgröße eine Schrift gelernt ist; schon gelesene werden übersprungen."
-msgstr "All recordings in the library without GPS whose picture size has a learned font; those already read are skipped."
+msgid "Alle Aufnahmen der Bibliothek ohne GPS, für deren Bildgröße eine Schrift gelernt ist (mit Tesseract alle); schon gelesene werden übersprungen."
+msgstr "All recordings in the library without GPS whose picture size has a learnt font (all of them with Tesseract); recordings already read are skipped."
 
 msgid "Noch nichts eingetippt – erst die Zeichen der Zeile eintippen."
 msgstr "Nothing typed yet – type the characters of the line first."
@@ -1671,8 +1671,8 @@ msgstr "Ambiguous date: {a} or {b}"
 msgid "Einblendung lesen {n} von {m}"
 msgstr "Reading overlay {n} of {m}"
 
-msgid "Einblendung neuer Aufnahmen per OCR lesen (wenn die Schrift der Kamera gelernt ist)"
-msgstr "Read the overlay of new recordings via OCR (once the camera's font is learned)"
+msgid "Einblendung neuer Aufnahmen per OCR lesen (gelernte Schrift oder Tesseract)"
+msgstr "Read the overlay of new recordings via OCR (learnt font or Tesseract)"
 
 msgid "Tempolimits für alle Fahrten gespeichert"
 msgstr "Speed limits saved for all trips"
@@ -1939,3 +1939,21 @@ msgstr "Imported templates: {n} characters (orange = guessed, please check)"
 
 msgid "Die Datei enthält keine Vorlagen in einem bekannten Format."
 msgstr "The file contains no templates in a known format."
+
+msgid "Erst Zeichen lernen (oder Tesseract installieren), bis der Player Tempo oder Position erkennt."
+msgstr "First learn characters (or install Tesseract) until the player recognises speed or position."
+
+msgid "Texterkennung (OCR)"
+msgstr "Text recognition (OCR)"
+
+msgid "Tesseract für Einblendungen in gewöhnlicher Schrift verwenden (falls installiert)"
+msgstr "Use Tesseract for overlays in an ordinary font (if installed)"
+
+msgid "Pfad (leer = automatisch suchen)"
+msgstr "Path (empty = search automatically)"
+
+msgid "Gefunden: {pfad}"
+msgstr "Found: {pfad}"
+
+msgid "Nicht gefunden – unter Linux z. B. „sudo apt install tesseract-ocr“, unter Windows das Installationsprogramm der UB Mannheim; oder den Pfad angeben."
+msgstr "Not found – on Linux e.g. “sudo apt install tesseract-ocr”, on Windows the installer from UB Mannheim; or enter the path."

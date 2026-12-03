@@ -23,6 +23,7 @@ mod ortsnamen;
 mod pfade;
 mod profile;
 mod proxies;
+mod tesseract;
 mod texte;
 mod tonsignale;
 mod videoexport;

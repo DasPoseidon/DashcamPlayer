@@ -76,6 +76,10 @@ pub struct Einstellungen {
     pub automatik: Automatik,
     /// Zuletzt gewählte Einstellungen des Videoexports (L-16.3).
     pub videoexport: crate::videoexport::Wahl,
+    /// Tesseract für Einblendungen in gewöhnlicher Schrift nutzen, wenn installiert (L-6).
+    pub ocr_tesseract: bool,
+    /// Pfad zu Tesseract (leer = im Suchpfad suchen).
+    pub ocr_tesseract_pfad: String,
 }
 
 /// Was der Player von sich aus tut – jedes einzeln abschaltbar.
@@ -148,6 +152,8 @@ impl Default for Einstellungen {
             schwellen: dp_bibliothek::Schwellen::default(),
             automatik: Automatik::default(),
             videoexport: crate::videoexport::Wahl::default(),
+            ocr_tesseract: true,
+            ocr_tesseract_pfad: String::new(),
         }
     }
 }

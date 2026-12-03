@@ -6,6 +6,7 @@ Cloud-Sitzung trägt neue Aufgaben hier ein; der Desktop-Agent arbeitet sie ab.
 
 ## Für den Desktop-Agenten
 
+0. **Aktuell zuerst D-13** (neue Speicherkarte, OCR mit Tesseract).
 1. Erst den **Desktop-Test** nach `03-Testanleitung-Desktop.md`, falls es für den aktuellen Stand noch keinen
    Bericht unter `berichte/` gibt (Commit-Stand im Bericht vergleichen).
 2. Dann die **offenen Aufgaben** unten, von oben nach unten. Je Aufgabe: Status auf `in Arbeit` setzen, erledigen,
@@ -40,6 +41,32 @@ in der Tabelle mit „(Windows)“ ergänzen, z. B. „erledigt (Windows)“.
 | D-10 | offen | OCR-Rückfall mit echten Clips ohne eingebettete Telemetrie |
 | D-11 | offen | Ton echter Clips: hörbar, synchron zum Bild, über Dateigrenzen; Zeitversatz je Perspektive; laute Stellen/Hupen |
 | D-12 | offen | Bedienung neuer Funktionen: eigene Layouts, Notizen/Schlagwörter, Namensvorlage für Zuschnitte, Duplikate, Einlesen abbrechen, Vergleich vorgemerkter Fahrten, GPS-Korrektur, Fahrten trennen/zusammenführen, Einrasten, Überschreib-Schätzung und Import-Ordnerstruktur, Profile, Vorschläge zum Nachsichern, Diagramme, Markierungen im Bild, Videoexport, Proxies |
+| D-13 | offen | **Zuerst (Sitzung mit der neuen Speicherkarte):** Karte einlesen/importieren, OCR mit Tesseract und gelernter Schrift an Kameras ohne eingebettetes GPS (VANTRUE, Pixelschrift), Nachtest der OCR-Korrekturen |
+
+### D-13 Neue Speicherkarte und OCR (vor allen anderen offenen Aufgaben)
+
+Stand: Zweig `claude/sharp-cannon-pkzaun` ab Commit „OCR: Tesseract als zweiter Leseweg“. Selbst bauen
+(`cargo build --release`) oder das AppImage aus dem Release-Workflow nehmen. **Nichts auf die Karte schreiben.**
+
+1. **Tesseract bereitstellen:** `tesseract --version` (sonst `sudo apt install tesseract-ocr tesseract-ocr-eng`).
+   In den Einstellungen → „Texterkennung (OCR)“ muss „Gefunden: …“ stehen.
+2. **Karte:** Speicherkarte erkennen lassen, Import (nur gesicherte) in einen Testordner, danach den Ordner
+   einlesen. Kamera(s), Zahl der Dateien/Fahrten, Dauer des Einlesens, Auffälligkeiten notieren.
+3. **OCR mit Tesseract (ohne Anlernen):** Eine Fahrt ohne GPS öffnen (z. B. VANTRUE mit gelber Einblendung),
+   „GPS aus der Einblendung lesen“. Werden Tempo/Position/Uhrzeit sofort erkannt (Zeile unter „Noch keine Werte“)?
+   Sind die Zeichen unter der Zeile orange vorbelegt? Dann „Ganze Fahrt lesen“: Dauer je Minute Video, Zahl der
+   Sekunden mit Werten, erscheint die Spur auf der Karte und ist sie plausibel (keine Sprünge)? Danach „Alle Fahrten
+   lesen“ für höchstens ~20 Dateien starten und abbrechen können; Zeit je Datei notieren.
+4. **Front verdeckt / andere Perspektive:** Bei Fahrten mit mehreren Perspektiven: Liest der Player auch, wenn die
+   Front keine Einblendung hat (Perspektive im Dialog umstellen)?
+5. **Pixelschrift (falls Kamera vorhanden):** Tesseract liest sie schlecht – Schrift lernen (Zeichen tippen,
+   „Lernen“), ggf. „Vorlagen übernehmen …“ mit der lokalen `ocr_pixel.json` der udcc-App. Wie viele Zeichen muss
+   man tippen, bis Tempo und Position erkannt werden? Danach „Ganze Fahrt lesen“.
+6. **Nachtest Korrekturen:** Zeichen, die einen hellen Hintergrund berühren (Äste, Leitplanke), dürfen nicht mehr
+   verloren gehen („N 50.0…“ statt „N5 .0…“); „Kein Zeichen“ in einer Lücke behält das Leerzeichen.
+7. Laufzeiten, Erkennungsraten (z. B. „52 von 60 Sekunden mit Position“) und Fehlermeldungen in
+   `berichte/<Datum>-D-13.md`; **keine Koordinaten, Kennzeichen, Namen aus der Einblendung oder Bildschirmfotos
+   echter Aufnahmen** – nur Zahlen und Beschreibungen. Danach mit D-10, D-8, D-11, D-12 weitermachen.
 
 ### D-1 Leistung mit echter Hardware
 

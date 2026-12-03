@@ -6,6 +6,7 @@
 //! Sekunde, und legt das Ergebnis als Begleitdatei in den Zwischenspeicher (`ocr/`) – nie neben die Videos. Beim
 //! nächsten Einlesen erscheint es wie eingebettete Telemetrie.
 
+use crate::tesseract::{Tesseract, Variante};
 use dc_ocr::schrift::{Kasten, Schrift, Zeile, einblendung_in};
 use dc_ocr::{Aufbereitung, Bereich, Lesung, Region};
 use dp_l10n::Uebersetzer;
@@ -28,6 +29,8 @@ pub struct Schriften {
     /// Übernommene Vorlagen eines anderen Programms (`vorlagen.json` daneben): nur für geratene Vorschläge beim
     /// Lernen, gelesen wird mit ihnen nicht.
     pub vorlagen: Schrift,
+    /// Tesseract für gewöhnliche Schriften (nicht gespeichert; setzt die App nach den Einstellungen).
+    pub tesseract: Option<Tesseract>,
     pfad: Option<PathBuf>,
 }
 
@@ -83,7 +86,7 @@ impl Schriften {
         let alle = json_lesen(pfad.as_deref());
         let bereiche = json_lesen(pfad.as_deref().map(bereiche_pfad).as_deref());
         let vorlagen = json_lesen(pfad.as_deref().map(vorlagen_pfad).as_deref());
-        Self { alle, bereiche, vorlagen, pfad }
+        Self { alle, bereiche, vorlagen, tesseract: None, pfad }
     }
 
     pub fn speichern(&self) -> Result<(), String> {
@@ -154,6 +157,7 @@ impl Schriften {
         let mut h = std::collections::hash_map::DefaultHasher::new();
         serde_json::to_string(&self.alle).unwrap_or_default().hash(&mut h);
         serde_json::to_string(&self.bereiche).unwrap_or_default().hash(&mut h);
+        self.tesseract.is_some().hash(&mut h);
         format!("{:016x}", h.finish())
     }
 
@@ -192,10 +196,20 @@ pub struct Gelesen {
     pub lesung: Lesung,
     /// Lesarten von Datum und Uhrzeit der Einblendung (zwei, wenn Tag und Monat vertauscht sein können).
     pub zeiten: Vec<f64>,
+    /// Was Tesseract je Zeile gelesen hat (nur wenn die Werte daher stammen).
+    pub tess: Vec<Option<String>>,
+    /// Damit hat Tesseract gelesen – im nächsten Bild zuerst versuchen.
+    #[cfg_attr(not(feature = "ffmpeg"), allow(dead_code))]
+    pub tess_variante: Option<Variante>,
 }
 
+/// Zeilen mit so vielen Zeichen gibt der Player Tesseract (kürzere sind Logos, Störungen).
+const TESS_AB_ZEICHEN: usize = 6;
+
 /// Ein Bild (RGBA) lesen: Einblendung finden (im Lesebereich `bereich`, sonst am oberen und unteren Rand), Zeilen
-/// erkennen, Tempo, Koordinaten und Uhrzeit auswerten.
+/// erkennen, Tempo, Koordinaten und Uhrzeit auswerten. Fehlen Tempo oder Position, liest – wenn vorhanden – Tesseract
+/// die Zeilen (`tess`: Programm und die Aufbereitung, die zuerst versucht wird); das bessere Ergebnis zählt.
+#[allow(clippy::too_many_arguments)]
 pub fn bild_lesen(
     rgba: &[u8],
     b: usize,
@@ -204,6 +218,7 @@ pub fn bild_lesen(
     art: Option<Aufbereitung>,
     region: &Region,
     bereich: Option<Bereich>,
+    tess: Option<(&Tesseract, Option<Variante>)>,
 ) -> Gelesen {
     let bereiche = bereich.map_or_else(|| dc_ocr::BEREICHE.to_vec(), |x| vec![x]);
     let (art, zeilen) = einblendung_in(rgba, b, h, art, &bereiche);
@@ -216,9 +231,41 @@ pub fn bild_lesen(
         .collect();
     let alles: Vec<&str> = zeilen.iter().map(|(_, t)| t.as_str()).collect();
     let text = alles.join(" ");
-    let lesung = dc_ocr::auswerten(&text, region);
-    let zeiten = dc_ocr::zeit_kandidaten(&text);
-    Gelesen { art, zeilen, lesung, zeiten }
+    let mut lesung = dc_ocr::auswerten(&text, region);
+    let mut zeiten = dc_ocr::zeit_kandidaten(&text);
+    let mut tess_texte = Vec::new();
+    let mut tess_variante = None;
+    if let Some((t, zuerst)) = tess
+        && (lesung.kmh.is_none() || lesung.lat.is_none())
+    {
+        // farbige Schrift zuerst farbig, weiße zuerst hell; zuletzt bewährt vor allem anderen
+        let mut reihe: Vec<Variante> = match art {
+            Aufbereitung::Farbig => vec![Variante::Farbig, Variante::Grau, Variante::Hell],
+            _ => vec![Variante::Hell, Variante::Grau, Variante::Farbig],
+        };
+        if let Some(z) = zuerst {
+            reihe.retain(|v| *v != z);
+            reihe.insert(0, z);
+        }
+        for v in reihe {
+            let texte: Vec<Option<String>> = zeilen
+                .iter()
+                .map(|(z, _)| (z.glyphen.len() >= TESS_AB_ZEICHEN).then(|| t.zeile(rgba, b, h, &z.kasten, v)).flatten())
+                .collect();
+            let text = texte.iter().flatten().cloned().collect::<Vec<_>>().join(" ");
+            let l = dc_ocr::auswerten(&text, region);
+            if l.treffer() > lesung.treffer() {
+                lesung = l;
+                zeiten = dc_ocr::zeit_kandidaten(&text);
+                tess_texte = texte;
+                tess_variante = Some(v);
+            }
+            if lesung.kmh.is_some() && lesung.lat.is_some() {
+                break;
+            }
+        }
+    }
+    Gelesen { art, zeilen, lesung, zeiten, tess: tess_texte, tess_variante }
 }
 
 /// Wo Koordinaten plausibel sind: um die GPS-Spuren der Bibliothek (±3°), sonst Mitteleuropa. Hilft der
@@ -276,7 +323,8 @@ fn schon_gelesen(ablage: &Path, stand: &str) -> bool {
 
 /// Dateien für den automatischen Lauf beim Einlesen (L-6, Automatik `ocr_beim_einlesen`) und für „Alle Fahrten
 /// lesen“: Videos der Hauptperspektive ohne eigene Telemetrie, für deren Bildgröße (oder die einer anderen
-/// Perspektive derselben Aufnahme) eine Schrift gelernt ist und die noch nicht gelesen wurden ([`schon_gelesen`]).
+/// Perspektive derselben Aufnahme) eine Schrift gelernt ist – mit Tesseract alle – und die noch nicht gelesen wurden
+/// ([`schon_gelesen`]).
 #[cfg_attr(not(feature = "ffmpeg"), allow(dead_code))]
 pub fn kandidaten(bib: &dp_bibliothek::Bibliothek, schriften: &Schriften, ocr: &Path) -> Vec<OcrClip> {
     let stand = schriften.stand();
@@ -295,7 +343,7 @@ pub fn kandidaten(bib: &dp_bibliothek::Bibliothek, schriften: &Schriften, ocr: &
                 .clips
                 .iter()
                 .any(|d| matches!(&d.quelle, dp_bibliothek::Quelle::Datei(q) if andere.contains(q)) && gelernt(d));
-            if !gelernt(c) && !andere_gelernt {
+            if !gelernt(c) && !andere_gelernt && schriften.tesseract.is_none() {
                 return None;
             }
             let ablage = dp_bibliothek::ocr_pfad(ocr, p)?;
@@ -358,6 +406,9 @@ struct Leser {
     dekoder: dp_wiedergabe::ffmpeg::FfmpegDekoder,
     schrift: Schrift,
     bereich: Option<Bereich>,
+    tesseract: Option<Tesseract>,
+    /// Aufbereitung, mit der Tesseract zuletzt gelesen hat.
+    variante: Option<Variante>,
 }
 
 #[cfg(feature = "ffmpeg")]
@@ -375,6 +426,8 @@ impl Leser {
         Ok(Self {
             schrift: schriften.fuer(i.breite, i.hoehe),
             bereich: schriften.bereich(i.breite, i.hoehe),
+            tesseract: schriften.tesseract.clone(),
+            variante: None,
             dekoder: d,
         })
     }
@@ -384,8 +437,12 @@ impl Leser {
         use dp_wiedergabe::Dekoder;
         self.dekoder.suchen(t).ok()?;
         let bild = self.dekoder.naechstes().ok()??;
-        let g =
-            bild_lesen(&bild.rgba, bild.breite as usize, bild.hoehe as usize, &self.schrift, art, region, self.bereich);
+        let tess = self.tesseract.as_ref().map(|t| (t, self.variante));
+        let (b, h) = (bild.breite as usize, bild.hoehe as usize);
+        let g = bild_lesen(&bild.rgba, b, h, &self.schrift, art, region, self.bereich, tess);
+        if g.tess_variante.is_some() {
+            self.variante = g.tess_variante;
+        }
         Some((bild.zeit_s, g))
     }
 }
@@ -442,7 +499,9 @@ impl Lauf {
                             if !g.as_ref().is_some_and(|(_, g)| werte(g)) {
                                 for (k, p) in andere.iter().enumerate() {
                                     let l = weitere[k].get_or_insert_with(|| {
-                                        Leser::oeffnen(p, &schriften).ok().filter(|l| !l.schrift.muster.is_empty())
+                                        Leser::oeffnen(p, &schriften)
+                                            .ok()
+                                            .filter(|l| !l.schrift.muster.is_empty() || l.tesseract.is_some())
                                     });
                                     if let Some(l) = l
                                         && let Some(g2) = l.lesen(t, None, &region).filter(|(_, g)| werte(g))
@@ -625,6 +684,30 @@ impl Eingabe {
         Self { zellen, auswahl: 0 }
     }
 
+    /// Text einer anderen Erkennung (Tesseract) übernehmen: den Teilen der Zeile zuordnen ([`Schrift::zuordnen`])
+    /// und Unbekanntes als geraten vorbelegen – geht die Zuordnung nicht auf, bleibt alles, wie es ist.
+    fn uebernehmen(&mut self, schrift: &Schrift, zeile: &Zeile, text: &str) {
+        if self.zellen.iter().any(|z| matches!(z, Zelle::Getippt(_) | Zelle::Weg)) {
+            return;
+        }
+        let Some(laeufe) = schrift.zuordnen(zeile, text) else { return };
+        let zeichen: Vec<char> = text.chars().filter(|c| !c.is_whitespace()).collect();
+        if laeufe.len() != zeichen.len() || laeufe.iter().sum::<usize>() != self.zellen.len() {
+            return;
+        }
+        let mut zellen = Vec::with_capacity(self.zellen.len());
+        for (c, l) in zeichen.into_iter().zip(laeufe) {
+            // was die gelernte Schrift genauso liest, bleibt ein sicherer Vorschlag
+            let start = zellen.len();
+            zellen.push(match self.zellen[start] {
+                Zelle::Vorschlag(v) if v == c => Zelle::Vorschlag(c),
+                _ => Zelle::Geraten(c),
+            });
+            zellen.extend(std::iter::repeat_n(Zelle::Dazu, l - 1));
+        }
+        self.zellen = zellen;
+    }
+
     /// Je Zeichen: erste Zelle und Zahl der Zellen.
     fn laeufe(&self) -> Vec<(usize, usize)> {
         let mut aus: Vec<(usize, usize)> = Vec::new();
@@ -792,9 +875,21 @@ impl Dialog {
     fn lesen(&mut self, schriften: &Schriften, region: &Region) {
         let Some((rgba, b, h)) = &self.bild else { return };
         let schrift = schriften.fuer(*b, *h);
-        let g = bild_lesen(rgba, *b as usize, *h as usize, &schrift, self.art, region, schriften.bereich(*b, *h));
+        let tess = schriften.tesseract.as_ref().map(|t| (t, None));
+        let g = bild_lesen(rgba, *b as usize, *h as usize, &schrift, self.art, region, schriften.bereich(*b, *h), tess);
         // Eingabe aus der Erkennung; die Auswahl bleibt, wenn die Zeilen gleich geblieben sind
-        let neu: Vec<Eingabe> = g.zeilen.iter().map(|(z, _)| Eingabe::aus(&schrift, &schriften.vorlagen, z)).collect();
+        let neu: Vec<Eingabe> = g
+            .zeilen
+            .iter()
+            .enumerate()
+            .map(|(i, (z, _))| {
+                let mut e = Eingabe::aus(&schrift, &schriften.vorlagen, z);
+                if let Some(Some(t)) = g.tess.get(i) {
+                    e.uebernehmen(&schrift, z, t);
+                }
+                e
+            })
+            .collect();
         if self.eingaben.len() != neu.len() {
             self.texturen = vec![None; g.zeilen.len()];
             self.eingaben = neu;
@@ -1139,7 +1234,14 @@ impl Dialog {
                                     "Ganze Fahrt lesen ({n} Dateien, 1 Bild je Sekunde)",
                                     clips.len(),
                                 ));
-                                if ui.add_enabled(erkannt && !clips.is_empty(), knopf).clicked() {
+                                let lesbar = erkannt
+                                    || schriften.tesseract.is_some()
+                                    || self.bild.as_ref().is_some_and(|(_, b, h)| schriften.gelernt_bei(*b, *h).is_some());
+                                if ui
+                                    .add_enabled(lesbar && !clips.is_empty(), knopf)
+                                    .on_disabled_hover_text(tr.t("Erst Zeichen lernen (oder Tesseract installieren), bis der Player Tempo oder Position erkennt."))
+                                    .clicked()
+                                {
                                     let front = self.gelesen_von == Some(dc_heuristik::Rolle::Front);
                                     starten = Some((clips.to_vec(), front.then_some(g.art)));
                                 }
@@ -1151,7 +1253,7 @@ impl Dialog {
                                 ));
                                 if ui
                                     .add_enabled(!alle.is_empty(), knopf)
-                                    .on_hover_text(tr.t("Alle Aufnahmen der Bibliothek ohne GPS, für deren Bildgröße eine Schrift gelernt ist; schon gelesene werden übersprungen."))
+                                    .on_hover_text(tr.t("Alle Aufnahmen der Bibliothek ohne GPS, für deren Bildgröße eine Schrift gelernt ist (mit Tesseract alle); schon gelesene werden übersprungen."))
                                     .clicked()
                                 {
                                     starten = Some((alle.to_vec(), None));
@@ -1502,7 +1604,7 @@ mod tests {
         dek.suchen(0.0).unwrap();
         let bild = dek.naechstes().unwrap().unwrap();
         assert_eq!((bild.breite, bild.hoehe), (1280, 720));
-        let g = bild_lesen(&bild.rgba, 1280, 720, &Schrift::default(), None, &dc_ocr::OCR_REGION, None);
+        let g = bild_lesen(&bild.rgba, 1280, 720, &Schrift::default(), None, &dc_ocr::OCR_REGION, None, None);
         assert_eq!(g.zeilen.len(), 2);
         let mut sch = Schrift::default();
         for ((z, _), t) in g.zeilen.iter().zip(text) {
@@ -1534,7 +1636,7 @@ mod tests {
     fn lernen_und_lesen_ueber_den_player() {
         let (b, h) = (1280, 720);
         let lern = beispiel::bild(&["08/01/2022 16:38:13", "N48200222E009579422 073KM/H"], b, h, 1);
-        let g = bild_lesen(&lern, b, h, &Schrift::default(), None, &dc_ocr::OCR_REGION, None);
+        let g = bild_lesen(&lern, b, h, &Schrift::default(), None, &dc_ocr::OCR_REGION, None, None);
         assert_eq!(g.zeilen.len(), 2);
         assert!(g.lesung.kmh.is_none(), "ohne Schrift nichts");
         let mut s = Schrift::default();
@@ -1543,7 +1645,7 @@ mod tests {
         // anderes Bild, andere Werte
         // (Minuten unter 60 – sonst ist es keine gültige Koordinate)
         let neu = beispiel::bild(&["12/12/2021 09:45:57", "N51234567E007354321 120KM/H"], b, h, 9);
-        let g2 = bild_lesen(&neu, b, h, &s, Some(g.art), &dc_ocr::OCR_REGION, None);
+        let g2 = bild_lesen(&neu, b, h, &s, Some(g.art), &dc_ocr::OCR_REGION, None, None);
         assert_eq!(g2.lesung.kmh, Some(120.0));
         assert!((g2.lesung.lat.unwrap() - (51.0 + 23.4567 / 60.0)).abs() < 1e-4, "{:?}", g2.lesung);
         assert!((g2.lesung.lon.unwrap() - (7.0 + 35.4321 / 60.0)).abs() < 1e-4, "{:?}", g2.lesung);
@@ -1579,7 +1681,7 @@ mod tests {
         // Ohne gelernte Schrift rät der Player aus den Vorlagen (orange); Getipptes geht vor, Lernen nimmt beides
         let (b, h) = (1280, 720);
         let bild = beispiel::bild(&["08/01/2022 16:38:13"], b, h, 1);
-        let g = bild_lesen(&bild, b, h, &Schrift::default(), None, &dc_ocr::OCR_REGION, None);
+        let g = bild_lesen(&bild, b, h, &Schrift::default(), None, &dc_ocr::OCR_REGION, None, None);
         let zeile = &g.zeilen[0].0;
         let leer = Schrift::default();
         let mut e = Eingabe::aus(&leer, &s.vorlagen, zeile);
@@ -1604,7 +1706,7 @@ mod tests {
     fn eingabe_zeichen_fuer_zeichen() {
         let (b, h) = (1280, 720);
         let bild = beispiel::bild(&["08/01/2022 16:38:13"], b, h, 1);
-        let g = bild_lesen(&bild, b, h, &Schrift::default(), None, &dc_ocr::OCR_REGION, None);
+        let g = bild_lesen(&bild, b, h, &Schrift::default(), None, &dc_ocr::OCR_REGION, None, None);
         let zeile = &g.zeilen[0].0;
         let s = Schrift::default();
         // ohne Schrift: lauter „?“
