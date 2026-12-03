@@ -15,6 +15,19 @@ pub fn ordner() -> Option<PathBuf> {
     }
 }
 
+/// Datei zum Öffnen wählen; `filter` = Name des Dateityps, `endung` ohne Punkt.
+pub fn oeffnen(filter: &str, endung: &str) -> Option<PathBuf> {
+    #[cfg(not(target_os = "android"))]
+    {
+        rfd::FileDialog::new().add_filter(filter, &[endung]).pick_file()
+    }
+    #[cfg(target_os = "android")]
+    {
+        let _ = (filter, endung);
+        None
+    }
+}
+
 /// Zieldatei zum Speichern wählen; `filter` = Name des Dateityps, `endung` ohne Punkt.
 pub fn speichern(filter: &str, endung: &str, vorschlag: &str) -> Option<PathBuf> {
     #[cfg(not(target_os = "android"))]

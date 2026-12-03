@@ -1918,3 +1918,24 @@ msgstr "{n} video without telemetry."
 
 msgid "{n} Videos ohne Telemetrie."
 msgstr "{n} videos without telemetry."
+
+msgid "Vorlagen übernehmen …"
+msgstr "Import templates …"
+
+msgid "Zeichenvorlagen eines anderen Programms (z. B. die Pixelvorlagen der udcc-App, ocr_pixel.json) laden: Der Player rät damit unbekannte Zeichen vor (orange) – prüfen, falsche überschreiben, dann „Lernen“. Die Datei bleibt bei dir."
+msgstr "Load character templates from another program (e.g. the pixel templates of the udcc app, ocr_pixel.json): the player uses them to guess unknown characters (orange) – check them, overwrite wrong ones, then “Learn”. The file stays with you."
+
+msgid "Vorlage für {n} Zeichen übernommen"
+msgstr "Template for {n} character imported"
+
+msgid "Vorlagen für {n} Zeichen übernommen"
+msgstr "Templates for {n} characters imported"
+
+msgid "Übernommene Vorlage: {n} Zeichen (orange = geraten, bitte prüfen)"
+msgstr "Imported template: {n} character (orange = guessed, please check)"
+
+msgid "Übernommene Vorlagen: {n} Zeichen (orange = geraten, bitte prüfen)"
+msgstr "Imported templates: {n} characters (orange = guessed, please check)"
+
+msgid "Die Datei enthält keine Vorlagen in einem bekannten Format."
+msgstr "The file contains no templates in a known format."

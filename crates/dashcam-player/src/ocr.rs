@@ -25,7 +25,21 @@ pub struct Schriften {
     pub alle: BTreeMap<String, Schrift>,
     /// Lesebereich von Hand je Bildgröße; ohne Eintrag oberer und unterer Rand ([`dc_ocr::BEREICHE`]).
     pub bereiche: BTreeMap<String, Bereich>,
+    /// Übernommene Vorlagen eines anderen Programms (`vorlagen.json` daneben): nur für geratene Vorschläge beim
+    /// Lernen, gelesen wird mit ihnen nicht.
+    pub vorlagen: Schrift,
     pfad: Option<PathBuf>,
+}
+
+/// Ablage übernommener Vorlagen neben den Schriften.
+fn vorlagen_pfad(schriften: &Path) -> PathBuf {
+    schriften.with_file_name("vorlagen.json")
+}
+
+/// Rastergröße fremder Vorlagen nach der Zahl der Werte je Probe (Raster plus Seitenverhältnis).
+fn fremdes_raster(werte: usize) -> Option<(usize, usize)> {
+    // Pixelvorlagen der udcc-App: 10 × 16
+    (werte == 10 * 16 + 1).then_some((10, 16))
 }
 
 /// Ablage der Lesebereiche neben den Schriften.
@@ -68,7 +82,8 @@ impl Schriften {
     pub fn laden(pfad: Option<PathBuf>) -> Self {
         let alle = json_lesen(pfad.as_deref());
         let bereiche = json_lesen(pfad.as_deref().map(bereiche_pfad).as_deref());
-        Self { alle, bereiche, pfad }
+        let vorlagen = json_lesen(pfad.as_deref().map(vorlagen_pfad).as_deref());
+        Self { alle, bereiche, vorlagen, pfad }
     }
 
     pub fn speichern(&self) -> Result<(), String> {
@@ -83,7 +98,41 @@ impl Schriften {
             std::fs::rename(tmp, p).map_err(f)
         };
         schreiben(p, serde_json::to_string(&self.alle).expect("serialisierbar"))?;
-        schreiben(&bereiche_pfad(p), serde_json::to_string(&self.bereiche).expect("serialisierbar"))
+        schreiben(&bereiche_pfad(p), serde_json::to_string(&self.bereiche).expect("serialisierbar"))?;
+        let v = vorlagen_pfad(p);
+        if self.vorlagen.muster.is_empty() {
+            match std::fs::remove_file(&v) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("{}: {e}", v.display())),
+                _ => Ok(()),
+            }
+        } else {
+            schreiben(&v, serde_json::to_string(&self.vorlagen).expect("serialisierbar"))
+        }
+    }
+
+    /// Vorlagen eines anderen Programms übernehmen (JSON: Zeichen → Proben, je Probe Rasterwerte 0…1 und das
+    /// Seitenverhältnis, z. B. die Pixelvorlagen der udcc-App). Liefert die Zahl der Zeichen; der Fehler ist ein
+    /// Text zum Übersetzen.
+    pub fn vorlagen_uebernehmen(&mut self, json: &str) -> Result<usize, &'static str> {
+        const FALSCH: &str = "Die Datei enthält keine Vorlagen in einem bekannten Format.";
+        let roh: BTreeMap<String, Vec<Vec<f32>>> = serde_json::from_str(json).map_err(|_| FALSCH)?;
+        let laenge = roh.values().flatten().map(Vec::len).next().ok_or(FALSCH)?;
+        let (rb, rh) = fremdes_raster(laenge).ok_or(FALSCH)?;
+        let vorlagen: BTreeMap<char, Vec<Vec<f32>>> = roh
+            .into_iter()
+            .filter_map(|(k, v)| {
+                let mut z = k.chars();
+                let c = z.next().filter(|c| !c.is_whitespace() && *c != '?')?;
+                z.next().is_none().then_some((c, v))
+            })
+            .collect();
+        let s = Schrift::aus_rastern(&vorlagen, rb, rh);
+        if s.muster.is_empty() {
+            return Err(FALSCH);
+        }
+        let n = s.muster.len();
+        self.vorlagen = s;
+        Ok(n)
     }
 
     /// Lesebereich von Hand für Bilder dieser Größe (oder Form).
@@ -535,6 +584,8 @@ enum Zelle {
     Offen,
     /// Vom Player erkannt – aus der gelernten Schrift oder weil es wie ein schon getipptes Zeichen aussieht.
     Vorschlag(char),
+    /// Geraten aus übernommenen Vorlagen ([`Schriften::vorlagen`]) – zu prüfen, wird aber wie ein Vorschlag gelernt.
+    Geraten(char),
     /// Vom Nutzer getippt.
     Getippt(char),
     /// Bruchstück: gehört zum Zeichen davor.
@@ -547,6 +598,10 @@ enum Zelle {
 /// Stelle vor.
 const VORSCHLAG_BIS: f32 = 0.1;
 
+/// Bis zu diesem Abstand rät der Player ein Zeichen aus übernommenen Vorlagen (anders ausgeschnitten als die eigenen
+/// Muster, daher großzügiger als [`dc_ocr::ERKANNT_BIS`]).
+const GERATEN_BIS: f32 = 0.25;
+
 /// Eingabe einer Zeile: je Teil der Zeile eine Zelle; getippt wird in die ausgewählte.
 #[derive(Clone, Debug, PartialEq)]
 struct Eingabe {
@@ -555,12 +610,16 @@ struct Eingabe {
 }
 
 impl Eingabe {
-    /// Aus der Erkennung: erkannte Zeichen als Vorschlag, Bruchstücke eines Zeichens als „Dazu“.
-    fn aus(schrift: &Schrift, zeile: &Zeile) -> Self {
+    /// Aus der Erkennung: erkannte Zeichen als Vorschlag, Bruchstücke eines Zeichens als „Dazu“; Unbekanntes aus den
+    /// übernommenen Vorlagen geraten.
+    fn aus(schrift: &Schrift, vorlagen: &Schrift, zeile: &Zeile) -> Self {
         let (t, laeufe) = schrift.lesen(zeile);
         let mut zellen = Vec::with_capacity(zeile.glyphen.len());
         for (c, l) in t.chars().filter(|c| !c.is_whitespace()).zip(laeufe) {
-            zellen.push(if c == '?' { Zelle::Offen } else { Zelle::Vorschlag(c) });
+            zellen.push(match c {
+                '?' => geraten(vorlagen, &zeile.glyphen[zellen.len()]).map_or(Zelle::Offen, Zelle::Geraten),
+                c => Zelle::Vorschlag(c),
+            });
             zellen.extend(std::iter::repeat_n(Zelle::Dazu, l.saturating_sub(1)));
         }
         Self { zellen, auswahl: 0 }
@@ -589,7 +648,7 @@ impl Eingabe {
     /// Zeichen der Zelle `i` (für Text und Lernen); `None` = unbekannt, kein Zeichen oder Bruchstück.
     fn zeichen(&self, i: usize) -> Option<char> {
         match self.zellen[i] {
-            Zelle::Getippt(c) | Zelle::Vorschlag(c) => Some(c),
+            Zelle::Getippt(c) | Zelle::Vorschlag(c) | Zelle::Geraten(c) => Some(c),
             _ => None,
         }
     }
@@ -652,13 +711,18 @@ impl Eingabe {
         // Vorschlag aus der gelernten Schrift wie beim Lesen; aus gerade Getipptem nur, wenn es fast gleich aussieht
         // (mit nur einem Muster je Zeichen läge sonst z. B. eine „6“ nah genug an einer „8“)
         for ((i, _), g) in l.iter().zip(&v.glyphen) {
-            if matches!(self.zellen[*i], Zelle::Offen | Zelle::Vorschlag(_)) {
+            let alt = self.zellen[*i];
+            if matches!(alt, Zelle::Offen | Zelle::Vorschlag(_) | Zelle::Geraten(_)) {
                 let neu = match (schrift.zeichen(g), s.bestes(g)) {
                     (Some(c), _) => Some(c),
                     (None, Some((c, d))) if d <= VORSCHLAG_BIS => Some(c),
                     _ => None,
                 };
-                self.zellen[*i] = neu.map_or(Zelle::Offen, Zelle::Vorschlag);
+                self.zellen[*i] = match (neu, alt) {
+                    (Some(c), _) => Zelle::Vorschlag(c),
+                    (None, Zelle::Geraten(c)) => Zelle::Geraten(c),
+                    (None, _) => Zelle::Offen,
+                };
             }
         }
     }
@@ -677,6 +741,11 @@ impl Eingabe {
         }
         t
     }
+}
+
+/// Zeichen aus übernommenen Vorlagen raten (bis [`GERATEN_BIS`]).
+fn geraten(vorlagen: &Schrift, g: &dc_ocr::schrift::Glyph) -> Option<char> {
+    vorlagen.bestes(g).filter(|(_, d)| *d <= GERATEN_BIS).map(|(c, _)| c)
 }
 
 /// Linke obere Ecke des Ausschnitts, den der Dialog von einer Zeile zeigt (Kasten mit etwas Rand).
@@ -722,7 +791,7 @@ impl Dialog {
         let schrift = schriften.fuer(*b, *h);
         let g = bild_lesen(rgba, *b as usize, *h as usize, &schrift, self.art, region, schriften.bereich(*b, *h));
         // Eingabe aus der Erkennung; die Auswahl bleibt, wenn die Zeilen gleich geblieben sind
-        let neu: Vec<Eingabe> = g.zeilen.iter().map(|(z, _)| Eingabe::aus(&schrift, z)).collect();
+        let neu: Vec<Eingabe> = g.zeilen.iter().map(|(z, _)| Eingabe::aus(&schrift, &schriften.vorlagen, z)).collect();
         if self.eingaben.len() != neu.len() {
             self.texturen = vec![None; g.zeilen.len()];
             self.eingaben = neu;
@@ -928,6 +997,37 @@ impl Dialog {
             .max_height((ctx.content_rect().height() - 80.0).max(200.0))
             .show(ctx, |ui| {
                 ui.label(RichText::new(tr.t("Manche Kameras speichern Position und Tempo nur als Text im Bild. Der Player lernt dafür die Schrift der Kamera: Unter der Zeile steht für jedes Zeichen, das er noch nicht kennt, ein „?“ – einfach lostippen. Jedes getippte Zeichen ersetzt das ausgewählte (darunter groß zu sehen) und springt weiter; gleich aussehende Stellen füllt der Player dabei selbst aus (grün). Dann „Lernen“. Sobald Tempo oder Position erkannt werden, die Fahrt oder alle Fahrten lesen – daraus wird die GPS-Spur.")).weak());
+                ui.horizontal_wrapped(|ui| {
+                    let n = schriften.vorlagen.muster.len();
+                    let mut neu = false;
+                    if n == 0 {
+                        let knopf = ui.button(tr.t("Vorlagen übernehmen …")).on_hover_text(tr.t("Zeichenvorlagen eines anderen Programms (z. B. die Pixelvorlagen der udcc-App, ocr_pixel.json) laden: Der Player rät damit unbekannte Zeichen vor (orange) – prüfen, falsche überschreiben, dann „Lernen“. Die Datei bleibt bei dir."));
+                        if knopf.clicked()
+                            && let Some(pfad) = crate::dialog::oeffnen("JSON", "json")
+                        {
+                            let ergebnis = std::fs::read_to_string(&pfad)
+                                .map_err(|e| format!("{}: {e}", pfad.display()))
+                                .and_then(|t| schriften.vorlagen_uebernehmen(&t).map_err(|e| tr.t(e).to_string()));
+                            self.meldung = Some(match ergebnis.and_then(|n| schriften.speichern().map(|()| n)) {
+                                Ok(n) => (tr.tn("Vorlage für {n} Zeichen übernommen", "Vorlagen für {n} Zeichen übernommen", n), false),
+                                Err(e) => (e, true),
+                            });
+                            neu = true;
+                        }
+                    } else {
+                        ui.label(RichText::new(tr.tn("Übernommene Vorlage: {n} Zeichen (orange = geraten, bitte prüfen)", "Übernommene Vorlagen: {n} Zeichen (orange = geraten, bitte prüfen)", n)).weak());
+                        if ui.small_button(tr.t("Entfernen")).clicked() {
+                            schriften.vorlagen = Schrift::default();
+                            self.meldung = schriften.speichern().err().map(|e| (e, true));
+                            neu = true;
+                        }
+                    }
+                    if neu {
+                        self.eingaben.clear();
+                        self.texturen.clear();
+                        self.lesen(schriften, region);
+                    }
+                });
                 ui.horizontal(|ui| {
                     if ui.add_enabled(!quellen.is_empty(), egui::Button::new(tr.t("Aktuelles Bild lesen"))).clicked() {
                         self.neu_lesen(quellen, schriften, region);
@@ -1145,6 +1245,7 @@ fn zelle_text(ui: &egui::Ui, z: Zelle) -> (String, egui::Color32) {
     match z {
         Zelle::Getippt(c) => (c.to_string(), v.strong_text_color()),
         Zelle::Vorschlag(c) => (c.to_string(), crate::farben::fb(ui, crate::zeitleiste::GRUEN)),
+        Zelle::Geraten(c) => (c.to_string(), crate::farben::fb(ui, crate::zeitleiste::ORANGE)),
         Zelle::Offen | Zelle::Dazu => ("?".into(), v.weak_text_color()),
         Zelle::Weg => ("-".into(), v.weak_text_color()),
     }
@@ -1446,6 +1547,57 @@ mod tests {
     }
 
     #[test]
+    fn vorlagen_uebernehmen_und_raten() {
+        // Vorlagen wie aus einem anderen Programm (Zelle 10×16 mit Rand, Seitenverhältnis dahinter)
+        let mut roh = BTreeMap::new();
+        for c in "0123456789/:".chars() {
+            let mut v = vec![0.0f32; 160];
+            for (ry, reihe) in beispiel::zeichen_5x7(c).iter().enumerate() {
+                for (rx, b) in reihe.bytes().enumerate() {
+                    if b == b'#' {
+                        for (dy, dx) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+                            v[(1 + ry * 2 + dy) * 10 + rx * 2 + dx] = 1.0;
+                        }
+                    }
+                }
+            }
+            v.push(10.0 / 16.0);
+            roh.insert(c.to_string(), vec![v]);
+        }
+        let d = std::env::temp_dir().join(format!("dp-vorlagen-{}", std::process::id()));
+        let p = d.join("schriften.json");
+        let mut s = Schriften::laden(Some(p.clone()));
+        assert!(s.vorlagen_uebernehmen("{\"0\": [[0.5, 0.5]]}").is_err(), "unbekannte Rastergröße");
+        assert!(s.vorlagen_uebernehmen("[1, 2]").is_err());
+        assert_eq!(s.vorlagen_uebernehmen(&serde_json::to_string(&roh).unwrap()), Ok(12));
+        s.speichern().unwrap();
+        let s = Schriften::laden(Some(p.clone()));
+        assert_eq!(s.vorlagen.muster.len(), 12, "neben den Schriften gespeichert");
+        // Ohne gelernte Schrift rät der Player aus den Vorlagen (orange); Getipptes geht vor, Lernen nimmt beides
+        let (b, h) = (1280, 720);
+        let bild = beispiel::bild(&["08/01/2022 16:38:13"], b, h, 1);
+        let g = bild_lesen(&bild, b, h, &Schrift::default(), None, &dc_ocr::OCR_REGION, None);
+        let zeile = &g.zeilen[0].0;
+        let leer = Schrift::default();
+        let mut e = Eingabe::aus(&leer, &s.vorlagen, zeile);
+        let geraten = e.zellen.iter().filter(|z| matches!(z, Zelle::Geraten(_))).count();
+        assert!(geraten >= 15, "{:?}", e.zellen);
+        assert_eq!(e.text(zeile), "08/01/2022 16:38:13");
+        e.tippen('0');
+        e.vorschlagen(&leer, zeile);
+        assert_eq!(e.zellen[0], Zelle::Getippt('0'));
+        assert!(matches!(e.zellen[3], Zelle::Vorschlag('0') | Zelle::Geraten('0')));
+        let (_, text) = e.zum_lernen(zeile).unwrap();
+        assert!(text.starts_with("08/01/2022"), "{text}");
+        // Entfernen löscht auch die Datei
+        let mut s = Schriften::laden(Some(p.clone()));
+        s.vorlagen = Schrift::default();
+        s.speichern().unwrap();
+        assert!(Schriften::laden(Some(p)).vorlagen.muster.is_empty());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
     fn eingabe_zeichen_fuer_zeichen() {
         let (b, h) = (1280, 720);
         let bild = beispiel::bild(&["08/01/2022 16:38:13"], b, h, 1);
@@ -1453,7 +1605,7 @@ mod tests {
         let zeile = &g.zeilen[0].0;
         let s = Schrift::default();
         // ohne Schrift: lauter „?“
-        let mut e = Eingabe::aus(&s, zeile);
+        let mut e = Eingabe::aus(&s, &s, zeile);
         assert_eq!(e.zellen.len(), 18);
         assert_eq!(e.text(zeile), "?????????? ????????");
         // Datum tippen: gleich aussehende Zeichen der Uhrzeit füllt der Player selbst

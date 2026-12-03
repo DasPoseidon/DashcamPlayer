@@ -274,3 +274,8 @@ Ohne echte Clips mit der Demo möglich (Zuschnitt braucht echte Clips).
     keine Einblendung zeigt: liest der Player den Stempel aus den anderen Perspektiven? Im Dialog
     „Perspektive automatisch“ gegen eine feste Perspektive tauschen. Ist „Alle Fahrten lesen“ nicht mehr
     ausgegraut, wenn Aufnahmen ohne GPS da sind?
+27. Vorlagen übernehmen: im Dialog „GPS aus der Einblendung lesen“ „Vorlagen übernehmen …“ und die
+    `ocr_pixel.json` der udcc-App wählen (nur lokal, nicht in den Bericht kopieren). Bei einer Kamera mit dieser
+    Pixelschrift, für die noch nichts gelernt ist: Wie viele Zeichen erscheinen orange, wie viele davon stimmen?
+    Falsche überschreiben, „Lernen“, dann ein anderes Bild lesen. Im Bericht nur die Zahlen, keine Bilder mit
+    echten Koordinaten.
