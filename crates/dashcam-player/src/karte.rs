@@ -18,12 +18,45 @@ fn farbe(kmh: Option<f64>, dunkel: bool) -> Color32 {
     crate::farben::passend(dunkel, farbe_dunkel(kmh))
 }
 
+/// Farbverlauf über das Tempo (für dunklen Grund): langsam blau, über grün und gelb bis rot bei hohem Tempo – ohne
+/// harte Stufen. Ohne Tempo die Farbe des Stillstands.
+const VERLAUF: [(f64, [u8; 3]); 5] = [
+    (0.0, [95, 176, 255]),
+    (30.0, [95, 176, 255]),
+    (55.0, [70, 200, 130]),
+    (85.0, [245, 196, 0]),
+    (120.0, [255, 107, 92]),
+];
+
 fn farbe_dunkel(kmh: Option<f64>) -> Color32 {
-    match kmh {
-        Some(v) if v > 90.0 => Color32::from_rgb(255, 107, 92),
-        Some(v) if v >= 60.0 => Color32::from_rgb(245, 196, 0),
-        _ => Color32::from_rgb(95, 176, 255),
-    }
+    let v = kmh.unwrap_or(0.0).max(0.0);
+    let i = VERLAUF.partition_point(|(ab, _)| *ab <= v);
+    let rgb = match (VERLAUF.get(i.wrapping_sub(1)), VERLAUF.get(i)) {
+        (Some((a, ca)), Some((b, cb))) => {
+            let f = ((v - a) / (b - a)) as f32;
+            let m = |x: u8, y: u8| (f32::from(x) + (f32::from(y) - f32::from(x)) * f).round() as u8;
+            [m(ca[0], cb[0]), m(ca[1], cb[1]), m(ca[2], cb[2])]
+        }
+        (Some((_, c)), None) | (None, Some((_, c))) => *c,
+        (None, None) => VERLAUF[0].1,
+    };
+    Color32::from_rgb(rgb[0], rgb[1], rgb[2])
+}
+
+/// Ein Stück der Strecke in Teilstücke mit gleitendem Tempo zerlegen, damit der Farbverlauf auch bei weit
+/// auseinanderliegenden Punkten weich ist: (Anteil von, Anteil bis, Tempo in der Mitte).
+fn teilstuecke(a: Option<f64>, b: Option<f64>) -> Vec<(f32, f32, Option<f64>)> {
+    let (a, b) = match (a, b) {
+        (Some(a), Some(b)) => (a, b),
+        (a, b) => return vec![(0.0, 1.0, a.or(b))],
+    };
+    let n = ((b - a).abs() / 3.0).ceil().clamp(1.0, 12.0) as usize;
+    (0..n)
+        .map(|i| {
+            let (von, bis) = (i as f32 / n as f32, (i + 1) as f32 / n as f32);
+            (von, bis, Some(a + (b - a) * f64::from((von + bis) / 2.0)))
+        })
+        .collect()
 }
 
 /// Position zur Zeit `t` (linear zwischen den Nachbarn).
@@ -351,11 +384,13 @@ impl Karte {
         for w in gps.windows(2).filter(|w| drin(w[0].t_s) && drin(w[1].t_s)) {
             p.line_segment([bildschirm(w[0].lat, w[0].lon), bildschirm(w[1].lat, w[1].lon)], Stroke::new(9.0, rot));
         }
+        // Farbverlauf nach Tempo; runde Punkte an den Ecken schließen die Lücken zwischen den Stücken
         for w in gps.windows(2) {
-            p.line_segment(
-                [bildschirm(w[0].lat, w[0].lon), bildschirm(w[1].lat, w[1].lon)],
-                Stroke::new(4.0, farbe(w[0].kmh, dunkel)),
-            );
+            let (a, b) = (bildschirm(w[0].lat, w[0].lon), bildschirm(w[1].lat, w[1].lon));
+            for (von, bis, kmh) in teilstuecke(w[0].kmh, w[1].kmh) {
+                p.line_segment([a.lerp(b, von), a.lerp(b, bis)], Stroke::new(4.0, farbe(kmh, dunkel)));
+            }
+            p.circle_filled(b, 2.0, farbe(w[1].kmh, dunkel));
         }
         if let Some((la, lo, r)) = self.abfrage {
             let m_je_px = 156_543.033_92 * la.to_radians().cos() / 2f64.powf(zoom);
@@ -695,6 +730,30 @@ pub fn unter(rect: Rect, zoom: f64, mitte: (f64, f64), punkt: Pos2) -> (f64, f64
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn farbverlauf_ohne_stufen() {
+        // gleitend: kleine Tempoänderung, kleine Farbänderung
+        let abstand = |a: Color32, b: Color32| {
+            (i32::from(a.r()) - i32::from(b.r())).abs()
+                + (i32::from(a.g()) - i32::from(b.g())).abs()
+                + (i32::from(a.b()) - i32::from(b.b())).abs()
+        };
+        for v in 0..150 {
+            let (a, b) = (farbe_dunkel(Some(f64::from(v))), farbe_dunkel(Some(f64::from(v) + 1.0)));
+            assert!(abstand(a, b) <= 20, "{v} km/h: {a:?} → {b:?}");
+        }
+        assert_eq!(farbe_dunkel(None), farbe_dunkel(Some(0.0)));
+        assert_eq!(farbe_dunkel(Some(200.0)), Color32::from_rgb(255, 107, 92));
+        assert_eq!(farbe_dunkel(Some(85.0)), Color32::from_rgb(245, 196, 0));
+        // Teilstücke: weit auseinander mehr, gleich eins
+        assert_eq!(teilstuecke(Some(50.0), Some(50.0)).len(), 1);
+        let t = teilstuecke(Some(30.0), Some(90.0));
+        assert_eq!(t.len(), 12);
+        assert!((t[0].2.unwrap() - 32.5).abs() < 1e-4 && t[11].1 == 1.0);
+        assert_eq!(teilstuecke(None, Some(70.0)), vec![(0.0, 1.0, Some(70.0))]);
+    }
+
     use super::*;
 
     #[test]
