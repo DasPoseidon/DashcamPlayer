@@ -657,6 +657,7 @@ impl App {
         let mut zeiten: Vec<Option<f64>> = vec![Some(t_a)];
         for b in &mut vz.andere {
             let t = b.v.zeit_b(t_a);
+            b.t = t;
             if let Some(tb) = t {
                 if (tb - b.letzte_t).abs() > 1.0 || tb < b.letzte_t - 0.05 {
                     b.w.suchen(tb);
@@ -683,7 +684,7 @@ impl App {
                         .chain(vz.andere.iter().zip(&zeiten[1..]).map(|(b, t)| (b.fahrt, *t, &b.w, Some(b))))
                         .map(|(f, t, w2, b)| (f, t, w2, b.and_then(|b| b.v.unterschied(t_a))))
                         .collect();
-                for zeile in kacheln.chunks(spalten) {
+                for (zeile_nr, zeile) in kacheln.chunks(spalten).enumerate() {
                     ui.horizontal(|ui| {
                         for (k, &(fahrt, t, w2, d)) in zeile.iter().enumerate() {
                             let f = &bib.fahrten[fahrt];
@@ -697,7 +698,17 @@ impl App {
                                     let (z, e) = texte::tempo(tr, v, meilen);
                                     kopf.push_str(&format!("  ·  {z} {e}"));
                                 }
-                                ui.label(RichText::new(kopf).strong());
+                                ui.horizontal(|ui| {
+                                    let nr = zeile_nr * spalten + k;
+                                    let farbe = if nr == 0 {
+                                        crate::karte::BLAU
+                                    } else {
+                                        VERGLEICH_FARBEN[(nr - 1) % VERGLEICH_FARBEN.len()]
+                                    };
+                                    let (punkt, _) = ui.allocate_exact_size(vec2(12.0, 12.0), egui::Sense::hover());
+                                    ui.painter().circle_filled(punkt.center(), 6.0, farbe);
+                                    ui.label(RichText::new(kopf).strong());
+                                });
                                 let (platz, _) = ui.allocate_exact_size(vec2(breite, hoehe), egui::Sense::hover());
                                 bild_in(ui, platz, front(w2));
                                 if front(w2).is_none() {
@@ -752,7 +763,7 @@ impl App {
                 let v = dp_bibliothek::vergleich::Vergleich::neu(&bib.fahrten[a].gps, a0, &bib.fahrten[f].gps, t)?;
                 let mut w = Wiedergabe::neu(bib, f, self.einstellungen.hardware_dekodierung);
                 w.suchen(t);
-                Some(VergleichAndere { v, fahrt: f, w, letzte_t: t })
+                Some(VergleichAndere { v, fahrt: f, w, letzte_t: t, t: Some(t) })
             })
             .collect();
         if andere.is_empty() {
@@ -1835,7 +1846,13 @@ struct VergleichAndere {
     fahrt: usize,
     w: Wiedergabe,
     letzte_t: f64,
+    /// Ortsgleiche Zeit im letzten Bild; `None`, wenn die Fahrt die Stelle nicht hat.
+    t: Option<f64>,
 }
+
+/// Farben der weiteren Fahrten im Vergleich (Karte und Kachel); die erste ist blau wie der eigene Pfeil.
+const VERGLEICH_FARBEN: [Color32; 3] =
+    [Color32::from_rgb(245, 124, 0), Color32::from_rgb(142, 36, 170), Color32::from_rgb(0, 137, 123)];
 
 /// Front-Perspektive (sonst die erste) einer Wiedergabe.
 fn front(w: &Wiedergabe) -> Option<&crate::wiedergabe::Perspektive> {
@@ -2254,6 +2271,23 @@ impl eframe::App for App {
                             {
                                 self.ocr = Some(crate::ocr::Dialog::neu());
                             }
+                            // Positionen der verglichenen Fahrten (L-10)
+                            self.karte.weitere = self
+                                .vergleich
+                                .iter()
+                                .flat_map(|vz| vz.andere.iter().enumerate())
+                                .filter_map(|(k, b)| {
+                                    let g = &bib.fahrten[b.fahrt].gps;
+                                    let tb = b.t?;
+                                    let (lat, lon) = karte::position(g, tb)?;
+                                    Some(karte::Weitere {
+                                        lat,
+                                        lon,
+                                        richtung: karte::richtung(g, tb),
+                                        farbe: VERGLEICH_FARBEN[k % VERGLEICH_FARBEN.len()],
+                                    })
+                                })
+                                .collect();
                             let aktion = self.karte.zeichnen(ui, &tr, &fahrt.gps, t);
                             if let Some(z) = aktion.sprung {
                                 sprung = Some(z);

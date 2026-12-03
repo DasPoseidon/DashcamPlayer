@@ -56,15 +56,17 @@ pub fn richtung(gps: &[GpsPunkt], t: f64) -> Option<(f64, f64)> {
     Some((k.sin(), -k.cos()))
 }
 
-/// Positionspfeil: Spitze in Fahrtrichtung `r` (Bildschirm-Einheitsvektor), blau mit weißem Rand.
-fn pfeil(p: &egui::Painter, mitte: Pos2, r: egui::Vec2) {
+/// Farbe des eigenen Positionspfeils.
+pub const BLAU: Color32 = Color32::from_rgb(0, 118, 222);
+
+/// Positionspfeil: Spitze in Fahrtrichtung `r` (Bildschirm-Einheitsvektor), farbig mit weißem Rand.
+fn pfeil(p: &egui::Painter, mitte: Pos2, r: egui::Vec2, blau: Color32) {
     let n = vec2(-r.y, r.x);
     let l = 15.0;
     let spitze = mitte + r * l;
     let links = mitte - r * (l * 0.7) + n * (l * 0.75);
     let rechts = mitte - r * (l * 0.7) - n * (l * 0.75);
     let kerbe = mitte - r * (l * 0.3);
-    let blau = Color32::from_rgb(0, 118, 222);
     // zwei konvexe Hälften (die Kerbe macht den Pfeil konkav)
     p.add(egui::Shape::convex_polygon(vec![spitze, links, kerbe], blau, Stroke::NONE));
     p.add(egui::Shape::convex_polygon(vec![spitze, kerbe, rechts], blau, Stroke::NONE));
@@ -146,12 +148,24 @@ pub struct Karte {
     pub folgen: bool,
     /// Zuletzt gezeigte Fahrtrichtung (Bildschirm) – für den Pfeil im Stillstand.
     richtung: Option<egui::Vec2>,
+    /// Weitere Positionen (verglichene Fahrten, L-10) – je Bild neu gesetzt.
+    pub weitere: Vec<Weitere>,
     /// Zuletzt gezeigter Ausschnitt (Süd, West, Nord, Ost) – für den Filter „im Kartenausschnitt“.
     pub ausschnitt: Option<dp_bibliothek::filter::Rechteck>,
     /// Für welche Spur die Ansicht zuletzt eingepasst wurde.
     eingepasst: Option<(usize, u64)>,
     kacheln: Option<Kacheln>,
     bild: u64,
+}
+
+/// Position einer anderen Fahrt auf der Karte (Vergleich).
+#[derive(Debug, Clone)]
+pub struct Weitere {
+    pub lat: f64,
+    pub lon: f64,
+    /// Fahrtrichtung als Bildschirmvektor wie [`richtung`].
+    pub richtung: Option<(f64, f64)>,
+    pub farbe: Color32,
 }
 
 /// Fingerabdruck einer Spur (Länge, erster und letzter Punkt).
@@ -171,6 +185,7 @@ impl Karte {
             mitte: (0.0, 0.0),
             folgen: true,
             richtung: None,
+            weitere: Vec::new(),
             ausschnitt: None,
             eingepasst: None,
             kacheln: None,
@@ -345,15 +360,24 @@ impl Karte {
             );
             p.circle_filled(ort, 3.0, crate::farben::passend(dunkel, Color32::from_rgb(255, 213, 79)));
         }
+        for w in &self.weitere {
+            let ort = bildschirm(w.lat, w.lon);
+            match w.richtung {
+                Some((dx, dy)) => pfeil(&p, ort, vec2(dx as f32, dy as f32), w.farbe),
+                None => {
+                    p.circle(ort, 7.0, w.farbe, Stroke::new(2.5, Color32::WHITE));
+                }
+            }
+        }
         if let Some((la, lo)) = position(gps, t) {
             // Pfeil in Fahrtrichtung; ohne bekannte Richtung (Stillstand, kein Kurs) die zuletzt gezeigte
             if let Some((dx, dy)) = richtung(gps, t) {
                 self.richtung = Some(vec2(dx as f32, dy as f32));
             }
             match self.richtung {
-                Some(r) => pfeil(&p, bildschirm(la, lo), r),
+                Some(r) => pfeil(&p, bildschirm(la, lo), r, BLAU),
                 None => {
-                    p.circle(bildschirm(la, lo), 7.0, Color32::from_rgb(0, 118, 222), Stroke::new(2.5, Color32::WHITE));
+                    p.circle(bildschirm(la, lo), 7.0, BLAU, Stroke::new(2.5, Color32::WHITE));
                 }
             }
         }
