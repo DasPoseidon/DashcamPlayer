@@ -58,6 +58,8 @@ jobs:
               --sprache $s --fenster ocr --bildschirmfoto bildschirmfotos/ocr_${s}.png
             xvfb-run -a -s "-screen 0 1600x1000x24" ./target/debug/dashcam-player --demo --ohne-einstellungen \
               --sprache $s --fenster einsenden --bildschirmfoto bildschirmfotos/einsenden_${s}.png
+            xvfb-run -a -s "-screen 0 1600x1000x24" ./target/debug/dashcam-player --demo --abspielen --ohne-einstellungen \
+              --sprache $s --zeit 55 --marken 40,70 --fenster videoexport --bildschirmfoto bildschirmfotos/videoexport_${s}.png
             # schmale Ansicht (Telefon im Hochformat)
             for b in fahrten video karte; do
               xvfb-run -a -s "-screen 0 1600x1000x24" ./target/debug/dashcam-player --demo --abspielen --ohne-einstellungen \

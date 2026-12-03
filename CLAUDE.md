@@ -28,6 +28,8 @@ Lizenz AGPL-3.0-or-later, öffentlich. Planung: `docs/00-Ideen.md`, `docs/01-Las
 - `crates/dp-l10n` – Übersetzung (gettext-PO, `po/en.po`); Quelltexte sind Deutsch.
 - `crates/dp-schnitt` – verlustfreier Zuschnitt über libav; Test `vergleich` prüft paketgenau gegen die
   ffmpeg-Kommandozeile (Spike S6). `unsafe` nur im Modul `roh`.
+- `crates/dp-export` – Videoexport mit Neukodierung: Leinwand (tiny-skia, Text über ab_glyph), Perspektiven
+  zusammensetzen, Verpixeln, Kodieren als MP4 (Feature `ffmpeg`; libx264 → Hardware/System-H.264 → MPEG-4).
 - `crates/dp-import` – Speicherkarte erkennen, nur gesicherte Aufnahmen kopieren und prüfen (BLAKE3); schreibt nie
   auf die Karte.
 - `crates/dp-kacheln` – Kartenkacheln (Web-Mercator, Laden, Zwischenspeicher); Netz nur nach Zustimmung.
