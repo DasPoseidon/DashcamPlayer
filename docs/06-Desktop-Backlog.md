@@ -39,7 +39,7 @@ in der Tabelle mit „(Windows)“ ergänzen, z. B. „erledigt (Windows)“.
 | D-9 | offen | Portable Ausgaben (AppImage, Windows-ZIP, Einzel-EXE) ausprobieren |
 | D-10 | offen | OCR-Rückfall mit echten Clips ohne eingebettete Telemetrie |
 | D-11 | offen | Ton echter Clips: hörbar, synchron zum Bild, über Dateigrenzen; Zeitversatz je Perspektive; laute Stellen/Hupen |
-| D-12 | offen | Bedienung neuer Funktionen: eigene Layouts, Notizen/Schlagwörter, Namensvorlage für Zuschnitte |
+| D-12 | offen | Bedienung neuer Funktionen: eigene Layouts, Notizen/Schlagwörter, Namensvorlage für Zuschnitte, Duplikate, Einlesen abbrechen, Vergleich vorgemerkter Fahrten |
 
 ### D-1 Leistung mit echter Hardware
 
@@ -180,3 +180,10 @@ Ohne echte Clips mit der Demo möglich (Zuschnitt braucht echte Clips).
    Notiz, „Alle Notizen und Lesezeichen als CSV …“ öffnet sich in einer Tabellenkalkulation sauber?
 3. Zuschnitt-Fenster: Dateiname-Vorlage `{datum}_{ort}_{perspektive}` mit geladener Offline-Karte – stimmt der Ort?
    Mit Grund (Nachsichern) und `{grund}`. Sonderzeichen in der Vorlage (`/`, `:`) – Name trotzdem gültig?
+4. Duplikate: einen Ordner mit Clips zusätzlich als Kopie (z. B. auf einem zweiten Laufwerk) als Bibliotheksordner
+   eintragen. Steht unter der Fahrtenzahl „n Duplikate“ mit den Pfaden, und gibt es jede Fahrt nur einmal?
+5. Einlesen abbrechen: großen Ordner einlesen, in der Statusleiste „Abbrechen“. Bleibt das Programm bedienbar? Danach
+   neu einlesen: geht es schneller als beim ersten Mal?
+6. Durchfahrten vergleichen mit echten Fahrten derselben Strecke: zwei bis vier Fahrten per Rechtsklick in der
+   Fahrtenliste „Zum Vergleich vormerken“, „Vergleichen“. Passt der gemeinsame Punkt, laufen die Videos ortsgleich
+   (gleiche Kreuzung zur gleichen Zeit), stimmt die Zeitdifferenz ungefähr? Ruckelt es mit vier Videos?

@@ -106,6 +106,9 @@ pub struct App {
     /// Durchfahrten ortsgleich vergleichen (L-10): Auswahl in „Was war hier?“ und laufender Vergleich.
     vergleich_wahl: Vec<usize>,
     vergleich: Option<VergleichZustand>,
+    /// In der Fahrtenliste zum Vergleich vorgemerkte Fahrten (L-10.3), als Fahrtbeginn – bleibt beim Auffrischen.
+    vergleich_fahrten: Vec<(f64, bool)>,
+    vergleich_vorgemerkt_starten: bool,
     /// Tempolimits der gewählten Fahrt (L-11).
     limits: Option<crate::limits::Limits>,
     ereignis_filter: [bool; 5],
@@ -226,6 +229,8 @@ impl App {
             ereignisse_offen: false,
             vergleich_wahl: Vec::new(),
             vergleich: None,
+            vergleich_fahrten: Vec::new(),
+            vergleich_vorgemerkt_starten: false,
             limits: None,
             ereignis_filter: [true; 5],
             import: None,
@@ -297,7 +302,7 @@ impl App {
                     true,
                 );
             }
-            if matches!(start.fenster.as_deref(), Some("hier" | "vergleich")) {
+            if matches!(start.fenster.as_deref(), Some("hier" | "vergleich" | "vorgemerkt")) {
                 // zweite Durchfahrt derselben Strecke am Folgetag, 10 % langsamer
                 let mut f = d.fahrten[0].clone();
                 f.start_s += 86_400.0 + 3_600.0;
@@ -640,7 +645,8 @@ impl App {
 }
 
 impl App {
-    /// Vergleichsfenster: beide Front-Videos nebeneinander, B ortsgleich zu A (L-10).
+    /// Vergleichsfenster: die Front-Videos nebeneinander (bis zu vier, 2 × 2), die weiteren ortsgleich zur ersten
+    /// (L-10). Ohne Video steht dort nur die Telemetrie (L-10.4).
     fn fenster_vergleich(&mut self, ctx: &egui::Context, tr: &Uebersetzer) {
         let (Some(vz), Some(w), Some(bib)) = (&mut self.vergleich, &self.wiedergabe, &self.bibliothek) else { return };
         if w.fahrt != vz.a_fahrt {
@@ -648,59 +654,83 @@ impl App {
             return;
         }
         let t_a = w.zeit();
-        let t_b = vz.v.zeit_b(t_a);
-        if let Some(tb) = t_b {
-            if (tb - vz.letzte_tb).abs() > 1.0 || tb < vz.letzte_tb - 0.05 {
-                vz.b.suchen(tb);
+        let mut zeiten: Vec<Option<f64>> = vec![Some(t_a)];
+        for b in &mut vz.andere {
+            let t = b.v.zeit_b(t_a);
+            if let Some(tb) = t {
+                if (tb - b.letzte_t).abs() > 1.0 || tb < b.letzte_t - 0.05 {
+                    b.w.suchen(tb);
+                }
+                b.letzte_t = tb;
+                b.w.aktualisieren_bei(ctx, tb);
             }
-            vz.letzte_tb = tb;
-            vz.b.aktualisieren_bei(ctx, tb);
+            zeiten.push(t);
         }
-        let (fa, fb) = (&bib.fahrten[vz.a_fahrt], &bib.fahrten[vz.b_fahrt]);
         let meilen = self.einstellungen.meilen;
+        let spalten = if zeiten.len() > 2 { 2 } else { zeiten.len() };
         let mut offen = true;
         egui::Window::new(tr.t("Durchfahrten vergleichen"))
             .open(&mut offen)
             .order(egui::Order::Foreground)
             .pivot(egui::Align2::CENTER_CENTER)
             .default_pos(ctx.content_rect().center())
-            .default_size(vec2(900.0, 360.0))
+            .default_size(vec2(900.0, if zeiten.len() > 2 { 640.0 } else { 360.0 }))
             .show(ctx, |ui| {
-                let breite = (ui.available_width() - 8.0) / 2.0;
+                let breite = (ui.available_width() - 8.0 * (spalten as f32 - 1.0)) / spalten as f32;
                 let hoehe = breite * 9.0 / 16.0;
-                ui.horizontal(|ui| {
-                    for (f, t, w2) in [(fa, Some(t_a), Some(w)), (fb, t_b, Some(&vz.b))] {
-                        ui.vertical(|ui| {
-                            let mut kopf = t.map_or_else(|| "–".to_owned(), |t| texte::uhrzeit(f.start_s + t));
-                            if let Some(h) = t.and_then(|t| hud_bei(&f.hud, t))
-                                && let Some(v) = h.kmh
-                            {
-                                let (z, e) = texte::tempo(tr, v, meilen);
-                                kopf.push_str(&format!("  ·  {z} {e}"));
-                            }
-                            ui.label(RichText::new(kopf).strong());
-                            let (platz, _) = ui.allocate_exact_size(vec2(breite, hoehe), egui::Sense::hover());
-                            bild_in(ui, platz, w2.and_then(front));
-                        });
-                    }
-                });
-                match (vz.v.unterschied(t_a), vz.v.strecke(t_a)) {
-                    (Some(d), Some(s)) => {
-                        let text = if d >= 0.0 {
-                            tr.tf("Zweite Fahrt {d} s langsamer", &[("d", tr.zahl(d, 1))])
-                        } else {
-                            tr.tf("Zweite Fahrt {d} s schneller", &[("d", tr.zahl(-d, 1))])
-                        };
-                        ui.label(
-                            RichText::new(text)
-                                .strong()
-                                .color(crate::farben::fb(ui, if d >= 0.0 { ROT } else { GRUEN })),
-                        );
-                        ui.label(RichText::new(tr.tf("{m} m ab dem gewählten Ort", &[("m", tr.zahl(s, 0))])).weak());
-                    }
-                    _ => {
-                        ui.label(RichText::new(tr.t("Die zweite Fahrt hat diese Stelle nicht.")).weak());
-                    }
+                let kacheln: Vec<(usize, Option<f64>, &Wiedergabe, Option<f64>)> =
+                    std::iter::once((vz.a_fahrt, Some(t_a), w, None))
+                        .chain(vz.andere.iter().zip(&zeiten[1..]).map(|(b, t)| (b.fahrt, *t, &b.w, Some(b))))
+                        .map(|(f, t, w2, b)| (f, t, w2, b.and_then(|b| b.v.unterschied(t_a))))
+                        .collect();
+                for zeile in kacheln.chunks(spalten) {
+                    ui.horizontal(|ui| {
+                        for (k, &(fahrt, t, w2, d)) in zeile.iter().enumerate() {
+                            let f = &bib.fahrten[fahrt];
+                            let erste = fahrt == vz.a_fahrt && k == 0 && d.is_none() && std::ptr::eq(w2, w);
+                            ui.vertical(|ui| {
+                                ui.set_width(breite);
+                                let mut kopf = t.map_or_else(|| "–".to_owned(), |t| texte::uhrzeit(f.start_s + t));
+                                if let Some(h) = t.and_then(|t| hud_bei(&f.hud, t))
+                                    && let Some(v) = h.kmh
+                                {
+                                    let (z, e) = texte::tempo(tr, v, meilen);
+                                    kopf.push_str(&format!("  ·  {z} {e}"));
+                                }
+                                ui.label(RichText::new(kopf).strong());
+                                let (platz, _) = ui.allocate_exact_size(vec2(breite, hoehe), egui::Sense::hover());
+                                bild_in(ui, platz, front(w2));
+                                if front(w2).is_none() {
+                                    ui.painter_at(platz).text(
+                                        platz.center(),
+                                        egui::Align2::CENTER_CENTER,
+                                        tr.t("Kein Video – nur Telemetrie"),
+                                        egui::FontId::proportional(14.0),
+                                        Color32::from_gray(200),
+                                    );
+                                }
+                                if erste {
+                                    ui.label(RichText::new(tr.t("Maßstab")).weak());
+                                } else if t.is_none() {
+                                    ui.label(RichText::new(tr.t("Diese Fahrt hat diese Stelle nicht.")).weak());
+                                } else if let Some(d) = d {
+                                    let text = if d >= 0.0 {
+                                        tr.tf("{d} s langsamer", &[("d", tr.zahl(d, 1))])
+                                    } else {
+                                        tr.tf("{d} s schneller", &[("d", tr.zahl(-d, 1))])
+                                    };
+                                    ui.label(
+                                        RichText::new(text)
+                                            .strong()
+                                            .color(crate::farben::fb(ui, if d >= 0.0 { ROT } else { GRUEN })),
+                                    );
+                                }
+                            });
+                        }
+                    });
+                }
+                if let Some(s) = vz.andere.first().and_then(|b| b.v.strecke(t_a)) {
+                    ui.label(RichText::new(tr.tf("{m} m ab dem gemeinsamen Punkt", &[("m", tr.zahl(s, 0))])).weak());
                 }
             });
         if w.uhr.laeuft() {
@@ -709,6 +739,54 @@ impl App {
         if !offen {
             self.vergleich = None;
         }
+    }
+
+    /// Vergleich starten: `teile` sind (Fahrt, Bezugszeit s ab Fahrtbeginn); die älteste wird die Hauptwiedergabe.
+    fn vergleich_starten(&mut self, mut teile: Vec<(usize, f64)>) -> Option<(usize, f64)> {
+        let bib = self.bibliothek.as_ref()?;
+        teile.sort_by(|x, y| (bib.fahrten[x.0].start_s + x.1).total_cmp(&(bib.fahrten[y.0].start_s + y.1)));
+        let (&(a, a0), rest) = teile.split_first()?;
+        let andere: Vec<VergleichAndere> = rest
+            .iter()
+            .filter_map(|&(f, t)| {
+                let v = dp_bibliothek::vergleich::Vergleich::neu(&bib.fahrten[a].gps, a0, &bib.fahrten[f].gps, t)?;
+                let mut w = Wiedergabe::neu(bib, f, self.einstellungen.hardware_dekodierung);
+                w.suchen(t);
+                Some(VergleichAndere { v, fahrt: f, w, letzte_t: t })
+            })
+            .collect();
+        if andere.is_empty() {
+            return None;
+        }
+        self.vergleich = Some(VergleichZustand { a_fahrt: a, andere });
+        Some((a, (a0 - 5.0).max(0.0)))
+    }
+
+    /// Bezugspunkte für vorgemerkte Fahrten (L-10.3) suchen und den Vergleich starten.
+    fn vorgemerkte_vergleichen(&mut self) -> Option<(usize, f64)> {
+        let bib = self.bibliothek.as_ref()?;
+        let mut fahrten: Vec<usize> = self
+            .vergleich_fahrten
+            .iter()
+            .filter_map(|&(s, z)| bib.fahrten.iter().position(|f| f.start_s == s && f.zuschnitt == z))
+            .collect();
+        fahrten.sort_by(|x, y| bib.fahrten[*x].start_s.total_cmp(&bib.fahrten[*y].start_s));
+        let spuren: Vec<&[dp_bibliothek::GpsPunkt]> = fahrten.iter().map(|&i| bib.fahrten[i].gps.as_slice()).collect();
+        let punkte = dp_bibliothek::vergleich::bezugspunkte(&spuren, VERGLEICH_ABSTAND_M);
+        let teile: Vec<(usize, f64)> = fahrten.iter().zip(punkte).filter_map(|(&f, t)| Some((f, t?))).collect();
+        let fehlen = fahrten.len() - teile.len();
+        let ergebnis = if teile.len() >= 2 { self.vergleich_starten(teile) } else { None };
+        if ergebnis.is_none() {
+            self.meldung =
+                Some(self.tr.t("Die vorgemerkten Fahrten haben keine gemeinsame Strecke (mit GPS).").to_owned());
+        } else if fehlen > 0 {
+            self.meldung = Some(self.tr.tn(
+                "{n} vorgemerkte Fahrt fährt nicht die Strecke der ersten und fehlt im Vergleich.",
+                "{n} vorgemerkte Fahrten fahren nicht die Strecke der ersten und fehlen im Vergleich.",
+                fehlen,
+            ));
+        }
+        ergebnis
     }
 
     fn import_oeffnen(&mut self, k: dp_import::Karte) {
@@ -896,6 +974,23 @@ impl App {
         if self.bibliothek.is_some() {
             self.filter_ui(ui);
         }
+        // Zum Vergleich vorgemerkte Fahrten (L-10.3)
+        if !self.vergleich_fahrten.is_empty() {
+            ui.horizontal_wrapped(|ui| {
+                let n = self.vergleich_fahrten.len();
+                ui.label(RichText::new(tr.tn("{n} Fahrt vorgemerkt", "{n} Fahrten vorgemerkt", n)).weak());
+                if ui
+                    .add_enabled(n >= 2, egui::Button::new(tr.t("Vergleichen")))
+                    .on_hover_text(tr.t("Ortsgleich nebeneinander ab der ersten gemeinsamen Stelle"))
+                    .clicked()
+                {
+                    self.vergleich_vorgemerkt_starten = true;
+                }
+                if ui.button(tr.t("Leeren")).clicked() {
+                    self.vergleich_fahrten.clear();
+                }
+            });
+        }
         ui.separator();
         egui::ScrollArea::vertical().show(ui, |ui| {
             let Some(b) = &self.bibliothek else {
@@ -938,9 +1033,30 @@ impl App {
                     text.push('\n');
                     text.push_str(&zeile);
                 }
-                if ui.selectable_label(aktiv, text).clicked() {
+                let vorgemerkt = self.vergleich_fahrten.contains(&(f.start_s, f.zuschnitt));
+                if vorgemerkt {
+                    text.push_str(&format!(" · {}", tr.t("zum Vergleich")));
+                }
+                let antwort = ui.selectable_label(aktiv, text);
+                if antwort.clicked() {
                     *gewaehlt = Some(i);
                 }
+                antwort.context_menu(|ui| {
+                    let mut an = vorgemerkt;
+                    let voll = !vorgemerkt && self.vergleich_fahrten.len() >= VERGLEICH_MAX;
+                    if ui
+                        .add_enabled(!voll, egui::Checkbox::new(&mut an, tr.t("Zum Vergleich vormerken")))
+                        .on_disabled_hover_text(tr.t("Höchstens vier Fahrten"))
+                        .changed()
+                    {
+                        if an {
+                            self.vergleich_fahrten.push((f.start_s, f.zuschnitt));
+                        } else {
+                            self.vergleich_fahrten.retain(|x| *x != (f.start_s, f.zuschnitt));
+                        }
+                        ui.close();
+                    }
+                });
             }
         });
     }
@@ -1703,13 +1819,22 @@ fn layout_name(tr: &Uebersetzer, l: Layout) -> String {
     }
 }
 
-/// Laufender Vergleich zweier Durchfahrten: A ist die Hauptwiedergabe, B folgt ortsgleich.
+/// Höchstens so viele Durchfahrten nebeneinander (L-10.1).
+const VERGLEICH_MAX: usize = 4;
+/// So nah müssen sich zwei Fahrten kommen, um als dieselbe Strecke zu gelten (m).
+const VERGLEICH_ABSTAND_M: f64 = 30.0;
+
+/// Laufender Vergleich: die erste Durchfahrt ist die Hauptwiedergabe, die anderen folgen ortsgleich.
 struct VergleichZustand {
-    v: dp_bibliothek::vergleich::Vergleich,
     a_fahrt: usize,
-    b_fahrt: usize,
-    b: Wiedergabe,
-    letzte_tb: f64,
+    andere: Vec<VergleichAndere>,
+}
+
+struct VergleichAndere {
+    v: dp_bibliothek::vergleich::Vergleich,
+    fahrt: usize,
+    w: Wiedergabe,
+    letzte_t: f64,
 }
 
 /// Front-Perspektive (sonst die erste) einer Wiedergabe.
@@ -2944,14 +3069,20 @@ impl eframe::App for App {
         }
         // „Was war hier?“
         let mut wechsel = None;
-        let mut vergleich_neu: Option<(dp_bibliothek::orte::Durchfahrt, dp_bibliothek::orte::Durchfahrt)> = None;
+        let mut vergleich_neu: Option<Vec<(usize, f64)>> = None;
         // --fenster vergleich: die ersten beiden Durchfahrten einmal vergleichen
         if self.start.fenster.as_deref() == Some("vergleich")
             && self.vergleich.is_none()
             && let Some(l) = self.durchfahrten.as_ref().filter(|l| l.len() >= 2)
         {
             self.start.fenster = None;
-            vergleich_neu = Some((l[0].clone(), l[1].clone()));
+            vergleich_neu = Some(l.iter().take(2).map(|d| (d.fahrt, d.t_s)).collect());
+        }
+        // --fenster vorgemerkt: alle Fahrten (höchstens vier) vormerken und vergleichen
+        if self.start.fenster.as_deref() == Some("vorgemerkt") {
+            self.start.fenster = None;
+            self.vergleich_fahrten = bib.fahrten.iter().take(VERGLEICH_MAX).map(|f| (f.start_s, f.zuschnitt)).collect();
+            self.vergleich_vorgemerkt_starten = true;
         }
         if let Some(liste) = &self.durchfahrten {
             let mut offen = true;
@@ -2987,12 +3118,12 @@ impl eframe::App for App {
                                 let mut an = self.vergleich_wahl.contains(&k);
                                 if ui
                                     .checkbox(&mut an, "")
-                                    .on_hover_text(tr.t("Für den Vergleich wählen (zwei)"))
+                                    .on_hover_text(tr.t("Für den Vergleich wählen (zwei bis vier)"))
                                     .changed()
                                 {
                                     if an {
                                         self.vergleich_wahl.push(k);
-                                        if self.vergleich_wahl.len() > 2 {
+                                        if self.vergleich_wahl.len() > VERGLEICH_MAX {
                                             self.vergleich_wahl.remove(0);
                                         }
                                     } else {
@@ -3006,14 +3137,14 @@ impl eframe::App for App {
                             });
                         }
                     });
-                    let zwei = self.vergleich_wahl.len() == 2 && self.vergleich_wahl.iter().all(|k| *k < liste.len());
+                    let genug = self.vergleich_wahl.len() >= 2 && self.vergleich_wahl.iter().all(|k| *k < liste.len());
                     if ui
-                        .add_enabled(zwei, egui::Button::new(tr.t("Vergleichen")))
-                        .on_hover_text(tr.t("Beide Durchfahrten nebeneinander, ortsgleich synchron"))
+                        .add_enabled(genug, egui::Button::new(tr.t("Vergleichen")))
+                        .on_hover_text(tr.t("Die Durchfahrten nebeneinander, ortsgleich synchron"))
                         .clicked()
                     {
                         vergleich_neu =
-                            Some((liste[self.vergleich_wahl[0]].clone(), liste[self.vergleich_wahl[1]].clone()));
+                            Some(self.vergleich_wahl.iter().map(|&k| (liste[k].fahrt, liste[k].t_s)).collect());
                     }
                 });
             if !offen {
@@ -3082,31 +3213,22 @@ impl eframe::App for App {
             self.ereignisse_offen = offen;
         }
         // Vergleich starten: A (ältere Durchfahrt) wird die Hauptwiedergabe, B folgt
-        if let Some((mut da, mut db)) = vergleich_neu {
-            if da.zeit_s > db.zeit_s {
-                std::mem::swap(&mut da, &mut db);
-            }
-            if let Some(v) = dp_bibliothek::vergleich::Vergleich::neu(
-                &bib.fahrten[da.fahrt].gps,
-                da.t_s,
-                &bib.fahrten[db.fahrt].gps,
-                db.t_s,
-            ) {
-                let mut b = Wiedergabe::neu(bib, db.fahrt, self.einstellungen.hardware_dekodierung);
-                b.suchen(db.t_s);
-                self.vergleich =
-                    Some(VergleichZustand { v, a_fahrt: da.fahrt, b_fahrt: db.fahrt, b, letzte_tb: db.t_s });
-                wechsel = Some((da.fahrt, (da.t_s - 5.0).max(0.0)));
-            }
+        if let Some(teile) = vergleich_neu
+            && let Some(z) = self.vergleich_starten(teile)
+        {
+            wechsel = Some(z);
+        }
+        if std::mem::take(&mut self.vergleich_vorgemerkt_starten)
+            && let Some(z) = self.vorgemerkte_vergleichen()
+        {
+            wechsel = Some(z);
         }
         if let Some((f, z)) = wechsel {
-            if f == w.fahrt {
-                w.suchen(z);
-            } else {
+            if self.wiedergabe.as_ref().is_none_or(|w| w.fahrt != f) {
                 self.fahrt_waehlen(f);
-                if let Some(w) = &mut self.wiedergabe {
-                    w.suchen(z);
-                }
+            }
+            if let Some(w) = &mut self.wiedergabe {
+                w.suchen(z);
             }
         }
 

@@ -91,6 +91,89 @@ impl Vergleich {
     }
 }
 
+/// Fahrtrichtung am Punkt `i` in Grad (0 = Nord, 90 = Ost) aus den Nachbarpunkten; ohne Bewegung `None`.
+fn richtung(gps: &[GpsPunkt], i: usize) -> Option<f64> {
+    let (a, b) = (&gps[i.saturating_sub(1)], &gps[(i + 1).min(gps.len() - 1)]);
+    let k = ((a.lat + b.lat) / 2.0).to_radians().cos();
+    let (dx, dy) = ((b.lon - a.lon) * k, b.lat - a.lat);
+    if dx.hypot(dy) < 1e-7 {
+        return None;
+    }
+    Some(dx.atan2(dy).to_degrees().rem_euclid(360.0))
+}
+
+/// Richtungen gelten als gleich, wenn sie weniger als 60° auseinander liegen; unbekannt zählt als gleich.
+fn gleiche_richtung(a: Option<f64>, b: Option<f64>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => {
+            let d = (a - b).rem_euclid(360.0);
+            d.min(360.0 - d) < 60.0
+        }
+        _ => true,
+    }
+}
+
+/// Erste Stelle von A, an der B in gleicher Richtung höchstens `max_m` entfernt vorbeifährt – der Bezugspunkt für
+/// zwei markierte Fahrten (L-10.3). Ergebnis: (Zeit in A, Zeit in B), jeweils s ab Fahrtbeginn.
+pub fn gemeinsamer_punkt(a: &[GpsPunkt], b: &[GpsPunkt], max_m: f64) -> Option<(f64, f64)> {
+    if a.is_empty() || b.is_empty() {
+        return None;
+    }
+    // Raster mit Zellen von etwa `max_m`: nur die Nachbarzellen absuchen
+    let zelle_lat = max_m / ERDRADIUS_M.to_radians();
+    let zelle_lon = zelle_lat / a[0].lat.to_radians().cos().max(0.01);
+    let schluessel = |p: &GpsPunkt| ((p.lat / zelle_lat).floor() as i64, (p.lon / zelle_lon).floor() as i64);
+    let mut raster: std::collections::HashMap<(i64, i64), Vec<usize>> = std::collections::HashMap::new();
+    for (j, p) in b.iter().enumerate() {
+        raster.entry(schluessel(p)).or_default().push(j);
+    }
+    for (i, p) in a.iter().enumerate() {
+        let (zy, zx) = schluessel(p);
+        let ra = richtung(a, i);
+        let mut beste: Option<(f64, usize)> = None;
+        for dy in -1..=1 {
+            for dx in -1..=1 {
+                for &j in raster.get(&(zy + dy, zx + dx)).into_iter().flatten() {
+                    let d = abstand_m(p, &b[j]);
+                    if d <= max_m && gleiche_richtung(ra, richtung(b, j)) && beste.is_none_or(|(bd, _)| d < bd) {
+                        beste = Some((d, j));
+                    }
+                }
+            }
+        }
+        if let Some((_, j)) = beste {
+            return Some((p.t_s, b[j].t_s));
+        }
+    }
+    None
+}
+
+/// Stelle von B, die dem Punkt `t_a` von A am nächsten kommt (in gleicher Richtung, höchstens `max_m`): Zeit in B.
+pub fn naechste_stelle(a: &[GpsPunkt], t_a: f64, b: &[GpsPunkt], max_m: f64) -> Option<f64> {
+    let i = a.partition_point(|p| p.t_s < t_a).min(a.len().checked_sub(1)?);
+    let ra = richtung(a, i);
+    b.iter()
+        .enumerate()
+        .map(|(j, q)| (abstand_m(&a[i], q), j))
+        .filter(|&(d, j)| d <= max_m && gleiche_richtung(ra, richtung(b, j)))
+        .min_by(|x, y| x.0.total_cmp(&y.0))
+        .map(|(_, j)| b[j].t_s)
+}
+
+/// Bezugspunkte für mehrere Fahrten über dieselbe Strecke (L-10.3): Die erste ist der Maßstab; je weitere die
+/// Stelle, an der sie dort war, wo die erste am spätesten gemeinsamen Anfang ist. Ergebnis je Fahrt die Zeit (s ab
+/// Fahrtbeginn) oder `None`, wenn sie die Strecke der ersten nicht fährt.
+pub fn bezugspunkte(fahrten: &[&[GpsPunkt]], max_m: f64) -> Vec<Option<f64>> {
+    let Some((a, rest)) = fahrten.split_first() else { return Vec::new() };
+    let anfaenge: Vec<Option<f64>> = rest.iter().map(|b| gemeinsamer_punkt(a, b, max_m).map(|(ta, _)| ta)).collect();
+    let Some(t_a) = anfaenge.iter().flatten().copied().reduce(f64::max) else {
+        return std::iter::once(None).chain(rest.iter().map(|_| None)).collect();
+    };
+    std::iter::once(Some(t_a))
+        .chain(rest.iter().zip(&anfaenge).map(|(b, an)| an.and(naechste_stelle(a, t_a, b, max_m))))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -107,6 +190,39 @@ mod tests {
                 kurs: None,
             })
             .collect()
+    }
+
+    /// Wie [`fahrt`], aber erst `vorlauf` s Anfahrt von Westen (eigener Weg), dann die gemeinsame Strecke.
+    fn mit_anfahrt(v: f64, n: usize, vorlauf: usize) -> Vec<GpsPunkt> {
+        let anfahrt = (0..vorlauf).map(|i| GpsPunkt {
+            t_s: i as f64,
+            lat: 51.0,
+            lon: 7.0 - (vorlauf - i) as f64 * 0.0003,
+            kmh: None,
+            kurs: None,
+        });
+        anfahrt.chain(fahrt(v, n).into_iter().map(|p| GpsPunkt { t_s: p.t_s + vorlauf as f64, ..p })).collect()
+    }
+
+    #[test]
+    fn bezugspunkt_markierter_fahrten() {
+        // A fährt gleich auf der Strecke; B kommt nach 30 s Anfahrt von woanders dazu; C fährt die Gegenrichtung
+        let a = fahrt(20.0, 60);
+        let b = mit_anfahrt(10.0, 60, 30);
+        let gegen: Vec<GpsPunkt> =
+            fahrt(20.0, 60).into_iter().rev().enumerate().map(|(i, p)| GpsPunkt { t_s: i as f64, ..p }).collect();
+        let (ta, tb) = gemeinsamer_punkt(&a, &b, 30.0).unwrap();
+        assert!(ta <= 1.0, "A ist von Anfang an auf der Strecke: {ta}");
+        assert!((tb - 30.0).abs() <= 1.0, "B ab dem Ende der Anfahrt: {tb}");
+        assert!(gemeinsamer_punkt(&a, &gegen, 30.0).is_none(), "Gegenrichtung zählt nicht");
+        let r = bezugspunkte(&[&a, &b, &gegen], 30.0);
+        assert_eq!(r.len(), 3);
+        assert!(r[2].is_none());
+        let (ra, rb) = (r[0].unwrap(), r[1].unwrap());
+        assert!((rb - 30.0 - ra * 2.0).abs() <= 1.5, "B dort, wo A ist: {ra} {rb}");
+        // weit weg: nichts gemeinsam
+        let fern: Vec<GpsPunkt> = fahrt(20.0, 10).into_iter().map(|p| GpsPunkt { lon: 9.0, ..p }).collect();
+        assert_eq!(bezugspunkte(&[&a, &fern], 30.0), [None, None]);
     }
 
     #[test]

@@ -605,29 +605,17 @@ msgstr "{n} event"
 msgid "{n} Ereignisse"
 msgstr "{n} events"
 
-msgid "Für den Vergleich wählen (zwei)"
-msgstr "Select for comparison (two)"
 
 msgid "Vergleichen"
 msgstr "Compare"
 
-msgid "Beide Durchfahrten nebeneinander, ortsgleich synchron"
-msgstr "Both passes side by side, synchronised by position"
 
 msgid "Durchfahrten vergleichen"
 msgstr "Compare passes"
 
-msgid "Zweite Fahrt {d} s langsamer"
-msgstr "Second trip {d} s slower"
 
-msgid "Zweite Fahrt {d} s schneller"
-msgstr "Second trip {d} s faster"
 
-msgid "{m} m ab dem gewählten Ort"
-msgstr "{m} m from the chosen place"
 
-msgid "Die zweite Fahrt hat diese Stelle nicht."
-msgstr "The second trip does not cover this point."
 
 msgid "Erlaubt"
 msgstr "Limit"
@@ -1213,3 +1201,57 @@ msgstr "Reading cancelled."
 
 msgid "Angefangene Dateien werden noch fertig ausgewertet; was fertig ist, bleibt im Zwischenspeicher."
 msgstr "Files already started are finished; whatever is done stays in the cache."
+
+msgid "Kein Video – nur Telemetrie"
+msgstr "No video – telemetry only"
+
+msgid "Maßstab"
+msgstr "Reference"
+
+msgid "Diese Fahrt hat diese Stelle nicht."
+msgstr "This trip does not pass this point."
+
+msgid "Die vorgemerkten Fahrten haben keine gemeinsame Strecke (mit GPS)."
+msgstr "The marked trips have no route in common (with GPS)."
+
+msgid "{n} vorgemerkte Fahrt fährt nicht die Strecke der ersten und fehlt im Vergleich."
+msgstr "{n} marked trip does not follow the route of the first and is left out of the comparison."
+
+msgid "{n} vorgemerkte Fahrten fahren nicht die Strecke der ersten und fehlen im Vergleich."
+msgstr "{n} marked trips do not follow the route of the first and are left out of the comparison."
+
+msgid "Ortsgleich nebeneinander ab der ersten gemeinsamen Stelle"
+msgstr "Side by side, in sync by position from the first point in common"
+
+msgid "Leeren"
+msgstr "Clear"
+
+msgid "zum Vergleich"
+msgstr "to compare"
+
+msgid "Zum Vergleich vormerken"
+msgstr "Mark for comparison"
+
+msgid "Höchstens vier Fahrten"
+msgstr "At most four trips"
+
+msgid "Für den Vergleich wählen (zwei bis vier)"
+msgstr "Select for comparison (two to four)"
+
+msgid "Die Durchfahrten nebeneinander, ortsgleich synchron"
+msgstr "The passes side by side, in sync by position"
+
+msgid "{d} s langsamer"
+msgstr "{d} s slower"
+
+msgid "{d} s schneller"
+msgstr "{d} s faster"
+
+msgid "{m} m ab dem gemeinsamen Punkt"
+msgstr "{m} m from the common point"
+
+msgid "{n} Fahrt vorgemerkt"
+msgstr "{n} trip marked"
+
+msgid "{n} Fahrten vorgemerkt"
+msgstr "{n} trips marked"
