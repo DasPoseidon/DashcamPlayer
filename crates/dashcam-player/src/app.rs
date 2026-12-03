@@ -656,6 +656,7 @@ impl App {
                     markierungen: &self.markierungen.alle,
                     perspektiven: self.einstellungen.perspektiven.clone(),
                     meilen: self.einstellungen.meilen,
+                    karte: self.offline_pfad().filter(|_| self.einstellungen.offline_karte),
                     ton_rolle: self.wiedergabe.as_ref().and_then(|w| {
                         let (r, i) = w.ton_rollen();
                         r.get(i).copied()
@@ -3741,6 +3742,7 @@ impl eframe::App for App {
                                     markierungen: &self.markierungen.alle,
                                     perspektiven: self.einstellungen.perspektiven.clone(),
                                     meilen: self.einstellungen.meilen,
+                                    karte: karte_fuer_namen.clone().filter(|_| self.einstellungen.offline_karte),
                                     ton_rolle: {
                                         let (r, i) = w.ton_rollen();
                                         r.get(i).copied()

@@ -1780,3 +1780,9 @@ msgstr "As chosen for playback; gaps stay silent."
 
 msgid "Im Ausschnitt gibt es keine Datei mit Ton."
 msgstr "There is no file with audio in the range."
+
+msgid "Karte darunter"
+msgstr "Map underneath"
+
+msgid "Braucht die Offline-Karte (Einstellungen) und GPS."
+msgstr "Needs the offline map (settings) and GPS."

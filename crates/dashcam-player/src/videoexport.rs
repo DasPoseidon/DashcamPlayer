@@ -40,6 +40,8 @@ pub struct Wahl {
     pub verpixeln: bool,
     /// Ton der Perspektive, die auch in der Wiedergabe zu hören ist.
     pub ton: bool,
+    /// Offline-Karte unter der Strecke.
+    pub karte: bool,
     /// Ordner der letzten Zieldatei.
     pub ordner: Option<PathBuf>,
 }
@@ -55,6 +57,7 @@ impl Default for Wahl {
             strecke: true,
             verpixeln: true,
             ton: true,
+            karte: true,
             ordner: None,
         }
     }
@@ -160,10 +163,27 @@ pub struct Einblendung {
     tempo: bool,
     uhrzeit: bool,
     strecke: bool,
+    /// Kartenbild genau für `rahmen` (aus der Offline-Karte), und ob es gezeigt wird.
+    karte: Option<dp_wiedergabe::Bild>,
+    karte_an: bool,
+}
+
+/// Seitenlänge des Kartenbilds unter der Strecke (Bildpunkte).
+const KARTE_PX: u32 = 512;
+
+/// Kartenbild für den Rahmen der Strecke (Weltkoordinaten der Zoomstufe 0) aus der Offline-Karte zeichnen.
+fn kartenbild(pfad: &Path, (rx, ry, kante): (f64, f64, f64)) -> Option<dp_wiedergabe::Bild> {
+    use dp_vektorkarte::pmtiles::{Archiv, Datei};
+    let archiv = Archiv::oeffnen(Datei::oeffnen(pfad).ok()?).ok()?;
+    let z = (f64::from(KARTE_PX) / kante).log2().floor().clamp(0.0, 18.0);
+    let f = 2f64.powf(z);
+    let stil = dp_vektorkarte::zeichnen::Stil::DUNKEL;
+    let rgba = dp_vektorkarte::zeichner::ausschnitt(&archiv, z as u8, (rx * f, ry * f, kante * f), KARTE_PX, &stil);
+    Some(dp_wiedergabe::Bild { zeit_s: 0.0, breite: KARTE_PX, hoehe: KARTE_PX, rgba: std::sync::Arc::new(rgba) })
 }
 
 impl Einblendung {
-    fn neu(fahrt: &Fahrt, von_s: f64, bis_s: f64, wahl: &Wahl, meilen: bool) -> Self {
+    fn neu(fahrt: &Fahrt, von_s: f64, bis_s: f64, wahl: &Wahl, meilen: bool, karte: Option<&Path>) -> Self {
         let gps: Vec<GpsPunkt> =
             fahrt.gps.iter().filter(|p| p.t_s >= von_s - 60.0 && p.t_s <= bis_s + 60.0).copied().collect();
         let welt: Vec<(f64, f64)> = gps.iter().map(|p| dp_kacheln::welt(p.lat, p.lon, 0.0)).collect();
@@ -174,6 +194,7 @@ impl Einblendung {
         // mindestens etwa 200 m Kantenlänge, damit Stillstand kein Punkt-Gewimmel wird
         let kante = (x1 - x0).max(y1 - y0).max(1.2e-3);
         let rahmen = ((x0 + x1) / 2.0 - kante / 2.0, (y0 + y1) / 2.0 - kante / 2.0, kante);
+        let karte = karte.filter(|_| welt.len() >= 2).and_then(|p| kartenbild(p, rahmen));
         Self {
             start_s: fahrt.start_s,
             gps,
@@ -184,6 +205,8 @@ impl Einblendung {
             tempo: wahl.tempo,
             uhrzeit: wahl.uhrzeit,
             strecke: wahl.strecke,
+            karte,
+            karte_an: wahl.karte,
         }
     }
 
@@ -239,6 +262,10 @@ impl Einblendung {
             let (bx, by) = (w - rand - seite, h - rand - seite);
             l.rechteck_rund(Rechteck::neu(bx, by, seite, seite), 12.0 * s, [0, 0, 0, 150]);
             let innen = 16.0 * s;
+            if let Some(k) = self.karte.as_ref().filter(|_| self.karte_an) {
+                let r = Rechteck::neu(bx + innen, by + innen, seite - 2.0 * innen, seite - 2.0 * innen);
+                l.bild(k, r, Lage::default());
+            }
             let (rx, ry, kante) = self.rahmen;
             let f = f64::from(seite - 2.0 * innen) / kante;
             let punkt = |(x, y): (f64, f64)| (bx + innen + ((x - rx) * f) as f32, by + innen + ((y - ry) * f) as f32);
@@ -265,6 +292,8 @@ pub struct Vorgaben<'a> {
     pub markierungen: &'a [Markierung],
     pub perspektiven: BTreeMap<String, String>,
     pub meilen: bool,
+    /// Offline-Karte (PMTiles) für den Hintergrund der Strecke.
+    pub karte: Option<PathBuf>,
     /// Perspektive, deren Ton in der Wiedergabe gewählt ist.
     pub ton_rolle: Option<Rolle>,
 }
@@ -294,7 +323,7 @@ pub struct Dialog {
 
 impl Dialog {
     pub fn neu(bib: &Bibliothek, fahrt: &Fahrt, von_s: f64, bis_s: f64, vorgaben: Vorgaben) -> Self {
-        let Vorgaben { wahl, ausrichtung, markierungen, perspektiven, meilen, ton_rolle } = vorgaben;
+        let Vorgaben { wahl, ausrichtung, markierungen, perspektiven, meilen, karte, ton_rolle } = vorgaben;
         let spuren: Vec<Spur> = fahrt
             .spuren
             .iter()
@@ -333,7 +362,7 @@ impl Dialog {
             .and_then(mit_ton)
             .or_else(|| mit_ton(Rolle::Front))
             .or_else(|| spuren.iter().position(|s| !s.ton.is_empty()));
-        let einblendung = Einblendung::neu(fahrt, von_s, bis_s, &wahl, meilen);
+        let einblendung = Einblendung::neu(fahrt, von_s, bis_s, &wahl, meilen, karte.as_deref());
         Self {
             offen: true,
             von_s,
@@ -523,6 +552,7 @@ impl Dialog {
         self.einblendung.tempo = self.wahl.tempo;
         self.einblendung.uhrzeit = self.wahl.uhrzeit;
         self.einblendung.strecke = self.wahl.strecke;
+        self.einblendung.karte_an = self.wahl.karte;
         self.vorschau_zeichnen(ctx, bilder, t_vorschau);
         let laeuft = self.laeuft();
         let mut offen = self.offen;
@@ -592,6 +622,12 @@ impl Dialog {
                         ui.checkbox(&mut self.wahl.tempo, tr.t("Tempo"));
                         ui.checkbox(&mut self.wahl.uhrzeit, tr.t("Uhrzeit"));
                         ui.checkbox(&mut self.wahl.strecke, tr.t("Strecke"));
+                        let karte = self.einblendung.karte.is_some();
+                        ui.add_enabled(
+                            karte && self.wahl.strecke,
+                            egui::Checkbox::new(&mut self.wahl.karte, tr.t("Karte darunter")),
+                        )
+                        .on_disabled_hover_text(tr.t("Braucht die Offline-Karte (Einstellungen) und GPS."));
                     });
                     ui.horizontal(|ui| match self.ton_spur {
                         Some(i) => {
@@ -729,6 +765,7 @@ mod tests {
                 markierungen: std::slice::from_ref(&m),
                 perspektiven: BTreeMap::new(),
                 meilen: false,
+                karte: None,
                 ton_rolle: None,
             },
         );
