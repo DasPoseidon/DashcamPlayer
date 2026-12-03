@@ -199,6 +199,12 @@ fn wie_die_kommandozeile() {
     vergleichen("ts-vorlauf", &[teil(&ts, 4.1, 5.0)], dir);
     vergleichen("ueber-grenze", &ueber_dateien(&[a.clone(), b.clone()], 4.2, 8.1), dir);
     vergleichen("drei-dateien", &ueber_dateien(&[a.clone(), b.clone(), a.clone()], 3.0, 15.0), dir);
+    // Wie bei echten Dashcam-Dateien (Bericht 2026-12-02): jede Datei mit leicht anderen Codec-Parametern
+    // (hier andere Zahl an Referenzbildern → anderes SPS)
+    let mut h264_anders = h264.to_vec();
+    h264_anders.extend(["-x264-params", "ref=3"]);
+    let d = clip("d.mp4", "testsrc=size=320x240:rate=30", &h264_anders);
+    vergleichen("andere-parameter", &ueber_dateien(&[a.clone(), d.clone()], 4.2, 8.1), dir);
 
     let tesla = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdaten/tesla_h264.mp4");
     vergleichen("tesla", &[teil(&tesla, 1.5, 2.2)], dir);

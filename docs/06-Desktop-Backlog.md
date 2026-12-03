@@ -20,7 +20,7 @@ Cloud-Sitzung trägt neue Aufgaben hier ein; der Desktop-Agent arbeitet sie ab.
 ## Welche Aufgaben unter Windows?
 
 Unter **Windows**: erst Testanleitung Abschnitt „Windows“ (W.1–W.5), dann **D-9** (Windows-Teil), **D-1**
-(W.3: Leistung mit D3D11VA), **D-8** Punkte 1, 6 und 7 (Speicher, Zuschnitte, Karte/Liste/Einstellungen), **D-7**
+(W.3: Leistung mit D3D11VA), **D-8** Punkte 1, 6, 7 und 8 (Speicher, Zuschnitte, Dateigrenze, Karte/Liste/Einstellungen), **D-10** (OCR, falls Clips ohne Telemetrie da sind), **D-7**
 (Erscheinungsbild: Windows-Einstellungen → Personalisierung → Farben). Die übrigen Aufgaben gelten für Linux. Status
 in der Tabelle mit „(Windows)“ ergänzen, z. B. „erledigt (Windows)“.
 
@@ -116,9 +116,15 @@ Erst `git pull` – alle Punkte brauchen mindestens den Stand mit „Zuschnitte 
    Schließen des Dialogs als eigene Einträge „Zuschnitt“ (nicht in der Originalfahrt), lassen sich abspielen
    (alle Perspektiven, Karte mit GPS aus der Begleitdatei), „nur Zuschnitte“ filtert, „Original zeigen“ springt
    an die richtige Stelle.
-7. **Offline-Karte:** Mit dem Mausrad bis Stufe 19 hineinzoomen – scharf, Ortsnamen bleiben. Fahrtenliste zeigt
+7. **Zuschnitt über die Dateigrenze** (D-4, Viofo): Der Vergleich muss genau den Referenzablauf nutzen, den auch
+   der Test `vergleich` nachbildet – je Datei `ffmpeg [-ss SS] -i DATEI [-t T] -c copy -avoid_negative_ts make_zero
+   teilN.mp4`, dann `ffmpeg -f concat -safe 0 -i liste.txt -c copy ref.mp4` (Zeiten aus `dc_schnitt::schnitt_args`,
+   ganze Mittel-Dateien direkt in die Liste). Ein synthetischer Fall mit unterschiedlichem SPS je Datei ist gegen diesen
+   Ablauf paketgleich (inkl. Extradaten). Bitte `framecrc` beider Ergebnisse vergleichen und, falls verschieden, die
+   genauen Referenzbefehle und `ffprobe -show_streams` (Extradaten-Größe) beider Dateien berichten.
+8. **Offline-Karte:** Mit dem Mausrad bis Stufe 19 hineinzoomen – scharf, Ortsnamen bleiben. Fahrtenliste zeigt
    „Start – Ziel“ ohne Kästchen. Einstellungsfenster passt in ein 900 px hohes Fenster (scrollt).
-8. Danach D-7 (Erscheinungsbild).
+9. Danach D-7 (Erscheinungsbild).
 
 ### D-9 Portable Ausgaben
 
