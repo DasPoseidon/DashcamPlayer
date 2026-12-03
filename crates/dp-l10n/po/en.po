@@ -1563,3 +1563,6 @@ msgstr "… and {n} more"
 
 msgid "Tempo über der Strecke"
 msgstr "Speed along the route"
+
+msgid "Uhrzeit, wie die Kamera sie aufgezeichnet hat (Ortszeit der Kamera). Die Zeitzone stellst du im Profil ein."
+msgstr "Time as recorded by the camera (camera local time). Set the time zone in the profile."

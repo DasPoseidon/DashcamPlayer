@@ -3078,15 +3078,21 @@ impl eframe::App for App {
                         }
                         ui.separator();
                         ui.label(RichText::new(texte::uhrzeit(fahrt.start_s + t)).strong());
+                        // Ortszeit der Kamera (L-18.4), mit der Zeitzone aus dem Profil
+                        let zone = crate::profile::aktiv(&self.einstellungen)
+                            .and_then(|i| self.einstellungen.profile[i].zeitzone_min)
+                            .map(|z| format!(" ({})", crate::profile::zeitzone_text(z)))
+                            .unwrap_or_default();
                         ui.label(
                             RichText::new(format!(
-                                "{}  ·  {} / {}",
+                                "{}{zone}  ·  {} / {}",
                                 tr.t("Kamerazeit"),
                                 tr.dauer(t),
                                 tr.dauer(fahrt.dauer_s)
                             ))
                             .weak(),
-                        );
+                        )
+                        .on_hover_text(tr.t("Uhrzeit, wie die Kamera sie aufgezeichnet hat (Ortszeit der Kamera). Die Zeitzone stellst du im Profil ein."));
                         ui.separator();
                         ui.label(tr.t("Layout"));
                         let vorher = self.layout;
