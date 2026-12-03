@@ -76,6 +76,9 @@ pub struct App {
     /// `None` mit `--ohne-einstellungen`: nichts lesen, nichts schreiben.
     einstellungen_pfad: Option<PathBuf>,
     einstellungen_offen: bool,
+    /// Fenster „Profile“ (L-19) und der Name im Eingabefeld (Profilindex, Entwurf).
+    profile_offen: bool,
+    profil_name: Option<(usize, String)>,
     /// Zuletzt eingelesener Ordner.
     ordner: Option<PathBuf>,
     /// Angezeigt wird die Bibliothek (nicht ein einzelner Ordner oder die Demo).
@@ -162,7 +165,30 @@ const SCHMAL_BIS: f32 = 720.0;
 /// Einstellungen schreiben; Fehlermeldung zurück.
 fn speichern(e: &Einstellungen, pfad: Option<&Path>) -> Option<String> {
     let p = pfad?;
+    // die wirksamen Werte gehören dem aktiven Profil
+    let mut e = e.clone();
+    crate::profile::aktiv_sichern(&mut e);
     e.speichern(p).err().map(|f| format!("{}: {f}", p.display()))
+}
+
+/// Layout aus seinem Namen: `front`, `raster`, `bib` oder ein eigenes Layout.
+fn layout_aus_name(name: &str, e: &Einstellungen) -> Option<Layout> {
+    match name {
+        "front" => Some(Layout::FrontGross),
+        "raster" => Some(Layout::Raster),
+        "bib" => Some(Layout::BildImBild),
+        n => e.eigene_layouts.iter().position(|l| l.name == n).map(Layout::Eigen),
+    }
+}
+
+/// Name eines Layouts (Gegenstück zu [`layout_aus_name`]).
+fn layout_kennung(l: Layout, e: &Einstellungen) -> String {
+    match l {
+        Layout::FrontGross => "front".into(),
+        Layout::Raster => "raster".into(),
+        Layout::BildImBild => "bib".into(),
+        Layout::Eigen(k) => e.eigene_layouts.get(k).map(|l| l.name.clone()).unwrap_or_default(),
+    }
 }
 
 impl App {
@@ -183,16 +209,13 @@ impl App {
             einlesen: None,
             wiedergabe: None,
             layout_name_entwurf: String::new(),
-            layout: match start.layout.as_deref() {
-                Some("raster") => Layout::Raster,
-                Some("bib") => Layout::BildImBild,
-                Some(name) => einstellungen
-                    .eigene_layouts
-                    .iter()
-                    .position(|l| l.name == name)
-                    .map_or(Layout::FrontGross, Layout::Eigen),
-                None => Layout::FrontGross,
-            },
+            // Kommandozeile, sonst Standardlayout des aktiven Profils
+            layout: start
+                .layout
+                .clone()
+                .or_else(|| crate::profile::aktiv(&einstellungen).map(|i| einstellungen.profile[i].layout.clone()))
+                .and_then(|n| layout_aus_name(&n, &einstellungen))
+                .unwrap_or(Layout::FrontGross),
             layout_stand: 0,
             raster_rects: None,
             raster_letzte: Vec::new(),
@@ -206,6 +229,8 @@ impl App {
             einstellungen,
             einstellungen_pfad,
             einstellungen_offen: false,
+            profile_offen: start.fenster.as_deref() == Some("profile"),
+            profil_name: None,
             ordner: None,
             ist_bibliothek: false,
             beobachtet: None,
@@ -340,6 +365,19 @@ impl App {
                 }
                 d.fahrten.push(f);
             }
+            if start.fenster.as_deref() == Some("profile") && start.ohne_einstellungen {
+                // Beispielprofile für Bildschirmfotos (werden nicht gespeichert)
+                let e = &mut app.einstellungen;
+                e.ausrichtung
+                    .insert("Heck".into(), crate::ansicht::Ausrichtung { spiegeln: true, drehung: 0, versatz_ms: 200 });
+                e.perspektiven.insert("Heck".into(), "Heckscheibe".into());
+                let i = crate::profile::anlegen(e, "Kombi", Some("novatek"));
+                let p = &mut e.profile[i];
+                (p.kamera, p.karte, p.layout, p.zeitzone_min) =
+                    ("Viofo A229 Pro".into(), "A229 PRO".into(), "raster".into(), Some(60));
+                crate::profile::anlegen(e, "Transporter", Some("tesla"));
+                app.profil_wechseln(Some(i));
+            }
             app.bibliothek_setzen(d);
         } else if let Some(o) = start.ordner {
             app.ordner_einlesen(o, cc.egui_ctx.clone());
@@ -355,11 +393,48 @@ impl App {
 
     fn bibliothek_setzen(&mut self, b: Bibliothek) {
         self.wiedergabe = None;
+        self.profil_erkennen(&b);
         let leer = b.fahrten.is_empty();
         self.bibliothek = Some(b);
         if !leer {
             self.fahrt_waehlen(0);
         }
+    }
+
+    /// Profil zu den eingelesenen Aufnahmen erkennen (L-19.2): Kartenkennung, wenn der Ordner eine erkannte
+    /// Speicherkarte ist, sonst die Kameraart.
+    fn profil_erkennen(&mut self, b: &Bibliothek) {
+        let e = &self.einstellungen;
+        if !e.automatik.profil_erkennen || e.profile.is_empty() {
+            return;
+        }
+        let karte = self.ordner.as_deref().and_then(|o| {
+            let k = self.kartensuche.karten.iter().find(|k| o.starts_with(&k.pfad))?;
+            crate::profile::kartenkennung(&k.pfad)
+        });
+        let art = crate::profile::kameraart(b);
+        let neu = crate::profile::erkennen(&e.profile, e.profil.as_deref(), karte.as_deref(), art);
+        if let Some(i) = neu
+            && crate::profile::aktiv(e) != Some(i)
+        {
+            let name = e.profile[i].name.clone();
+            self.profil_wechseln(Some(i));
+            self.meldung = Some(self.tr.tf("Profil „{p}“ gewählt (erkannt).", &[("p", name)]));
+        }
+    }
+
+    /// Zu einem Profil wechseln: seine Werte gelten ab jetzt, sein Standardlayout wird gezeigt.
+    fn profil_wechseln(&mut self, neu: Option<usize>) {
+        let layout = crate::profile::wechseln(&mut self.einstellungen, neu);
+        if let Some(l) = layout.and_then(|n| layout_aus_name(&n, &self.einstellungen))
+            && l != self.layout
+        {
+            self.layout = l;
+            self.layout_stand += 1;
+            self.raster_rects = None;
+        }
+        self.profil_name = None;
+        self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
     }
 
     fn fahrt_waehlen(&mut self, i: usize) {
@@ -396,6 +471,7 @@ impl App {
                     begleitdatei: self.einstellungen.zuschnitt_begleitdatei,
                     vorlage: self.einstellungen.zuschnitt_vorlage.clone(),
                     karte: self.offline_pfad(),
+                    perspektiven: self.einstellungen.perspektiven.clone(),
                 },
             ));
         }
@@ -831,7 +907,17 @@ impl App {
     }
 
     fn import_oeffnen(&mut self, k: dp_import::Karte) {
-        self.import = Some(import::Dialog::neu(
+        let e = &self.einstellungen;
+        let art = (k.art == dp_import::Kartenart::Tesla).then_some("tesla");
+        let kennung = crate::profile::kartenkennung(&k.pfad);
+        let erkannt = if e.automatik.profil_erkennen {
+            crate::profile::erkennen(&e.profile, e.profil.as_deref(), kennung.as_deref(), art)
+        } else {
+            None
+        };
+        let profile = e.profile.iter().map(|p| p.name.clone()).collect();
+        let profil = erkannt.or(crate::profile::aktiv(e)).map(|i| e.profile[i].name.clone());
+        let mut d = import::Dialog::neu(
             k,
             self.einstellungen
                 .bibliothek_ordner
@@ -840,7 +926,11 @@ impl App {
             self.einstellungen.import_nur_gesicherte,
             self.einstellungen.import_telemetrie,
             dp_import::Struktur::aus_name(&self.einstellungen.import_struktur).unwrap_or_default(),
-        ));
+        );
+        d.profile = profile;
+        d.profil = profil;
+        d.profil_vorher = self.einstellungen.profil.clone();
+        self.import = Some(d);
     }
 
     /// Kartensuche und Import-Fenster.
@@ -850,7 +940,19 @@ impl App {
         let Some(d) = &mut self.import else { return };
         let wunsch = d.zeigen(ctx, &tr);
         let offen = d.offen;
+        let merken = d.karte_merken.then(|| d.kennung.clone()).flatten();
+        // im Fenster gewählt (oder beim Öffnen erkannt): wechseln; sonst folgt das Fenster dem aktiven Profil
+        let gewaehlt = (d.profil != d.profil_vorher).then(|| d.profil.clone());
+        d.profil_vorher = d.profil.clone();
+        if gewaehlt.is_none() && d.profil != self.einstellungen.profil {
+            d.profil = self.einstellungen.profil.clone();
+            d.profil_vorher = d.profil.clone();
+        }
         let (ziel, nur, tele, struktur) = (d.ziel.clone(), d.nur_gesicherte, d.telemetrie, d.struktur);
+        if let Some(p) = gewaehlt {
+            let i = p.and_then(|n| self.einstellungen.profile.iter().position(|p| p.name == n));
+            self.profil_wechseln(i);
+        }
         if let Some(import::Wunsch::Oeffnen(o)) = wunsch {
             self.ordner_einlesen(o, ctx.clone());
         }
@@ -865,6 +967,9 @@ impl App {
             self.einstellungen.import_nur_gesicherte = nur;
             self.einstellungen.import_telemetrie = tele;
             self.einstellungen.import_struktur = struktur.name().to_owned();
+            if let (Some(k), Some(i)) = (merken, crate::profile::aktiv(&self.einstellungen)) {
+                self.einstellungen.profile[i].karte = k;
+            }
             self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
             self.import = None;
         }
@@ -945,6 +1050,17 @@ impl App {
                 self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
             }
             ui.label(tr.t("Sprache"));
+            let text = match &self.einstellungen.profil {
+                Some(p) => tr.tf("Profil: {p}", &[("p", p.clone())]),
+                None => tr.t("Profile").to_owned(),
+            };
+            if ui
+                .add(egui::Button::new(text).selected(self.profile_offen))
+                .on_hover_text(tr.t("Fahrzeuge und Kamerasets verwalten"))
+                .clicked()
+            {
+                self.profile_offen = !self.profile_offen;
+            }
         });
     }
 
@@ -1588,6 +1704,48 @@ impl App {
         );
     }
 
+    /// Fenster „Profile“ (L-19).
+    fn fenster_profile(&mut self, ctx: &egui::Context) {
+        if !self.profile_offen {
+            return;
+        }
+        let tr = self.tr.clone();
+        let mut layouts: Vec<(String, String)> = [Layout::FrontGross, Layout::Raster, Layout::BildImBild]
+            .into_iter()
+            .map(|l| (layout_kennung(l, &self.einstellungen), layout_name(&tr, l)))
+            .collect();
+        layouts.extend(self.einstellungen.eigene_layouts.iter().map(|l| (l.name.clone(), l.name.clone())));
+        let daten = crate::profile::Fensterdaten {
+            layouts,
+            rollen: self
+                .wiedergabe
+                .as_ref()
+                .map(|w| w.perspektiven.iter().map(|p| p.rolle).collect())
+                .unwrap_or_default(),
+            art: self.bibliothek.as_ref().and_then(crate::profile::kameraart),
+        };
+        // das aktive Profil zeigt die wirksamen Werte
+        crate::profile::aktiv_sichern(&mut self.einstellungen);
+        let vorher = self.einstellungen.clone();
+        let mut offen = true;
+        let aktion =
+            crate::profile::fenster(ctx, &tr, &mut offen, &mut self.einstellungen, &mut self.profil_name, &daten);
+        self.profile_offen = offen;
+        match aktion {
+            Some(crate::profile::Aktion::Wechseln(i)) => self.profil_wechseln(i),
+            Some(crate::profile::Aktion::Anlegen) => {
+                let i = crate::profile::anlegen(&mut self.einstellungen, tr.t("Neues Profil"), daten.art);
+                self.einstellungen.profile[i].layout = layout_kennung(self.layout, &self.einstellungen);
+                self.profil_name = None;
+                self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
+            }
+            None if self.einstellungen != vorher => {
+                self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
+            }
+            None => {}
+        }
+    }
+
     fn fenster_einstellungen(&mut self, ctx: &egui::Context) {
         if !self.einstellungen_offen {
             return;
@@ -1630,6 +1788,10 @@ impl App {
                 ui.checkbox(
                     &mut e.automatik.ortsnamen,
                     tr.t("Start- und Zielort der Fahrten aus der Offline-Karte bestimmen"),
+                );
+                ui.checkbox(
+                    &mut e.automatik.profil_erkennen,
+                    tr.t("Profil beim Einlesen und Import erkennen (Speicherkarte, Kameraart)"),
                 );
                 ui.checkbox(&mut e.automatik.vorschlaege, tr.t("Interessante Stellen vorschlagen"));
                 if e.automatik.vorschlaege {
@@ -1880,10 +2042,10 @@ fn ton_regler(ui: &mut egui::Ui, tr: &Uebersetzer, w: &mut Wiedergabe, e: &mut E
     if rollen.len() > 1 && e.ton {
         let mut neu = wahl;
         egui::ComboBox::from_id_salt("ton-perspektive")
-            .selected_text(texte::rolle(tr, rollen[wahl]))
+            .selected_text(texte::rolle(tr, rollen[wahl], &e.perspektiven))
             .show_ui(ui, |ui| {
                 for (i, r) in rollen.iter().enumerate() {
-                    ui.selectable_value(&mut neu, i, texte::rolle(tr, *r));
+                    ui.selectable_value(&mut neu, i, texte::rolle(tr, *r, &e.perspektiven));
                 }
             })
             .response
@@ -2237,6 +2399,7 @@ impl eframe::App for App {
         }
         self.bildschirmfoto(&ctx);
         self.fenster_einstellungen(&ctx);
+        self.fenster_profile(&ctx);
         self.fenster_import(&ctx);
         self.fenster_ort(&ctx);
         self.beobachten(&ctx);
@@ -2911,6 +3074,7 @@ impl eframe::App for App {
                                     begleitdatei: self.einstellungen.zuschnitt_begleitdatei,
                                     vorlage: self.einstellungen.zuschnitt_vorlage.clone(),
                                     karte: karte_fuer_namen.clone(),
+                                    perspektiven: self.einstellungen.perspektiven.clone(),
                                 },
                             ));
                         }
@@ -2954,6 +3118,7 @@ impl eframe::App for App {
         }
         if let Some(d) = &mut self.einsenden {
             let ort = self.ortsnamen.von_nach(fahrt);
+            d.profilwerte = crate::profile::vorlagenwerte(&self.einstellungen, fahrt.start_s);
             d.zeigen(&ctx, &tr, fahrt, bib, ort, &mut self.gemerkt, &mut self.historie);
             if !d.offen {
                 self.einsenden = None;
@@ -3066,12 +3231,13 @@ impl eframe::App for App {
                 let soll = rects.clone();
                 let mut aktionen: Vec<(usize, PerspektivAktion)> = Vec::new();
                 let meilen = self.einstellungen.meilen;
+                let perspektiven = self.einstellungen.perspektiven.clone();
                 let maximiert = self.maximiert.filter(|m| *m < w.perspektiven.len());
                 for (i, (p, r)) in w.perspektiven.iter_mut().zip(rects).enumerate() {
                     if maximiert.is_some_and(|m| m != i) {
                         continue;
                     }
-                    let titel = texte::rolle(&tr, p.rolle);
+                    let titel = texte::rolle(&tr, p.rolle, &perspektiven);
                     egui::Window::new(titel)
                         .id(Id::unique(("perspektive", i, self.layout_stand)))
                         .default_rect(Rect::from_min_size(r.min, r.size() + FENSTER_EXTRA))
@@ -3561,6 +3727,7 @@ mod uebersetzung {
             include_str!("gps_korrektur.rs"),
             include_str!("eingriffe.rs"),
             include_str!("tonsignale.rs"),
+            include_str!("profile.rs"),
         ];
         let mut fehlend = Vec::new();
         for q in quellen {

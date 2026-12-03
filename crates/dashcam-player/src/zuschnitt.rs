@@ -7,6 +7,7 @@ use dp_bibliothek::zuschnitt::{self, Nachsicherung, PlanSpur};
 use dp_bibliothek::{Bibliothek, Fahrt};
 use dp_l10n::Uebersetzer;
 use egui::{Color32, RichText};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
@@ -48,6 +49,8 @@ pub struct Dialog {
     karte: Option<PathBuf>,
     /// Ort am Beginn des Ausschnitts – erst gesucht, wenn die Vorlage ihn braucht.
     ort: Option<Option<String>>,
+    /// Eigene Namen der Perspektiven (nur zur Anzeige; Dateinamen nehmen die Rolle).
+    perspektiven: BTreeMap<String, String>,
 }
 
 /// Was der Dialog aus den Einstellungen übernimmt.
@@ -58,6 +61,7 @@ pub struct Vorgaben {
     pub vorlage: String,
     /// Offline-Karte für `{ort}`.
     pub karte: Option<PathBuf>,
+    pub perspektiven: BTreeMap<String, String>,
 }
 
 /// Wohin und wie geschrieben wird.
@@ -100,7 +104,7 @@ fn ort_bei(karte: Option<&Path>, fahrt: &Fahrt, t_s: f64) -> Option<String> {
 
 impl Dialog {
     pub fn neu(bib: &Bibliothek, fahrt: &Fahrt, von_s: f64, bis_s: f64, vorgaben: Vorgaben) -> Self {
-        let Vorgaben { ziel, begleitdatei, vorlage, karte } = vorgaben;
+        let Vorgaben { ziel, begleitdatei, vorlage, karte, perspektiven } = vorgaben;
         let plan = zuschnitt::planen(bib, fahrt, von_s, bis_s);
         Self {
             offen: true,
@@ -117,6 +121,7 @@ impl Dialog {
             vorlage,
             karte,
             ort: None,
+            perspektiven,
         }
     }
 
@@ -208,8 +213,11 @@ impl Dialog {
                 }
                 ui.label(RichText::new(tr.t("Perspektiven")).strong());
                 for (s, an) in self.plan.iter().zip(self.auswahl.iter_mut()) {
-                    let mut text =
-                        format!("{} · {}", texte::rolle(tr, s.rolle), tr.tn("{n} Datei", "{n} Dateien", s.teile.len()));
+                    let mut text = format!(
+                        "{} · {}",
+                        texte::rolle(tr, s.rolle, &self.perspektiven),
+                        tr.tn("{n} Datei", "{n} Dateien", s.teile.len())
+                    );
                     if s.luecke {
                         text.push_str(&format!(" · {}", tr.t("mit Lücke")));
                     }
@@ -318,7 +326,7 @@ impl Dialog {
                     ui.add(egui::ProgressBar::new(self.fortschritt as f32).show_percentage());
                 }
                 for z in &self.zeilen {
-                    let mut text = format!("{}: {}", texte::rolle(tr, z.rolle), z.text);
+                    let mut text = format!("{}: {}", texte::rolle(tr, z.rolle, &self.perspektiven), z.text);
                     if z.begleitdatei {
                         text.push_str(" + .gps.json");
                     }

@@ -67,6 +67,8 @@ pub struct Dialog {
     angaben: BTreeMap<String, String>,
     angaben_fuer: Option<String>,
     meldung: Option<(String, bool)>,
+    /// Werte des aktiven Profils für die Vorlagen (`{profil}`, `{kamera}`, `{zeitzone}`, `{zeit_utc}`).
+    pub profilwerte: BTreeMap<String, String>,
     #[cfg(feature = "online-karte")]
     senden: Option<Senden>,
 }
@@ -128,6 +130,7 @@ impl Dialog {
             angaben: BTreeMap::new(),
             angaben_fuer: None,
             meldung: None,
+            profilwerte: BTreeMap::new(),
             #[cfg(feature = "online-karte")]
             senden: None,
         }
@@ -293,6 +296,7 @@ impl Dialog {
         };
         let begleit = dc_begleit::pfad_fuer(video);
         let mut werte = werte(fahrt, bib, rolle, ort);
+        werte.extend(self.profilwerte.clone());
         werte.extend(self.angaben.clone());
         werte.insert("datei".into(), video.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
         werte.insert("kanal".into(), k.name.clone());

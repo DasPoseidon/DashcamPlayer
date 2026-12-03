@@ -19,6 +19,7 @@ mod ocr;
 mod offline;
 mod ortsnamen;
 mod pfade;
+mod profile;
 mod texte;
 mod tonsignale;
 mod vorschlaege;

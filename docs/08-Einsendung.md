@@ -54,7 +54,8 @@ anlegen“ im Dialog legt die Vorlage unten an.
 
 **Vorlagen** in `felder`, `betreff`, `text`: `{schluessel}` jeder Angabe sowie automatisch `{ort}`, `{lat}`, `{lon}`,
 `{datum}`, `{uhrzeit}`, `{dauer_s}`, `{rolle}` (Perspektive), `{versatz_s}` (Beginn des Zuschnitts in der
-Originalfahrt), `{datei}`, `{kanal}`.
+Originalfahrt), `{datei}`, `{kanal}`; mit aktivem Profil (L-19) `{profil}`, `{kamera}` und – wenn die Zeitzone der
+Kamera eingetragen ist – `{zeitzone}` (`UTC+1`) und `{zeit_utc}` (Beginn als UTC, `2026-03-14T08:20:00Z`).
 
 ## Verhalten
 

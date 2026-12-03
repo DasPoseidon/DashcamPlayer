@@ -1438,3 +1438,97 @@ msgstr "Free: {g}, enough for about {d} of driving. After about {r} everything u
 
 msgid "Zu wenige Aufnahmen, um die Restzeit zu schätzen."
 msgstr "Too few recordings to estimate the remaining time."
+
+# Profile (L-19)
+msgid "Profile"
+msgstr "Profiles"
+
+msgid "Fahrzeuge und Kamerasets verwalten"
+msgstr "Manage vehicles and camera sets"
+
+msgid "Neues Profil"
+msgstr "New profile"
+
+msgid "Profil beim Einlesen und Import erkennen (Speicherkarte, Kameraart)"
+msgstr "Detect the profile when reading and importing (memory card, camera type)"
+
+msgid "Profil „{p}“ gewählt (erkannt)."
+msgstr "Profile “{p}” selected (detected)."
+
+msgid "Profil: {p}"
+msgstr "Profile: {p}"
+
+msgid "Profil"
+msgstr "Profile"
+
+msgid "ohne Profil"
+msgstr "no profile"
+
+msgid "Karte „{k}“ künftig an diesem Profil erkennen"
+msgstr "Recognise card “{k}” as this profile from now on"
+
+msgid "Profil „{p}“ wird gewählt, sobald diese Karte steckt."
+msgstr "Profile “{p}” is selected whenever this card is inserted."
+
+msgid "Novatek (Viofo u. a.)"
+msgstr "Novatek (Viofo and others)"
+
+msgid "nicht automatisch"
+msgstr "not automatically"
+
+msgid "Ein Profil je Fahrzeug oder Kameraset: Namen der Perspektiven, Standardlayout, Ausrichtung und Versatz, Zeitzone und Einheit."
+msgstr "One profile per vehicle or camera set: names of the views, default layout, orientation and offset, time zone and unit."
+
+msgid "Aktives Profil"
+msgstr "Active profile"
+
+msgid "Mit den jetzigen Einstellungen anlegen"
+msgstr "Create with the current settings"
+
+msgid "Noch keine Profile."
+msgstr "No profiles yet."
+
+msgid "Kameramodell"
+msgstr "Camera model"
+
+msgid "z. B. Viofo A229 Pro"
+msgstr "e.g. Viofo A229 Pro"
+
+msgid "Erkennen an der Kamera"
+msgstr "Detect by camera"
+
+msgid "Name des Datenträgers"
+msgstr "Volume name"
+
+msgid "Steckt eine Karte mit diesem Namen, gilt dieses Profil – vor der Kameraart."
+msgstr "When a card with this name is inserted, this profile applies – ahead of the camera type."
+
+msgid "Standardlayout"
+msgstr "Default layout"
+
+msgid "unverändert"
+msgstr "unchanged"
+
+msgid "Zeitzone der Kamera"
+msgstr "Camera time zone"
+
+msgid "Uhrzeit der Kamera gegenüber UTC"
+msgstr "Camera clock relative to UTC"
+
+msgid "unbekannt"
+msgstr "unknown"
+
+msgid "Erst eine Fahrt öffnen."
+msgstr "Open a trip first."
+
+msgid "Spiegeln, Drehen und Zeitversatz stellst du im Menü der Perspektive ein; sie gehören zum aktiven Profil."
+msgstr "Mirroring, rotation and time offset are set in each view's menu; they belong to the active profile."
+
+msgid "Profil löschen"
+msgstr "Delete profile"
+
+msgid "gespiegelt"
+msgstr "mirrored"
+
+msgid "eingelesen: {a}"
+msgstr "in library: {a}"

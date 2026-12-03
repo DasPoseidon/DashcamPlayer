@@ -4,9 +4,14 @@ use dc_format::ereignis::Grund;
 use dc_heuristik::Rolle;
 use dp_bibliothek::FahrtEreignisArt;
 use dp_l10n::Uebersetzer;
+use std::collections::BTreeMap;
 
-pub fn rolle(tr: &Uebersetzer, r: Rolle) -> String {
-    tr.t(r.name()).to_owned()
+/// Name einer Perspektive: der eigene aus dem Profil (L-19.1), sonst der übersetzte Rollenname.
+pub fn rolle(tr: &Uebersetzer, r: Rolle, eigene: &BTreeMap<String, String>) -> String {
+    match eigene.get(r.name()).map(|n| n.trim()) {
+        Some(n) if !n.is_empty() => n.to_owned(),
+        _ => tr.t(r.name()).to_owned(),
+    }
 }
 
 pub fn grund(tr: &Uebersetzer, g: Option<&Grund>) -> String {

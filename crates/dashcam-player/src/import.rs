@@ -97,6 +97,14 @@ pub struct Dialog {
     bericht: Option<Bericht>,
     lauf: Option<Receiver<Schritt>>,
     abbrechen: Arc<AtomicBool>,
+    /// Profile (Namen) und das gewählte (L-19.2); leer = keine Profile angelegt.
+    pub profile: Vec<String>,
+    pub profil: Option<String>,
+    /// Stand beim letzten Bild – ändert sich `profil`, hat der Nutzer gewählt.
+    pub profil_vorher: Option<String>,
+    /// Name des Datenträgers – die Karte künftig am gewählten Profil erkennen?
+    pub kennung: Option<String>,
+    pub karte_merken: bool,
 }
 
 impl Dialog {
@@ -107,6 +115,7 @@ impl Dialog {
         telemetrie: bool,
         struktur: Struktur,
     ) -> Self {
+        let karte_pfad = karte.pfad.clone();
         Self {
             offen: true,
             karte,
@@ -121,6 +130,38 @@ impl Dialog {
             bericht: None,
             lauf: None,
             abbrechen: Arc::new(AtomicBool::new(false)),
+            profile: Vec::new(),
+            profil: None,
+            profil_vorher: None,
+            kennung: crate::profile::kartenkennung(&karte_pfad),
+            karte_merken: false,
+        }
+    }
+
+    /// Profil der Karte wählen (L-19.2) und die Karte daran künftig erkennen.
+    fn profil_zeigen(&mut self, ui: &mut egui::Ui, tr: &Uebersetzer, laeuft: bool) {
+        if self.profile.is_empty() {
+            return;
+        }
+        ui.horizontal(|ui| {
+            ui.label(tr.t("Profil"));
+            ui.add_enabled_ui(!laeuft, |ui| {
+                egui::ComboBox::from_id_salt("import_profil")
+                    .selected_text(self.profil.clone().unwrap_or_else(|| tr.t("ohne Profil").to_owned()))
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut self.profil, None, tr.t("ohne Profil"));
+                        for n in &self.profile {
+                            ui.selectable_value(&mut self.profil, Some(n.clone()), n);
+                        }
+                    });
+            });
+        });
+        if let (Some(k), Some(p)) = (&self.kennung, &self.profil) {
+            ui.checkbox(
+                &mut self.karte_merken,
+                tr.tf("Karte „{k}“ künftig an diesem Profil erkennen", &[("k", k.clone())]),
+            )
+            .on_hover_text(tr.tf("Profil „{p}“ wird gewählt, sobald diese Karte steckt.", &[("p", p.clone())]));
         }
     }
 
@@ -236,6 +277,7 @@ impl Dialog {
                 if let Some(s) = &self.schaetzung {
                     schaetzung_zeigen(ui, tr, s);
                 }
+                self.profil_zeigen(ui, tr, laeuft);
                 ui.horizontal(|ui| {
                     if ui
                         .add_enabled(!laeuft, egui::Button::new(tr.t("Karte durchsehen")))

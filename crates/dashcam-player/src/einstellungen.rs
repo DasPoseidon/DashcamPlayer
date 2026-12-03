@@ -54,6 +54,11 @@ pub struct Einstellungen {
     pub meilen: bool,
     /// Spiegeln/Drehen je Perspektiven-Rolle (z. B. „Heck“).
     pub ausrichtung: BTreeMap<String, Ausrichtung>,
+    /// Eigene Namen der Perspektiven (Rolle → Name, L-19.1).
+    pub perspektiven: BTreeMap<String, String>,
+    /// Profile der Fahrzeuge bzw. Kamerasets (L-19) und das aktive (Name).
+    pub profile: Vec<crate::profile::Profil>,
+    pub profil: Option<String>,
     /// Eigene Layouts der Perspektiven (L-3.3).
     pub eigene_layouts: Vec<crate::ansicht::EigenesLayout>,
     /// Größte Lücke zwischen Clips, die noch zur selben Fahrt zählt (s).
@@ -83,6 +88,8 @@ pub struct Automatik {
     pub vorschlaege: bool,
     /// Start- und Zielort der Fahrten aus der Offline-Karte bestimmen (ohne Netz).
     pub ortsnamen: bool,
+    /// Profil beim Einlesen und beim Import erkennen (Kartenkennung, Kameraart) und wechseln (L-19.2).
+    pub profil_erkennen: bool,
 }
 
 impl Default for Einstellungen {
@@ -112,6 +119,9 @@ impl Default for Einstellungen {
             erscheinungsbild: Default::default(),
             meilen: false,
             ausrichtung: BTreeMap::new(),
+            perspektiven: BTreeMap::new(),
+            profile: Vec::new(),
+            profil: None,
             eigene_layouts: Vec::new(),
             max_luecke_s: 300.0,
             schwellen: dp_bibliothek::Schwellen::default(),
@@ -131,6 +141,7 @@ impl Default for Automatik {
             ordner_beobachten: true,
             vorschlaege: false,
             ortsnamen: true,
+            profil_erkennen: true,
         }
     }
 }
