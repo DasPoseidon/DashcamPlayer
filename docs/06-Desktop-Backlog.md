@@ -69,6 +69,9 @@ Tesseract-Lesungen dazu“). Selbst bauen
    man tippen, bis Tempo und Position erkannt werden? Danach „Ganze Fahrt lesen“.
    Neu: Datum und Uhrzeit am Zeilenanfang schlägt der Player aus der Dateizeit selbst vor (orange) – stimmen sie,
    und in welchem Format zeigt die Kamera das Datum?
+   Neu: Die aus der Uhrzeit geratenen Ziffern belegen auch Position und Tempo vor (orange); fehlende Ziffern lernt
+   der Lauf aus der Uhrzeit der Datei selbst dazu. Reicht es also, nur die Buchstaben (N, E, km/h …) und den Punkt
+   zu tippen? Stimmen die Werte im Lauf danach?
 6. **Nachtest Korrekturen:** Zeichen, die einen hellen Hintergrund berühren (Äste, Leitplanke), dürfen nicht mehr
    verloren gehen („N 50.0…“ statt „N5 .0…“); „Kein Zeichen“ in einer Lücke behält das Leerzeichen.
 7. Laufzeiten, Erkennungsraten (z. B. „52 von 60 Sekunden mit Position“) und Fehlermeldungen in
