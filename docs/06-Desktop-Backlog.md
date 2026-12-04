@@ -137,6 +137,13 @@ Bericht wie D-13.
 12. **Alle Fahrten auf der Karte:** Knopf „Alle Fahrten“ in der Karte: Erscheinen alle Strecken der Bibliothek?
     Wie flüssig ist das bei der ganzen Bibliothek (Zahl der Fahrten notieren)? Überfahren hebt eine Strecke hervor,
     Klick öffnet die Fahrt an der Stelle; mit „nur im Kartenausschnitt“ und anderen Filtern kombinieren.
+13. **Vergleich zweier Durchfahrten (neu abgeglichen):** Zwei Fahrten derselben Strecke vergleichen, die vorher ab
+    einer Stelle auseinanderliefen. Bleiben beide Bilder bis zum Ende ungefähr an derselben Stelle? Wo sich die Wege
+    trennen, soll „Diese Fahrt hat diese Stelle nicht“ stehen und die Kurve eine Lücke haben. Hat die erste Fahrt im
+    Tempo-Diagramm lange waagrechte Stücke (vorher bei ≈ 92 km/h über 13 km), die GPS-Spur dieser Fahrt auf der
+    Karte ansehen (Lücke, Sprünge?) und im Bericht ohne Koordinaten beschreiben.
+14. **Klick ins Video:** Ein Klick in eine Perspektive (und in eine Kachel im Vergleich) hält an bzw. spielt weiter;
+    Doppelklick maximiert weiterhin, Ziehen im gezoomten Bild verschiebt, ohne anzuhalten.
 
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 

@@ -1011,6 +1011,7 @@ impl App {
         }
         let meilen = self.einstellungen.meilen;
         let mut sprung = None;
+        let mut umschalten = false;
         let spalten = if zeiten.len() > 2 { 2 } else { zeiten.len() };
         let mut offen = true;
         egui::Window::new(tr.t("Durchfahrten vergleichen"))
@@ -1052,7 +1053,8 @@ impl App {
                                     ui.painter().circle_filled(punkt.center(), 6.0, farbe);
                                     ui.label(RichText::new(kopf).strong());
                                 });
-                                let (platz, _) = ui.allocate_exact_size(vec2(breite, hoehe), egui::Sense::hover());
+                                let (platz, klick) = ui.allocate_exact_size(vec2(breite, hoehe), egui::Sense::click());
+                                umschalten |= klick.clicked();
                                 bild_in(ui, platz, front(w2));
                                 if front(w2).is_none() {
                                     ui.painter_at(platz).text(
@@ -1106,6 +1108,9 @@ impl App {
         if let (Some(t), Some(w)) = (sprung, &mut self.wiedergabe) {
             w.suchen(t);
         }
+        if let (true, Some(w)) = (umschalten, &mut self.wiedergabe) {
+            w.umschalten();
+        }
         if !offen {
             self.vergleich = None;
         }
@@ -1127,7 +1132,8 @@ impl App {
                     crate::proxies::ordner().as_deref(),
                 );
                 w.suchen(t);
-                let kurve = dp_bibliothek::vergleich::tempo_ueber_strecke(&bib.fahrten[f].gps, t);
+                // B über der Strecke von A (ortsgleich) – getrennte Wege bleiben Lücken
+                let kurve = v.kurve_b(&bib.fahrten[f].gps);
                 Some(VergleichAndere { v, fahrt: f, w, letzte_t: t, t: Some(t), kurve })
             })
             .collect();
@@ -2722,10 +2728,20 @@ fn tempo_diagramm(
         schwach,
     );
     p.text(egui::pos2(innen.right(), rect.bottom() - 2.0), egui::Align2::RIGHT_BOTTOM, laenge(bis), schrift, schwach);
+    // Sprünge in der Strecke (getrennte Wege, GPS-Lücken) nicht überbrücken
+    let luecke = ((bis - von) / 100.0).max(500.0);
     for (k, farbe) in kurven {
-        let punkte: Vec<egui::Pos2> =
-            k.iter().filter(|(s, _)| (von..=bis).contains(s)).map(|&(s, kmh)| egui::pos2(x(s), y(kmh))).collect();
-        p.add(egui::Shape::line(punkte, (1.5, crate::farben::fb(ui, *farbe))));
+        let strich = (1.5, crate::farben::fb(ui, *farbe));
+        let mut punkte: Vec<egui::Pos2> = Vec::new();
+        let mut vorher: Option<f64> = None;
+        for &(s, kmh) in k.iter().filter(|(s, _)| (von..=bis).contains(s)) {
+            if vorher.is_some_and(|v| s - v > luecke) {
+                p.add(egui::Shape::line(std::mem::take(&mut punkte), strich));
+            }
+            vorher = Some(s);
+            punkte.push(egui::pos2(x(s), y(kmh)));
+        }
+        p.add(egui::Shape::line(punkte, strich));
     }
     if let Some(s) = jetzt.filter(|s| (von..=bis).contains(s)) {
         p.line_segment([egui::pos2(x(s), innen.top()), egui::pos2(x(s), innen.bottom())], (1.0, v.strong_text_color()));
@@ -2817,6 +2833,8 @@ fn bild_in(ui: &egui::Ui, platz: Rect, p: Option<&crate::wiedergabe::Perspektive
 
 /// Was im Kontextmenü einer Perspektive gewählt wurde.
 enum PerspektivAktion {
+    /// Einfacher Klick ins Bild: Wiedergabe anhalten oder fortsetzen.
+    Umschalten,
     Maximieren,
     ZoomZurueck,
     Spiegeln(bool),
@@ -4186,6 +4204,11 @@ impl eframe::App for App {
                         .show(&ctx, |ui| {
                             let platz = ui.available_size();
                             let (rect, antwort) = ui.allocate_exact_size(platz, egui::Sense::click_and_drag());
+                            // Klick hält an oder spielt weiter (ein Doppelklick schaltet zweimal – bleibt also, wie
+                            // es war – und maximiert); nicht beim Zeichnen einer Markierung
+                            if antwort.clicked() && markieren != Some(i) {
+                                aktionen.push((i, PerspektivAktion::Umschalten));
+                            }
                             if antwort.double_clicked() {
                                 aktionen.push((i, PerspektivAktion::Maximieren));
                             }
@@ -4377,6 +4400,10 @@ impl eframe::App for App {
                     let name = p.rolle.name().to_owned();
                     let mut a = ausr(p.rolle);
                     match aktion {
+                        PerspektivAktion::Umschalten => {
+                            w.umschalten();
+                            continue;
+                        }
                         PerspektivAktion::Maximieren => {
                             self.maximiert = if self.maximiert.is_some() { None } else { Some(i) };
                             self.layout_stand += 1;

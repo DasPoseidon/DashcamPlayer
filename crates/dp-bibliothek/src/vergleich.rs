@@ -1,6 +1,8 @@
-//! Zwei Durchfahrten derselben Strecke **ortsgleich** abgleichen (Lastenheft L-10): Statt der Uhrzeit zählt die
-//! zurückgelegte Strecke ab einem gemeinsamen Bezugspunkt. Zu jeder Zeit der ersten Fahrt gibt es die Zeit der
-//! zweiten, zu der sie an derselben Stelle war, und die Zeitdifferenz.
+//! Zwei Durchfahrten derselben Strecke **ortsgleich** abgleichen (Lastenheft L-10): Ab einem gemeinsamen
+//! Bezugspunkt sucht der Abgleich zu jedem Punkt der ersten Fahrt die nächstgelegene Stelle der zweiten (gleiche
+//! Richtung, nur vorwärts). So laufen Fehler der aufsummierten Strecke (GPS-Rauschen, Sprünge, Zittern im Stand)
+//! nicht auf; wo sich die Wege trennen, gibt es keine Zeit der zweiten Fahrt. Zu jeder Zeit der ersten Fahrt gibt es
+//! so die Zeit der zweiten, zu der sie an derselben Stelle war, und die Zeitdifferenz.
 
 use crate::GpsPunkt;
 
@@ -55,29 +57,136 @@ impl Streckenzeit {
     }
 }
 
+/// So weit (m) darf B neben A liegen, damit die Stelle als dieselbe gilt.
+const GLEICHE_STELLE_M: f64 = 60.0;
+/// Zwischen zwei abgeglichenen Punkten von A höchstens so viele Sekunden – größere Abstände sind Trennungen.
+const LUECKE_S: f64 = 15.0;
+/// So viele Punkte von B prüft der Abgleich je Punkt von A höchstens (lange Halte mit vielen Punkten).
+const MAX_SUCHE: usize = 20_000;
+
 /// Abgleich zweier Fahrten an einem gemeinsamen Bezugspunkt (Zeit `a0` in A, `b0` in B – z. B. die größte
 /// Annäherung beider an einen Ort aus „Was war hier?“).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Vergleich {
     a: Streckenzeit,
-    b: Streckenzeit,
     pub a0: f64,
     pub b0: f64,
     sa0: f64,
-    sb0: f64,
+    /// Abgeglichene Zeiten (A, B), in beiden steigend.
+    paare: Vec<(f64, f64)>,
+}
+
+/// Punkt `q` auf die Strecke `a`–`b` projizieren: (Abstand m, Anteil 0…1).
+fn projektion(q: &GpsPunkt, a: &GpsPunkt, b: &GpsPunkt) -> (f64, f64) {
+    let k = q.lat.to_radians().cos();
+    let xy =
+        |p: &GpsPunkt| ((p.lon - q.lon).to_radians() * k * ERDRADIUS_M, (p.lat - q.lat).to_radians() * ERDRADIUS_M);
+    let ((ax, ay), (bx, by)) = (xy(a), xy(b));
+    let (dx, dy) = (bx - ax, by - ay);
+    let l2 = dx * dx + dy * dy;
+    let u = if l2 > 1e-9 { (-(ax * dx + ay * dy) / l2).clamp(0.0, 1.0) } else { 0.0 };
+    ((ax + u * dx).hypot(ay + u * dy), u)
+}
+
+/// Ortsgleicher Abgleich ab (i0, j0) in eine Richtung (`vor`: vorwärts, sonst rückwärts): Zeitpaare (A, B).
+fn abgleichen(a: &[GpsPunkt], b: &[GpsPunkt], i0: usize, j0: usize, vor: bool) -> Vec<(f64, f64)> {
+    let mut paare = Vec::new();
+    let mut j = j0;
+    let mut seit_treffer_m = 0.0;
+    let schritte: Box<dyn Iterator<Item = usize>> = if vor { Box::new(i0..a.len()) } else { Box::new((0..=i0).rev()) };
+    let mut vorher: Option<usize> = None;
+    for i in schritte {
+        if let Some(v) = vorher {
+            seit_treffer_m += abstand_m(&a[v], &a[i]);
+        }
+        vorher = Some(i);
+        // Suchfenster in B: Luftlinie vom letzten Treffer, so weit wie A seither gefahren ist, mindestens 300 m (die
+        // aufsummierte Strecke taugt nicht – Zittern im Stand bläht sie auf); höchstens MAX_SUCHE Punkte
+        let fenster = 300.0 + 2.0 * seit_treffer_m;
+        let start = b[j];
+        let ra = richtung(a, i);
+        let mut beste: Option<(f64, f64)> = None;
+        let mut k = j;
+        for _ in 0..MAX_SUCHE {
+            // Strecke k–(k±1) von B
+            let n = if vor { k + 1 } else { k.wrapping_sub(1) };
+            let Some(q) = b.get(n) else { break };
+            if abstand_m(&start, q) > fenster {
+                break;
+            }
+            let (d, u) = projektion(&a[i], &b[k], q);
+            if d <= GLEICHE_STELLE_M && gleiche_richtung(ra, richtung(b, k)) && beste.is_none_or(|(bd, _)| d < bd) {
+                let t = b[k].t_s + (q.t_s - b[k].t_s) * u;
+                beste = Some((d, t));
+                j = if u > 0.5 { n } else { k };
+            }
+            k = n;
+        }
+        if let Some((_, t)) = beste {
+            // B darf nicht zurücklaufen
+            if paare.last().is_none_or(|&(_, tb): &(f64, f64)| if vor { t >= tb } else { t <= tb }) {
+                paare.push((a[i].t_s, t));
+                seit_treffer_m = 0.0;
+            }
+        }
+    }
+    if !vor {
+        paare.reverse();
+    }
+    paare
 }
 
 impl Vergleich {
     pub fn neu(gps_a: &[GpsPunkt], a0: f64, gps_b: &[GpsPunkt], b0: f64) -> Option<Self> {
-        let (a, b) = (Streckenzeit::neu(gps_a), Streckenzeit::neu(gps_b));
-        let (sa0, sb0) = (a.strecke(a0)?, b.strecke(b0)?);
-        Some(Self { a, b, a0, b0, sa0, sb0 })
+        let a = Streckenzeit::neu(gps_a);
+        let sa0 = a.strecke(a0)?;
+        Streckenzeit::neu(gps_b).strecke(b0)?;
+        let i0 = gps_a.partition_point(|p| p.t_s < a0).min(gps_a.len() - 1);
+        let j0 = gps_b.partition_point(|p| p.t_s < b0).min(gps_b.len() - 1);
+        let mut paare = abgleichen(gps_a, gps_b, i0, j0, false);
+        // der Bezugspunkt selbst gilt als gleich
+        paare.retain(|p| p.0 < a0);
+        paare.push((a0, b0));
+        paare.extend(abgleichen(gps_a, gps_b, i0, j0, true).into_iter().filter(|p| p.0 > a0 && p.1 > b0));
+        Some(Self { a, a0, b0, sa0, paare })
     }
 
-    /// Zeit in B, zu der B dort war, wo A zur Zeit `t_a` ist.
+    /// Zeit in B, zu der B dort war, wo A zur Zeit `t_a` ist; `None`, wo die Wege getrennt sind.
     pub fn zeit_b(&self, t_a: f64) -> Option<f64> {
-        let s = self.a.strecke(t_a)? - self.sa0;
-        self.b.zeit(self.sb0 + s)
+        let i = self.paare.partition_point(|p| p.0 <= t_a);
+        let x = *self.paare.get(i.checked_sub(1)?)?;
+        if (t_a - x.0).abs() < 1e-9 {
+            return Some(x.1);
+        }
+        let y = *self.paare.get(i)?;
+        (y.0 - x.0 <= LUECKE_S).then(|| x.1 + (y.1 - x.1) * (t_a - x.0) / (y.0 - x.0))
+    }
+
+    /// Zeit in A zur Zeit `t_b` in B (Umkehrung von [`Self::zeit_b`]).
+    pub fn zeit_a_zu_b(&self, t_b: f64) -> Option<f64> {
+        let i = self.paare.partition_point(|p| p.1 <= t_b);
+        let x = *self.paare.get(i.checked_sub(1)?)?;
+        if (t_b - x.1).abs() < 1e-9 {
+            return Some(x.0);
+        }
+        let y = *self.paare.get(i)?;
+        (y.0 - x.0 <= LUECKE_S && y.1 > x.1).then(|| x.0 + (y.0 - x.0) * (t_b - x.1) / (y.1 - x.1))
+    }
+
+    /// Tempo von B über der Strecke von A (m ab dem Bezugspunkt, km/h) – nur wo beide dieselbe Stelle haben.
+    pub fn kurve_b(&self, gps_b: &[GpsPunkt]) -> Vec<(f64, f64)> {
+        let st = Streckenzeit::neu(gps_b);
+        let schritt = gps_b.len().div_ceil(DIAGRAMM_PUNKTE).max(1);
+        (0..gps_b.len())
+            .step_by(schritt)
+            .filter_map(|i| {
+                let kmh = gps_b[i].kmh.or_else(|| {
+                    let (a, b) = (st.punkte[i.saturating_sub(1)], st.punkte[(i + 1).min(gps_b.len() - 1)]);
+                    (b.0 > a.0).then(|| (b.1 - a.1) / (b.0 - a.0) * 3.6)
+                })?;
+                Some((self.strecke(self.zeit_a_zu_b(gps_b[i].t_s)?)?, kmh))
+            })
+            .collect()
     }
 
     /// Strecke von A seit dem Bezugspunkt (m, vorher negativ).
@@ -294,5 +403,49 @@ mod tests {
         assert_eq!(tempo_ueber_strecke(&mit, 0.0)[3].1, 30.0);
         let v = Vergleich::neu(&gps, 5.0, &gps, 2.0).unwrap();
         assert!((v.zeit_a(100.0).unwrap() - 15.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn zittern_verschiebt_den_abgleich_nicht() {
+        // B fährt dieselbe Strecke, steht aber 60 s mit zitterndem GPS (±15 m) – die aufsummierte Strecke wächst um
+        // mehrere hundert Meter; der ortsgleiche Abgleich bleibt an der richtigen Stelle
+        let a = fahrt(20.0, 100);
+        let grad_je_m = 1.0 / (ERDRADIUS_M.to_radians());
+        let mut b: Vec<GpsPunkt> = fahrt(20.0, 20);
+        let halt = b[19];
+        for k in 0..60 {
+            let z = if k % 2 == 0 { 15.0 } else { -15.0 };
+            b.push(GpsPunkt {
+                t_s: 20.0 + k as f64,
+                lat: halt.lat + z * grad_je_m * 0.3,
+                lon: halt.lon + z * grad_je_m,
+                ..halt
+            });
+        }
+        for p in fahrt(20.0, 100).into_iter().skip(20) {
+            b.push(GpsPunkt { t_s: p.t_s + 60.0, ..p });
+        }
+        let v = Vergleich::neu(&a, 0.0, &b, 0.0).unwrap();
+        // A bei 50 s (1000 m): B war dort bei 110 s
+        let tb = v.zeit_b(50.0).unwrap();
+        assert!((tb - 110.0).abs() < 1.5, "{tb}");
+        assert!((v.unterschied(50.0).unwrap() - 60.0).abs() < 1.5);
+        // Kurve von B über der Strecke von A
+        let k = v.kurve_b(&b);
+        assert!(k.iter().any(|(s, _)| (s - 1000.0).abs() < 30.0));
+    }
+
+    #[test]
+    fn getrennte_wege() {
+        // B biegt nach 30 s nach Osten ab
+        let a = fahrt(20.0, 100);
+        let mut b: Vec<GpsPunkt> = fahrt(20.0, 31);
+        let ab = b[30];
+        for k in 1..70 {
+            b.push(GpsPunkt { t_s: 30.0 + k as f64, lon: ab.lon + k as f64 * 0.0003, ..ab });
+        }
+        let v = Vergleich::neu(&a, 0.0, &b, 0.0).unwrap();
+        assert!((v.zeit_b(20.0).unwrap() - 20.0).abs() < 1.0);
+        assert!(v.zeit_b(60.0).is_none(), "nach der Trennung keine Stelle in B");
     }
 }
