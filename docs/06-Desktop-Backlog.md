@@ -134,6 +134,9 @@ Bericht wie D-13.
     Linux über `org.freedesktop.FileManager1`, sonst nur den Ordner). Welcher Dateimanager, wurde markiert?
 11. **G-Sensor:** Bei Kameras, die ihn mitschreiben (Viofo A119 V3/A129, Tesla), zeigt die Zeitleiste eine zweite,
     lila Kurve. Passt sie zu den Vorschlägen „G-Kraft-Spitze“/„starkes Bremsen“? Welche Kamera liefert ihn?
+12. **Alle Fahrten auf der Karte:** Knopf „Alle Fahrten“ in der Karte: Erscheinen alle Strecken der Bibliothek?
+    Wie flüssig ist das bei der ganzen Bibliothek (Zahl der Fahrten notieren)? Überfahren hebt eine Strecke hervor,
+    Klick öffnet die Fahrt an der Stelle; mit „nur im Kartenausschnitt“ und anderen Filtern kombinieren.
 
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 

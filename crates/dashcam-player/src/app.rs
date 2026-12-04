@@ -105,6 +105,8 @@ pub struct App {
     filter: dp_bibliothek::filter::Filter,
     /// Filter „nur im Kartenausschnitt“ (der Ausschnitt kommt jedes Bild aus der Karte).
     filter_ausschnitt: bool,
+    /// Fahrten, die die Liste links gerade zeigt (nach den Filtern) – für „Alle Fahrten“ auf der Karte.
+    liste: Vec<usize>,
     /// Kalender offen: gezeigter Monat (Jahr, Monat).
     kalender: Option<(i64, i64)>,
     /// Benannte Orte (L-8.3) und der gerade anzulegende (Breite, Länge, Radius, Name).
@@ -272,6 +274,7 @@ impl App {
             sprung_nach_einlesen: None,
             ordner: None,
             ist_bibliothek: false,
+            liste: Vec::new(),
             beobachtet: None,
             stand: None,
             stand_lauf: None,
@@ -1366,6 +1369,7 @@ impl App {
                 })
                 .collect()
         });
+        self.liste.clone_from(&passend);
         ui.label(
             RichText::new(if filter.aktiv() {
                 tr.tf("{m} von {n} Fahrten", &[("m", passend.len().to_string()), ("n", n.to_string())])
@@ -3307,9 +3311,33 @@ impl eframe::App for App {
                                 .as_ref()
                                 .map(|l| l.ueber().iter().map(|u| (u.von_s, u.bis_s)).collect())
                                 .unwrap_or_default();
+                            // Alle Fahrten der Liste (nur neu ausdünnen, wenn sich die Liste ändert)
+                            if self.karte.alle {
+                                use std::hash::{Hash, Hasher};
+                                let mut h = std::collections::hash_map::DefaultHasher::new();
+                                for &i in &self.liste {
+                                    let f = &bib.fahrten[i];
+                                    (i, f.gps.len(), f.start_s.to_bits()).hash(&mut h);
+                                }
+                                let k = h.finish();
+                                if self.karte.uebersicht_veraltet(k) {
+                                    let strecken = self
+                                        .liste
+                                        .iter()
+                                        .filter_map(|&i| {
+                                            let f = &bib.fahrten[i];
+                                            karte::Uebersicht::neu(i, f.start_s, &f.gps)
+                                        })
+                                        .collect();
+                                    self.karte.uebersicht_setzen(k, strecken);
+                                }
+                            }
                             let aktion = self.karte.zeichnen(ui, &tr, &fahrt.gps, t);
                             if let Some(z) = aktion.sprung {
                                 sprung = Some(z);
+                            }
+                            if let Some(z) = aktion.fahrt {
+                                self.zur_stelle = Some(z);
                             }
                             if let Some((la, lo, r)) = aktion.was_war_hier {
                                 self.durchfahrten = Some(dp_bibliothek::orte::was_war_hier(bib, la, lo, r));

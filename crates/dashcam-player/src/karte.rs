@@ -165,6 +165,42 @@ pub struct Aktion {
     pub was_war_hier: Option<(f64, f64, f64)>,
     /// Benannten Ort anlegen bei (Breite, Länge, Radius in m).
     pub ort_anlegen: Option<(f64, f64, f64)>,
+    /// Zu einer anderen Fahrt wechseln (Fahrt, s ab ihrem Beginn) – Klick auf ihre Strecke bei „Alle Fahrten“.
+    pub fahrt: Option<(usize, f64)>,
+}
+
+/// Strecke einer Fahrt für „Alle Fahrten“: ausgedünnte Punkte in Weltkoordinaten der Stufe 0 mit Zeit.
+#[derive(Debug, Clone)]
+pub struct Uebersicht {
+    pub fahrt: usize,
+    /// Beginn der Fahrt (Kamerazeit) – für den Hinweis beim Überfahren.
+    pub start_s: f64,
+    /// (x, y in Weltpixeln der Stufe 0, s ab Fahrtbeginn).
+    punkte: Vec<(f64, f64, f64)>,
+    /// Rahmen (x0, y0, x1, y1) in Weltpixeln der Stufe 0.
+    rahmen: (f64, f64, f64, f64),
+}
+
+impl Uebersicht {
+    /// Aus der GPS-Spur; Punkte näher als etwa 10 m am vorigen fallen weg. `None` ohne Strecke.
+    pub fn neu(fahrt: usize, start_s: f64, gps: &[GpsPunkt]) -> Option<Self> {
+        const ABSTAND: f64 = 6e-5;
+        let mut punkte: Vec<(f64, f64, f64)> = Vec::new();
+        for g in gps {
+            let (x, y) = welt(g.lat, g.lon, 0.0);
+            if punkte.last().is_none_or(|l| (l.0 - x).hypot(l.1 - y) > ABSTAND) {
+                punkte.push((x, y, g.t_s));
+            }
+        }
+        if punkte.len() < 2 {
+            return None;
+        }
+        let mut r = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+        for &(x, y, _) in &punkte {
+            r = (r.0.min(x), r.1.min(y), r.2.max(x), r.3.max(y));
+        }
+        Some(Self { fahrt, start_s, punkte, rahmen: r })
+    }
 }
 
 /// Zustand der Karte (bleibt zwischen den Bildern erhalten).
@@ -189,6 +225,13 @@ pub struct Karte {
     pub ausschnitt: Option<dp_bibliothek::filter::Rechteck>,
     /// Für welche Spur die Ansicht zuletzt eingepasst wurde.
     eingepasst: Option<(usize, u64)>,
+    /// „Alle Fahrten“: die Strecken der Fahrtenliste dünn unter der gewählten zeigen.
+    pub alle: bool,
+    uebersicht: Vec<Uebersicht>,
+    /// Kennung der Fahrtenliste, aus der [`Self::uebersicht`] stammt.
+    uebersicht_fuer: Option<u64>,
+    /// Ansicht bei „Alle Fahrten“ schon auf alle Strecken eingepasst?
+    alle_eingepasst: bool,
     kacheln: Option<Kacheln>,
     bild: u64,
 }
@@ -224,6 +267,10 @@ impl Karte {
             ueber: Vec::new(),
             ausschnitt: None,
             eingepasst: None,
+            alle: false,
+            uebersicht: Vec::new(),
+            uebersicht_fuer: None,
+            alle_eingepasst: false,
             kacheln: None,
             bild: 0,
         }
@@ -288,12 +335,28 @@ impl Karte {
         };
     }
 
+    /// Braucht die Übersicht neue Strecken (andere Fahrtenliste mit Kennung `kennung`)?
+    pub fn uebersicht_veraltet(&self, kennung: u64) -> bool {
+        self.uebersicht_fuer != Some(kennung)
+    }
+
+    /// Strecken für „Alle Fahrten“ setzen.
+    pub fn uebersicht_setzen(&mut self, kennung: u64, strecken: Vec<Uebersicht>) {
+        self.uebersicht = strecken;
+        self.uebersicht_fuer = Some(kennung);
+    }
+
     fn einpassen(&mut self, gps: &[GpsPunkt], groesse: egui::Vec2) {
         let (mut x0, mut x1, mut y0, mut y1) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
         for g in gps {
             let (x, y) = welt(g.lat, g.lon, 0.0);
             (x0, x1, y0, y1) = (x0.min(x), x1.max(x), y0.min(y), y1.max(y));
         }
+        self.rahmen_einpassen((x0, y0, x1, y1), groesse);
+    }
+
+    /// Ansicht auf einen Rahmen (x0, y0, x1, y1 in Weltpixeln der Stufe 0) einpassen.
+    fn rahmen_einpassen(&mut self, (x0, y0, x1, y1): (f64, f64, f64, f64), groesse: egui::Vec2) {
         let (bx, by) = ((x1 - x0).max(1e-9), (y1 - y0).max(1e-9));
         let rand = 0.8;
         let z = (f64::from(groesse.x) * rand / bx).min(f64::from(groesse.y) * rand / by).log2();
@@ -325,7 +388,8 @@ impl Karte {
             8.0,
             crate::farben::je(dunkel, Color32::from_rgb(22, 27, 34), Color32::from_rgb(232, 236, 240)),
         );
-        if gps.len() < 2 {
+        let uebersicht = self.alle && !self.uebersicht.is_empty();
+        if gps.len() < 2 && !uebersicht {
             p.text(
                 rect.center(),
                 egui::Align2::CENTER_CENTER,
@@ -336,10 +400,23 @@ impl Karte {
             return aktion;
         }
         let kennung = spur_kennung(gps);
-        if self.eingepasst != Some(kennung) {
+        if uebersicht {
+            if !self.alle_eingepasst {
+                let r = self.uebersicht.iter().fold((f64::MAX, f64::MAX, f64::MIN, f64::MIN), |a, u| {
+                    (a.0.min(u.rahmen.0), a.1.min(u.rahmen.1), a.2.max(u.rahmen.2), a.3.max(u.rahmen.3))
+                });
+                self.rahmen_einpassen(r, rect.size());
+                self.alle_eingepasst = true;
+                self.eingepasst = Some(kennung);
+                self.folgen = false;
+            }
+        } else if self.eingepasst != Some(kennung) {
             self.einpassen(gps, rect.size());
             self.eingepasst = Some(kennung);
             self.folgen = false;
+        }
+        if !self.alle {
+            self.alle_eingepasst = false;
         }
         // Bedienung
         if antwort.dragged() {
@@ -372,6 +449,48 @@ impl Karte {
         if let Some(k) = &mut self.kacheln {
             k.einsammeln(ui.ctx(), self.bild);
             k.zeichnen(&p, rect, zoom, m, self.bild);
+        }
+
+        // Alle Fahrten: dünn unter der gewählten; die Strecke unter dem Zeiger hervorgehoben
+        let mut unter_zeiger: Option<(usize, f64, f64)> = None;
+        if uebersicht {
+            let f = 2f64.powf(zoom);
+            let auf = |x: f64, y: f64| pos2(mitte.x + (x * f - m.0) as f32, mitte.y + (y * f - m.1) as f32);
+            let zeiger = antwort.hover_pos();
+            let mut bester = 12.0f32;
+            let sichtbar: Vec<&Uebersicht> = self
+                .uebersicht
+                .iter()
+                .filter(|u| {
+                    let (a, b) = (auf(u.rahmen.0, u.rahmen.1), auf(u.rahmen.2, u.rahmen.3));
+                    Rect::from_two_pos(a, b).expand(4.0).intersects(rect)
+                })
+                .collect();
+            for u in &sichtbar {
+                if let Some(z) = zeiger {
+                    for &(x, y, t) in &u.punkte {
+                        let d = auf(x, y).distance(z);
+                        if d < bester {
+                            bester = d;
+                            unter_zeiger = Some((u.fahrt, t, u.start_s));
+                        }
+                    }
+                }
+            }
+            let linie = crate::farben::je(
+                dunkel,
+                Color32::from_rgba_unmultiplied(150, 170, 200, 150),
+                Color32::from_rgba_unmultiplied(70, 90, 130, 150),
+            );
+            let hervor = crate::farben::passend(dunkel, Color32::from_rgb(171, 71, 188));
+            for u in &sichtbar {
+                let markiert = unter_zeiger.is_some_and(|(j, ..)| j == u.fahrt);
+                let punkte: Vec<Pos2> = u.punkte.iter().map(|&(x, y, _)| auf(x, y)).collect();
+                p.add(egui::Shape::line(
+                    punkte,
+                    Stroke::new(if markiert { 3.5 } else { 2.0 }, if markiert { hervor } else { linie }),
+                ));
+            }
         }
 
         // Strecke und Position; Überschreitungen darunter breit rot
@@ -461,6 +580,19 @@ impl Karte {
         if knopf(ui, folgen_r, tr.t("Folgen"), tr.t("Aktuelle Position in der Mitte halten"), self.folgen) {
             self.folgen = !self.folgen;
         }
+        let alle_r = Rect::from_min_size(folgen_r.right_top() + vec2(6.0, 0.0), vec2(96.0, 24.0));
+        if knopf(
+            ui,
+            alle_r,
+            tr.t("Alle Fahrten"),
+            tr.t("Strecken aller Fahrten der Liste zeigen (mit ihren Filtern); Klick auf eine Strecke öffnet die Fahrt an dieser Stelle"),
+            self.alle,
+        ) {
+            self.alle = !self.alle;
+            if !self.alle {
+                self.eingepasst = None;
+            }
+        }
         match &self.kacheln {
             Some(k) => {
                 let text =
@@ -495,6 +627,13 @@ impl Karte {
             None => {}
         }
 
+        if let Some((_, t, start)) = unter_zeiger {
+            antwort.clone().on_hover_text(format!(
+                "{} · {}",
+                crate::texte::uhrzeit(start),
+                crate::texte::uhrzeit(start + t)
+            ));
+        }
         if antwort.clicked()
             && let Some(z) = antwort.interact_pointer_pos()
         {
@@ -503,6 +642,12 @@ impl Karte {
                 .min_by(|a, b| bildschirm(a.lat, a.lon).distance(z).total_cmp(&bildschirm(b.lat, b.lon).distance(z)))
                 .filter(|g| bildschirm(g.lat, g.lon).distance(z) < 30.0)
                 .map(|g| g.t_s);
+            // nicht auf der gewählten Fahrt: eine andere unter dem Zeiger öffnen
+            if aktion.sprung.is_none()
+                && let Some((j, t, _)) = unter_zeiger
+            {
+                aktion.fahrt = Some((j, t));
+            }
         }
         // Rechtsklick: „Was war hier?“
         if antwort.secondary_clicked()
@@ -781,5 +926,23 @@ mod tests {
         assert!(dx.abs() < 1e-6 && (dy - 1.0).abs() < 1e-6);
         let ohne: Vec<GpsPunkt> = (0..10).map(|i| p(f64::from(i), 51.0, 7.0, None)).collect();
         assert!(richtung(&ohne, 5.0).is_none());
+    }
+
+    #[test]
+    fn uebersicht_duennt_aus() {
+        use super::*;
+        let gps: Vec<GpsPunkt> = (0..100)
+            .map(|i| GpsPunkt {
+                t_s: f64::from(i),
+                lat: 50.0 + f64::from(i / 10) * 0.001,
+                lon: 8.0,
+                ..Default::default()
+            })
+            .collect();
+        let u = Uebersicht::neu(3, 0.0, &gps).unwrap();
+        // je zehn Punkte am selben Ort: einer bleibt
+        assert_eq!((u.fahrt, u.punkte.len()), (3, 10));
+        assert!(u.rahmen.1 < u.rahmen.3);
+        assert!(Uebersicht::neu(0, 0.0, &gps[..5]).is_none(), "ohne Strecke");
     }
 }

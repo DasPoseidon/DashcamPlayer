@@ -1993,3 +1993,9 @@ msgstr "Show in file manager"
 
 msgid "{pfad} – klicken: im Dateimanager zeigen"
 msgstr "{pfad} – click: show in file manager"
+
+msgid "Alle Fahrten"
+msgstr "All trips"
+
+msgid "Strecken aller Fahrten der Liste zeigen (mit ihren Filtern); Klick auf eine Strecke öffnet die Fahrt an dieser Stelle"
+msgstr "Show the routes of all trips in the list (with its filters); click a route to open that trip at this point"
