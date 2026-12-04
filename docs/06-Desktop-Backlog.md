@@ -6,7 +6,7 @@ Cloud-Sitzung trägt neue Aufgaben hier ein; der Desktop-Agent arbeitet sie ab.
 
 ## Für den Desktop-Agenten
 
-0. **Aktuell zuerst D-13** (neue Speicherkarte, OCR mit Tesseract).
+0. **Aktuell zuerst D-15** (Nachtest der Befunde aus D-13 mit derselben Karte).
 1. Erst den **Desktop-Test** nach `03-Testanleitung-Desktop.md`, falls es für den aktuellen Stand noch keinen
    Bericht unter `berichte/` gibt (Commit-Stand im Bericht vergleichen).
 2. Dann die **offenen Aufgaben** unten, von oben nach unten. Je Aufgabe: Status auf `in Arbeit` setzen, erledigen,
@@ -38,11 +38,12 @@ in der Tabelle mit „(Windows)“ ergänzen, z. B. „erledigt (Windows)“.
 | D-7 | offen | Erscheinungsbild folgt dem Systemthema (hell/dunkel) |
 | D-8 | offen | Nachtest nach den Korrekturen aus dem Bericht 2026-12-02 |
 | D-9 | offen | Portable Ausgaben (AppImage, Windows-ZIP, Einzel-EXE) ausprobieren |
-| D-10 | offen | OCR-Rückfall mit echten Clips ohne eingebettete Telemetrie |
+| D-10 | erledigt (über D-13, s. Bericht 2026-12-04-D-13) | OCR-Rückfall mit echten Clips ohne eingebettete Telemetrie |
 | D-11 | offen | Ton echter Clips: hörbar, synchron zum Bild, über Dateigrenzen; Zeitversatz je Perspektive; laute Stellen/Hupen |
 | D-12 | offen | Bedienung neuer Funktionen: eigene Layouts, Notizen/Schlagwörter, Namensvorlage für Zuschnitte, Duplikate, Einlesen abbrechen, Vergleich vorgemerkter Fahrten, GPS-Korrektur, Fahrten trennen/zusammenführen, Einrasten, Überschreib-Schätzung und Import-Ordnerstruktur, Profile, Vorschläge zum Nachsichern, Diagramme, Markierungen im Bild, Videoexport, Proxies |
-| D-13 | offen | **Zuerst (Sitzung mit der neuen Speicherkarte):** Karte einlesen/importieren, OCR mit Tesseract und gelernter Schrift an Kameras ohne eingebettetes GPS (VANTRUE, Pixelschrift), Nachtest der OCR-Korrekturen |
-| D-14 | offen | Nur mit Zustimmung des Nutzers: OCR-Vergleich Tesseract gegen ocrs (Rust-OCR) an echten Einblendungen |
+| D-13 | erledigt (Befunde s. Bericht 2026-12-04-D-13) | **Zuerst (Sitzung mit der neuen Speicherkarte):** Karte einlesen/importieren, OCR mit Tesseract und gelernter Schrift an Kameras ohne eingebettetes GPS (VANTRUE, Pixelschrift), Nachtest der OCR-Korrekturen |
+| D-14 | blockiert: Zustimmung des Nutzers fehlt (Installation abgelehnt) | Nur mit Zustimmung des Nutzers: OCR-Vergleich Tesseract gegen ocrs (Rust-OCR) an echten Einblendungen |
+| D-15 | offen | **Zuerst:** Nachtest der Befunde aus D-13 (MPH, Dazulernen, Treppen-Spur, „W“, Abbrechen, Import neben der Vorschlagssuche) |
 
 ### D-13 Neue Speicherkarte und OCR (vor allen anderen offenen Aufgaben)
 
@@ -77,6 +78,26 @@ Tesseract-Lesungen dazu“). Selbst bauen
 7. Laufzeiten, Erkennungsraten (z. B. „52 von 60 Sekunden mit Position“) und Fehlermeldungen in
    `berichte/<Datum>-D-13.md`; **keine Koordinaten, Kennzeichen, Namen aus der Einblendung oder Bildschirmfotos
    echter Aufnahmen** – nur Zahlen und Beschreibungen. Danach mit D-10, D-8, D-11, D-12 weitermachen.
+
+### D-15 Nachtest der Befunde aus D-13
+
+Stand: neuester Commit auf `claude/sharp-cannon-pkzaun` (mindestens „D-13-Befunde: MPH, Dazulernen ohne Tempo,
+Treppen-Spur …“). Dieselbe Karte bzw. die importierte Bibliothek; vorher die beiseitegelegte Schrift **nicht**
+zurücklegen (ohne Anlernen beginnen). Alte OCR-Ergebnisse in `~/.cache/dashcam-player/ocr/` beiseitelegen.
+
+1. **MPH (Befund 1):** Dialog zeigt jetzt auch das Tempo (in km/h umgerechnet, 63 MPH ≈ 101,4 km/h)?
+2. **Dazulernen (Befund 2):** „Alle Fahrten lesen“ für ~20 Dateien: Wird der Lauf nach den ersten Dateien deutlich
+   schneller als ~50 s je Minute Video? Stimmen die Werte danach noch (Gegenprobe wie in D-13 an einigen Sekunden)?
+3. **Treppe (Befund 3):** Spur auf der Karte ohne Stufen, Tempo aus der Spur plausibel (keine ~600 km/h)?
+4. **„W“ (Befund 4):** Zerfällt das „W“ im Dialog noch? Falls ja: mit „Bruchstück“ verbinden, lernen – liest die
+   gelernte Schrift danach ohne Tesseract eine Position (mit richtigem Vorzeichen)?
+5. **Abbrechen (Befund 7):** „Alle Fahrten lesen“ nach einigen Dateien abbrechen – zeigt die geöffnete Fahrt danach
+   ihre Spur? Eine schon gelesene Datei mit abgeschaltetem Tesseract erneut lesen: Die Spur bleibt erhalten?
+6. **Import (Befund 5):** Import mit offenem Kartenfenster: Kopiert er jetzt mit voller Geschwindigkeit (~30 MB/s)
+   und erscheinen die Vorschläge zum Nachsichern erst danach?
+7. `cargo test --workspace` (Befund 6: `karten_erkennen` mit eingesteckter Karte).
+8. Bericht `berichte/<Datum>-D-15.md` (Regeln wie D-13: keine Koordinaten, Kennzeichen, Namen, Bildschirmfotos echter
+   Aufnahmen).
 
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 

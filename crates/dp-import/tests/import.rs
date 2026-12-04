@@ -79,7 +79,9 @@ fn karten_erkennen() {
     let kt = untersuchen(&t).unwrap();
     assert_eq!((kt.art, kt.videos, kt.gesicherte), (Kartenart::Tesla, 3, 2));
     assert!(untersuchen(&leer).is_none());
-    assert_eq!(finden(&[v, leer, t]).len(), 2);
+    // finden() nimmt die echten Einhängepunkte des Rechners dazu (eine eingesteckte Karte zählt mit)
+    let gefunden: Vec<PathBuf> = finden(&[v.clone(), leer.clone(), t.clone()]).into_iter().map(|k| k.pfad).collect();
+    assert!(gefunden.contains(&v) && gefunden.contains(&t) && !gefunden.contains(&leer), "{gefunden:?}");
 }
 
 #[test]

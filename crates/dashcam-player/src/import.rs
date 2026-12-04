@@ -392,6 +392,15 @@ impl Dialog {
             self.vorschlaege = Some(v);
             self.vorschlaege_rx = None;
         }
+        // nicht neben dem Kopieren: beide lesen von derselben Karte, das Kopieren würde um ein Vielfaches langsamer
+        // (Desktop-Test: 2 statt 32 MB/s). Eine laufende Suche abbrechen; nach dem Kopieren beginnt sie neu.
+        if self.lauf.is_some() {
+            if self.vorschlaege_rx.take().is_some() {
+                self.vorschlaege_halt.store(true, Ordering::Relaxed);
+                self.vorschlaege_halt = Arc::new(AtomicBool::new(false));
+            }
+            return;
+        }
         let Some(s) = &self.suche else { return };
         if self.vorschlaege.is_some() || self.vorschlaege_rx.is_some() {
             return;
