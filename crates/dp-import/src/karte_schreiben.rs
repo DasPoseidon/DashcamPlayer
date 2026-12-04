@@ -50,12 +50,13 @@ fn zugehoerige_videos(beifang: &Path) -> Vec<PathBuf> {
 }
 
 /// Was „Karte leeren“ löschen würde: gesicherte Videos (auch Parkmodus), die schon in der Bibliothek liegen, und ihr
-/// Beifang, wenn alle zugehörigen Videos mitgehen. Liest nur. `plan` aus [`crate::planen`] für dieselbe Karte.
+/// Beifang, wenn alle zugehörigen Videos mitgehen. Fotos (mitkopiert, weil sie eine manuelle Sicherung anzeigen)
+/// bleiben auf der Karte. Liest nur. `plan` aus [`crate::planen`] für dieselbe Karte.
 pub fn loeschbare(plan: &Plan) -> Vec<Kopie> {
     let videos: Vec<&Kopie> =
         plan.schon_da.iter().filter(|k| k.video && k.sicherung != Sicherung::Ungesichert).collect();
     let mut aus: Vec<Kopie> = videos.iter().map(|k| (*k).clone()).collect();
-    for b in plan.schon_da.iter().filter(|k| !k.video) {
+    for b in plan.schon_da.iter().filter(|k| !k.video && !dc_format::ereignis::ist_foto(&k.quelle)) {
         if zugehoerige_videos(&b.quelle).iter().all(|v| videos.iter().any(|k| &k.quelle == v)) {
             aus.push(b.clone());
         }

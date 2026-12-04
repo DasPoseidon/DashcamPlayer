@@ -122,6 +122,12 @@ Bericht wie D-13.
    Punkt 1 und die Kamera mit Proportionalschrift (D-13) mit „Ganze Fahrt lesen“ (ohne gelernte Schrift): Sekunden
    mit Position, Sprünge, Zeit je Minute Video – im Vergleich zu Tesseract (ocrs in den Einstellungen aus). Im
    AppImage ohne installiertes Tesseract prüfen, dass ocrs allein reicht.
+7. **Foto beim Sichern (neu):** Auf der Karte eine Aufnahme per Knopf sichern (die Kamera legt dabei meist ein Foto
+   ab) und eine per Klopfen (G-Sensor). Nach Import und Einlesen: Steht bei der ersten „manuell“, bei der zweiten
+   weiter „G-Sensor“ bzw. kein Grund? Wurde das Foto mitkopiert? Kamera, Ordner und Namen der Fotos notieren (ohne
+   Bildinhalte).
+8. **Einblendung im Video:** Bei Aufnahmen mit nur Tempo (Novatek/OCR) ist der dunkle Kasten unten links nur so breit
+   wie „NN km/h“ (vorher immer 420 Punkte).
 
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 

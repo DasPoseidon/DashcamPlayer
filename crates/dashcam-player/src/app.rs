@@ -2966,29 +2966,54 @@ fn hud_bei(hud: &[HudPunkt], t: f64) -> Option<&HudPunkt> {
 
 fn hud_zeichnen(ui: &egui::Ui, rect: Rect, h: &HudPunkt, tr: &Uebersetzer, meilen: bool, limit: Option<Limit>) {
     let p = ui.painter_at(rect);
+    // erst messen, dann den Kasten so breit wie sein Inhalt (nur Tempo: kleiner Kasten)
+    let tempo = h.kmh.map(|v| {
+        let (zahl, einheit) = texte::tempo(tr, v, meilen);
+        (
+            v,
+            p.layout_no_wrap(zahl, FontId::proportional(28.0), Color32::WHITE),
+            p.layout_no_wrap(einheit.to_owned(), FontId::proportional(12.0), Color32::LIGHT_GRAY),
+        )
+    });
+    let mut teile = Vec::new();
+    if let Some(g) = &h.gang {
+        teile.push(format!("{} {g}", tr.t("Gang")));
+    }
+    if let Some(l) = h.lenkwinkel {
+        teile.push(format!("{} {}°", tr.t("Lenkung"), tr.zahl(l, 0)));
+    }
+    if h.bremse {
+        teile.push(tr.t("Bremse").to_owned());
+    }
+    let rest = (!teile.is_empty())
+        .then(|| p.layout_no_wrap(teile.join("  ·  "), FontId::proportional(13.0), Color32::LIGHT_GRAY));
+    let mut breite = 12.0;
+    if let Some((_, z, e)) = &tempo {
+        breite += z.size().x + 4.0 + e.size().x + 14.0 + if limit.is_some() { 36.0 } else { 0.0 };
+    }
+    if h.gang.is_some() {
+        breite += 52.0;
+    }
+    match &rest {
+        Some(r) => breite += r.size().x + 12.0,
+        None => breite -= 2.0,
+    }
+    if tempo.is_none() && rest.is_none() && h.gang.is_none() {
+        return;
+    }
     let kasten = Rect::from_min_size(
         pos2(rect.left() + 10.0, rect.bottom() - 58.0),
-        vec2((rect.width() - 20.0).min(420.0), 48.0),
+        vec2((rect.width() - 20.0).min(breite).max(0.0), 48.0),
     );
     p.rect_filled(kasten, 10.0, Color32::from_black_alpha(190));
     let mut x = kasten.left() + 12.0;
-    if let Some(v) = h.kmh {
-        let g = p.text(
-            pos2(x, kasten.center().y),
-            Align2::LEFT_CENTER,
-            texte::tempo(tr, v, meilen).0,
-            FontId::proportional(28.0),
-            Color32::WHITE,
-        );
-        x = g.right() + 4.0;
-        let g = p.text(
-            pos2(x, kasten.center().y + 6.0),
-            Align2::LEFT_CENTER,
-            texte::tempo(tr, v, meilen).1,
-            FontId::proportional(12.0),
-            Color32::LIGHT_GRAY,
-        );
-        x = g.right() + 10.0;
+    if let Some((v, zahl, einheit)) = tempo {
+        let w = zahl.size().x;
+        p.galley(pos2(x, kasten.center().y - zahl.size().y / 2.0), zahl, Color32::WHITE);
+        x += w + 4.0;
+        let w = einheit.size().x;
+        p.galley(pos2(x, kasten.center().y + 6.0 - einheit.size().y / 2.0), einheit, Color32::LIGHT_GRAY);
+        x += w + 10.0;
         // Tempolimit als Verkehrsschild (L-11.1)
         if let Some(l) = limit {
             let mitte = pos2(x + 15.0, kasten.center().y);
@@ -3038,23 +3063,9 @@ fn hud_zeichnen(ui: &egui::Ui, rect: Rect, h: &HudPunkt, tr: &Uebersetzer, meile
         pfeil(x + 22.0, false, h.blinker_rechts);
         x += 52.0;
     }
-    let mut teile = Vec::new();
-    if let Some(g) = &h.gang {
-        teile.push(format!("{} {g}", tr.t("Gang")));
+    if let Some(r) = rest {
+        p.galley(pos2(x, kasten.center().y - r.size().y / 2.0), r, Color32::LIGHT_GRAY);
     }
-    if let Some(l) = h.lenkwinkel {
-        teile.push(format!("{} {}°", tr.t("Lenkung"), tr.zahl(l, 0)));
-    }
-    if h.bremse {
-        teile.push(tr.t("Bremse").to_owned());
-    }
-    p.text(
-        pos2(x, kasten.center().y),
-        Align2::LEFT_CENTER,
-        teile.join("  ·  "),
-        FontId::proportional(13.0),
-        Color32::LIGHT_GRAY,
-    );
 }
 
 impl eframe::App for App {

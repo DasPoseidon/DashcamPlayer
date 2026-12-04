@@ -329,3 +329,19 @@ fn uhrzeit_aus_der_einblendung() {
     assert_eq!(a.telemetrie_quelle.as_deref(), Some("ocr"));
     assert_eq!(a.einblendung_start_s, dc_spur::spur::zeit_s("2026-03-14T09:26:50"));
 }
+
+#[test]
+fn foto_beim_sichern_heisst_manuell() {
+    let k = ordner("foto");
+    let movie = k.join("DCIM/Movie");
+    std::fs::create_dir_all(movie.join("RO")).unwrap();
+    std::fs::create_dir_all(k.join("DCIM/Photo")).unwrap();
+    std::fs::copy(testdatei("novatek_a119s.mp4"), movie.join("RO/2026_0314_092655_0002F.MP4")).unwrap();
+    std::fs::copy(testdatei("novatek_a119s.mp4"), movie.join("RO/2026_0314_110000_0003F.MP4")).unwrap();
+    // Foto beim Druck auf den Knopf (zwei Sekunden nach Beginn der ersten Aufnahme)
+    std::fs::write(k.join("DCIM/Photo/2026_0314_092657_0004F.JPG"), b"jpeg").unwrap();
+    let b = einlesen(&k, None, &Optionen::default(), &mut |_, _| {});
+    let grund = |n: &str| b.clips.iter().find(|c| c.name.contains(n)).map(|c| c.einordnung.grund.clone());
+    assert_eq!(grund("092655"), Some(Some(Grund::Manuell)));
+    assert_eq!(grund("110000"), Some(None));
+}

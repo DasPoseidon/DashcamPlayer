@@ -124,16 +124,21 @@ fn ist_video(p: &Path) -> bool {
     })
 }
 
-fn dateien_finden(ordner: &Path, aus: &mut Vec<PathBuf>, begleit: &mut Vec<PathBuf>) {
+fn dateien_finden(ordner: &Path, aus: &mut Vec<PathBuf>, begleit: &mut Vec<PathBuf>, fotos: &mut Vec<i64>) {
     let Ok(lesen) = std::fs::read_dir(ordner) else { return };
     let mut eintraege: Vec<PathBuf> = lesen.filter_map(Result::ok).map(|e| e.path()).collect();
     eintraege.sort();
     for p in eintraege {
         let versteckt = p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.'));
         if p.is_dir() && !versteckt {
-            dateien_finden(&p, aus, begleit);
+            dateien_finden(&p, aus, begleit, fotos);
         } else if ist_video(&p) && !versteckt {
             aus.push(p);
+        } else if !versteckt
+            && ereignis::ist_foto(&p)
+            && let Some(t) = p.file_name().and_then(|n| aufnahme_zeit(&n.to_string_lossy()))
+        {
+            fotos.push(t);
         } else if !versteckt && p.to_string_lossy().ends_with(dc_begleit::ENDUNG) {
             begleit.push(p);
         }
@@ -186,19 +191,22 @@ fn alle_dateien(ordner: &[PathBuf]) -> Vec<PathBuf> {
     alle_dateien_und_telemetrie(ordner).0
 }
 
-/// Videos und Begleitdateien ohne Video („nur Telemetrie“) aller Ordner, ohne doppelte Pfade.
-fn alle_dateien_und_telemetrie(ordner: &[PathBuf]) -> (Vec<PathBuf>, Vec<PathBuf>) {
-    let (mut pfade, mut begleit) = (Vec::new(), Vec::new());
+/// Videos und Begleitdateien ohne Video („nur Telemetrie“) aller Ordner, ohne doppelte Pfade, dazu die Zeiten der
+/// Fotos (sortiert, aus dem Dateinamen; [`ereignis::foto_spricht_fuer_manuell`]).
+fn alle_dateien_und_telemetrie(ordner: &[PathBuf]) -> (Vec<PathBuf>, Vec<PathBuf>, Vec<i64>) {
+    let (mut pfade, mut begleit, mut fotos) = (Vec::new(), Vec::new(), Vec::new());
     for o in ordner {
-        dateien_finden(o, &mut pfade, &mut begleit);
+        dateien_finden(o, &mut pfade, &mut begleit, &mut fotos);
     }
+    fotos.sort_unstable();
+    fotos.dedup();
     let mut gesehen = HashSet::new();
     pfade.retain(|p| gesehen.insert(std::fs::canonicalize(p).unwrap_or_else(|_| p.clone())));
     begleit.retain(|b| {
         let video = PathBuf::from(b.to_string_lossy().trim_end_matches(dc_begleit::ENDUNG));
         !video.exists() && gesehen.insert(std::fs::canonicalize(b).unwrap_or_else(|_| b.clone()))
     });
-    (pfade, begleit)
+    (pfade, begleit, fotos)
 }
 
 /// Fingerabdruck des Ordnerinhalts (Pfade, Größen, Änderungszeiten) – ändert er sich, lohnt neues Einlesen.
@@ -308,7 +316,7 @@ pub fn einlesen_abbrechbar(
     abbrechen: &std::sync::atomic::AtomicBool,
     fortschritt: &mut dyn FnMut(usize, usize),
 ) -> Option<Bibliothek> {
-    let (pfade, nur_telemetrie) = alle_dateien_und_telemetrie(ordner);
+    let (pfade, nur_telemetrie, fotos) = alle_dateien_und_telemetrie(ordner);
     let namen: Vec<String> =
         pfade.iter().map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()).collect();
     // Telemetrie nur aus einer Perspektive je Aufnahme lesen (Front, sonst die erste) – spart Zeit bei Tesla (4–6 Kameras)
@@ -423,6 +431,10 @@ pub fn einlesen_abbrechbar(
             .map(|s| s as f64)
             .or(analyse.einblendung_start_s)
             .or_else(|| aenderungszeit(pfad).map(|m| m - analyse.dauer_s.unwrap_or(0.0)));
+        // Foto beim Sichern: meist der Knopf an der Kamera
+        if let Some(s) = start_s {
+            ereignis::foto_spricht_fuer_manuell(&mut einordnung, s, analyse.dauer_s.unwrap_or(60.0), &fotos);
+        }
         bib.clips.push(Clip {
             quelle: Quelle::Datei(pfad.clone()),
             name: name.clone(),

@@ -1,7 +1,7 @@
 //! Was kopiert wird und wohin.
 
 use crate::ist_video;
-use dc_format::ereignis::{Sicherung, einordnen};
+use dc_format::ereignis::{Sicherung, einordnen, ist_foto};
 use dc_heuristik::aufnahme_zeit;
 use dp_bibliothek::zeit;
 use std::collections::HashSet;
@@ -96,6 +96,11 @@ fn dc_begleit_pfad(video: &Path) -> PathBuf {
     s.push(".gps.json");
     PathBuf::from(s)
 }
+
+/// Fotos so viele Sekunden vor Beginn bis nach Beginn einer gesicherten Aufnahme gehören zu ihr (die Länge ist
+/// beim Planen nicht bekannt; Dashcams teilen nach höchstens 5 Minuten).
+const FOTO_VOR_S: i64 = 3;
+const FOTO_NACH_S: i64 = 303;
 
 /// Alle Dateien unter `karte` (ohne versteckte Ordner).
 fn dateien(karte: &Path) -> Vec<PathBuf> {
@@ -195,8 +200,21 @@ pub fn planen(karte: &Path, bibliothek: &Path, optionen: &Optionen) -> Plan {
             gewaehlt.push((p.clone(), s, e.merkmal == "schreibschutz"));
         }
     }
-    // 2. Beifang: Tesla-Ereignisdateien im selben Ordner, gleichnamige Nicht-Videos
+    // 2. Beifang: Tesla-Ereignisdateien im selben Ordner, gleichnamige Nicht-Videos, Fotos aus der Zeit gesicherter
+    //    Aufnahmen (viele Kameras machen beim Druck auf den Sicherungsknopf ein Foto – daran erkennt die Bibliothek
+    //    eine manuelle Sicherung)
     let ordner: HashSet<PathBuf> = gewaehlt.iter().filter_map(|(p, ..)| p.parent().map(Path::to_path_buf)).collect();
+    let mut gesichert_ab: Vec<i64> = gewaehlt
+        .iter()
+        .filter(|(_, s, _)| *s == Sicherung::Gesichert)
+        .filter_map(|(p, ..)| aufnahme_zeit(&p.file_name()?.to_string_lossy()))
+        .collect();
+    gesichert_ab.sort_unstable();
+    let foto_passt = |p: &Path| {
+        let Some(t) = p.file_name().and_then(|n| aufnahme_zeit(&n.to_string_lossy())) else { return false };
+        let i = gesichert_ab.partition_point(|&a| a <= t + FOTO_VOR_S);
+        i > 0 && t - gesichert_ab[i - 1] <= FOTO_NACH_S
+    };
     let staemme: HashSet<(PathBuf, String)> =
         gewaehlt.iter().filter_map(|(p, ..)| Some((p.parent()?.to_path_buf(), stamm(p)))).collect();
     let mut beifang = Vec::new();
@@ -204,7 +222,7 @@ pub fn planen(karte: &Path, bibliothek: &Path, optionen: &Optionen) -> Plan {
         let Some(o) = p.parent() else { continue };
         let name = p.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
         let tesla = ordner.contains(o) && matches!(name.as_str(), "event.json" | "thumb.png");
-        if tesla || staemme.contains(&(o.to_path_buf(), stamm(p))) {
+        if tesla || staemme.contains(&(o.to_path_buf(), stamm(p))) || (ist_foto(p) && foto_passt(p)) {
             beifang.push(p.clone());
         }
     }

@@ -105,18 +105,20 @@ fn nur_gesicherte_kopieren_pruefen_und_karte_unveraendert() {
         "2026/11/28/TeslaCam/SavedClips/2026-11-28_23-59-30/2026-11-29_00-00-30-front.mp4",
         "2026/11/28/TeslaCam/SavedClips/2026-11-28_23-59-30/event.json",
         "2026/11/28/TeslaCam/SavedClips/2026-11-28_23-59-30/thumb.png",
+        // Foto während der gesicherten Aufnahme (Knopfdruck)
+        "2026/11/28/DCIM/Photo/2026_1128_174400_0004F.JPG",
     ] {
         assert!(ziele.iter().any(|z| z == erwartet), "{erwartet} fehlt in {ziele:#?}");
     }
-    assert_eq!(plan.kopien.len(), 8);
-    assert!(!ziele.iter().any(|z| z.contains("RecentClips") || z.ends_with(".JPG") || z.contains("Movie/2026_")));
+    assert_eq!(plan.kopien.len(), 9);
+    assert!(!ziele.iter().any(|z| z.contains("RecentClips") || z.contains("Movie/2026_")));
 
     let mut meldungen = 0;
     let b = ausfuehren(&plan, &AtomicBool::new(false), &mut |_| meldungen += 1);
     assert!(b.fehler.is_empty(), "{:?}", b.fehler);
-    assert_eq!(b.kopiert.len(), 8);
+    assert_eq!(b.kopiert.len(), 9);
     assert_eq!(b.bytes, plan.bytes());
-    assert!(meldungen >= 8);
+    assert!(meldungen >= 9);
     for k in &plan.kopien {
         assert_eq!(std::fs::read(&k.quelle).unwrap(), std::fs::read(&k.ziel).unwrap());
         assert_eq!(std::fs::metadata(&k.ziel).unwrap().modified().unwrap(), k.geaendert.unwrap());
@@ -128,7 +130,7 @@ fn nur_gesicherte_kopieren_pruefen_und_karte_unveraendert() {
     // Zweiter Lauf: alles schon da
     let zweit = planen(&karte, &bib, &Optionen::default());
     assert!(zweit.kopien.is_empty());
-    assert_eq!(zweit.schon_da.len(), 8);
+    assert_eq!(zweit.schon_da.len(), 9);
 
     // Alles kopieren: zusätzlich die ungesicherten
     let alles = planen(&karte, &bib, &Optionen { nur_gesicherte: false, ..Optionen::default() });
@@ -293,8 +295,8 @@ fn karte_leeren_nur_gesicherte_und_gepruefte() {
     // leerer Tesla-Ereignisordner ist weg, Kameraordner bleiben
     assert!(!karte.join("TeslaCam/SavedClips/2026-11-28_23-59-30").exists());
     assert!(karte.join("TeslaCam/SavedClips").is_dir() && karte.join("DCIM/Movie/RO").is_dir());
-    // Bibliothek unberührt (bis auf die verfälschte Kopie)
-    assert_eq!(abbild(&bib).len(), 8);
+    // Bibliothek unberührt (bis auf die verfälschte Kopie; mit dem Foto zur gesicherten Aufnahme)
+    assert_eq!(abbild(&bib).len(), 9);
 }
 
 /// Begleitdateien auf die Karte (Opt-in): nur neben Videos mit Telemetrie, nur wo noch keine liegt.
