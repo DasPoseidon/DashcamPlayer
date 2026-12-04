@@ -38,11 +38,11 @@ in der Tabelle mit „(Windows)“ ergänzen, z. B. „erledigt (Windows)“.
 | D-7 | offen | Erscheinungsbild folgt dem Systemthema (hell/dunkel) |
 | D-8 | offen | Nachtest nach den Korrekturen aus dem Bericht 2026-12-02 |
 | D-9 | offen | Portable Ausgaben (AppImage, Windows-ZIP, Einzel-EXE) ausprobieren |
-| D-10 | offen | OCR-Rückfall mit echten Clips ohne eingebettete Telemetrie |
+| D-10 | erledigt (über D-13, s. Bericht 2026-12-04-D-13) | OCR-Rückfall mit echten Clips ohne eingebettete Telemetrie |
 | D-11 | offen | Ton echter Clips: hörbar, synchron zum Bild, über Dateigrenzen; Zeitversatz je Perspektive; laute Stellen/Hupen |
 | D-12 | offen | Bedienung neuer Funktionen: eigene Layouts, Notizen/Schlagwörter, Namensvorlage für Zuschnitte, Duplikate, Einlesen abbrechen, Vergleich vorgemerkter Fahrten, GPS-Korrektur, Fahrten trennen/zusammenführen, Einrasten, Überschreib-Schätzung und Import-Ordnerstruktur, Profile, Vorschläge zum Nachsichern, Diagramme, Markierungen im Bild, Videoexport, Proxies |
-| D-13 | offen | **Zuerst (Sitzung mit der neuen Speicherkarte):** Karte einlesen/importieren, OCR mit Tesseract und gelernter Schrift an Kameras ohne eingebettetes GPS (VANTRUE, Pixelschrift), Nachtest der OCR-Korrekturen |
-| D-14 | offen | Nur mit Zustimmung des Nutzers: OCR-Vergleich Tesseract gegen ocrs (Rust-OCR) an echten Einblendungen |
+| D-13 | erledigt (Befunde s. Bericht 2026-12-04-D-13) | **Zuerst (Sitzung mit der neuen Speicherkarte):** Karte einlesen/importieren, OCR mit Tesseract und gelernter Schrift an Kameras ohne eingebettetes GPS (VANTRUE, Pixelschrift), Nachtest der OCR-Korrekturen |
+| D-14 | blockiert: Zustimmung des Nutzers fehlt (Installation abgelehnt) | Nur mit Zustimmung des Nutzers: OCR-Vergleich Tesseract gegen ocrs (Rust-OCR) an echten Einblendungen |
 
 ### D-13 Neue Speicherkarte und OCR (vor allen anderen offenen Aufgaben)
 
