@@ -46,7 +46,8 @@ in der Tabelle mit „(Windows)“ ergänzen, z. B. „erledigt (Windows)“.
 
 ### D-13 Neue Speicherkarte und OCR (vor allen anderen offenen Aufgaben)
 
-Stand: Zweig `claude/sharp-cannon-pkzaun` ab Commit „OCR: Tesseract als zweiter Leseweg“. Selbst bauen
+Stand: neuester Commit auf Zweig `claude/sharp-cannon-pkzaun` (mindestens „OCR-Lauf lernt die Schrift aus stimmigen
+Tesseract-Lesungen dazu“). Selbst bauen
 (`cargo build --release`) oder das AppImage aus dem Release-Workflow nehmen. **Nichts auf die Karte schreiben.**
 
 1. **Tesseract bereitstellen:** `tesseract --version` (sonst `sudo apt install tesseract-ocr tesseract-ocr-eng`).
@@ -58,6 +59,9 @@ Stand: Zweig `claude/sharp-cannon-pkzaun` ab Commit „OCR: Tesseract als zweite
    Sind die Zeichen unter der Zeile orange vorbelegt? Dann „Ganze Fahrt lesen“: Dauer je Minute Video, Zahl der
    Sekunden mit Werten, erscheint die Spur auf der Karte und ist sie plausibel (keine Sprünge)? Danach „Alle Fahrten
    lesen“ für höchstens ~20 Dateien starten und abbrechen können; Zeit je Datei notieren.
+   Neu: Der Lauf lernt aus stimmigen Tesseract-Lesungen die Schrift dazu und liest danach ohne Tesseract – die
+   ersten Sekunden sind langsamer, danach sollte es deutlich schneller gehen. Stimmen die Werte auch nach dem
+   Wechsel (keine plötzlich falschen Ziffern)?
 4. **Front verdeckt / andere Perspektive:** Bei Fahrten mit mehreren Perspektiven: Liest der Player auch, wenn die
    Front keine Einblendung hat (Perspektive im Dialog umstellen)?
 5. **Pixelschrift (falls Kamera vorhanden):** Tesseract liest sie schlecht – Schrift lernen (Zeichen tippen,
