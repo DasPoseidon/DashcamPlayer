@@ -59,6 +59,12 @@ impl Tesseract {
                 }
             }
         }
+        // aus dem Finder bzw. einem Desktop-Menü gestartet fehlen Homebrew und /usr/local oft im PATH
+        if cfg!(unix) {
+            for d in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"] {
+                orte.push(Path::new(d).join(programmname()));
+            }
+        }
         orte.into_iter().find(|p| p.is_file()).map(|exe| Self { exe })
     }
 
