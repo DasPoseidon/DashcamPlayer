@@ -994,6 +994,32 @@ impl Eingabe {
         }
     }
 
+    /// Geratenes (Uhrzeit aus der Datei, Tesseract) auf unbekannte Stellen übertragen, die fast gleich aussehen –
+    /// z. B. die Ziffern der Uhrzeit auf Position und Tempo. Bleibt geraten (orange), bis es gelernt ist.
+    fn geraten_uebertragen(&mut self, zeile: &Zeile) {
+        let l = self.laeufe();
+        let Some(v) = zeile.vereint(&l.iter().map(|(_, n)| *n).collect::<Vec<_>>()) else { return };
+        let text: String = l
+            .iter()
+            .map(|(i, _)| match self.zellen[*i] {
+                Zelle::Geraten(c) => c,
+                _ => '?',
+            })
+            .collect();
+        let mut s = Schrift::default();
+        if !text.chars().any(|c| c != '?') || s.lernen(&v, &text).is_err() {
+            return;
+        }
+        for ((i, _), g) in l.iter().zip(&v.glyphen) {
+            if self.zellen[*i] == Zelle::Offen
+                && let Some((c, d)) = s.bestes(g)
+                && d <= VORSCHLAG_BIS
+            {
+                self.zellen[*i] = Zelle::Geraten(c);
+            }
+        }
+    }
+
     /// Text der Eingabe (unbekannt = „?“, mit den Leerzeichen der Zeile).
     fn text(&self, zeile: &Zeile) -> String {
         let mut t = String::new();
@@ -1079,6 +1105,7 @@ impl Dialog {
                 {
                     e.uebernehmen_bis(&schrift, z, n, &text);
                 }
+                e.geraten_uebertragen(z);
                 e
             })
             .collect();
@@ -1974,6 +2001,10 @@ mod tests {
         let mut e = Eingabe::aus(&leer, &leer, zeile);
         e.uebernehmen_bis(&leer, zeile, n, &text);
         assert_eq!(e.text(zeile), "08/01/2022 16:38:13 ???");
+        // die Ziffern der Uhrzeit gelten auch hinter ihr (gleich aussehend); „N“ und „4“ kommen in ihr nicht vor
+        e.geraten_uebertragen(zeile);
+        assert_eq!(e.text(zeile), "08/01/2022 16:38:13 ??8");
+        assert_eq!(e.zellen.last(), Some(&Zelle::Geraten('8')));
         // ganz andere Zeit: kein Vorschlag
         assert!(zeit_vorschlag(zeile, erwartet + 86_400.0 * 400.0).is_none());
     }
