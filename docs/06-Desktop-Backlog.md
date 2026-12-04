@@ -43,7 +43,7 @@ in der Tabelle mit „(Windows)“ ergänzen, z. B. „erledigt (Windows)“.
 | D-12 | offen | Bedienung neuer Funktionen: eigene Layouts, Notizen/Schlagwörter, Namensvorlage für Zuschnitte, Duplikate, Einlesen abbrechen, Vergleich vorgemerkter Fahrten, GPS-Korrektur, Fahrten trennen/zusammenführen, Einrasten, Überschreib-Schätzung und Import-Ordnerstruktur, Profile, Vorschläge zum Nachsichern, Diagramme, Markierungen im Bild, Videoexport, Proxies |
 | D-13 | erledigt (Befunde s. Bericht 2026-12-04-D-13) | **Zuerst (Sitzung mit der neuen Speicherkarte):** Karte einlesen/importieren, OCR mit Tesseract und gelernter Schrift an Kameras ohne eingebettetes GPS (VANTRUE, Pixelschrift), Nachtest der OCR-Korrekturen |
 | D-14 | blockiert: Zustimmung des Nutzers fehlt (Installation abgelehnt) | Nur mit Zustimmung des Nutzers: OCR-Vergleich Tesseract gegen ocrs (Rust-OCR) an echten Einblendungen |
-| D-15 | offen | **Zuerst:** Nachtest der Befunde aus D-13 (MPH, Dazulernen, Treppen-Spur, „W“, Abbrechen, Import neben der Vorschlagssuche) |
+| D-15 | erledigt (Befunde s. Bericht 2026-12-04-D-15) | **Zuerst:** Nachtest der Befunde aus D-13 (MPH, Dazulernen, Treppen-Spur, „W“, Abbrechen, Import neben der Vorschlagssuche) |
 
 ### D-13 Neue Speicherkarte und OCR (vor allen anderen offenen Aufgaben)
 
