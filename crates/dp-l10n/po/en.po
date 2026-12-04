@@ -929,8 +929,8 @@ msgstr "Read all trips ({n} file without GPS)"
 msgid "Alle Fahrten lesen ({n} Dateien ohne GPS)"
 msgstr "Read all trips ({n} files without GPS)"
 
-msgid "Alle Aufnahmen der Bibliothek ohne GPS, für deren Bildgröße eine Schrift gelernt ist (mit Tesseract alle); schon gelesene werden übersprungen."
-msgstr "All recordings in the library without GPS whose picture size has a learnt font (all of them with Tesseract); recordings already read are skipped."
+msgid "Alle Aufnahmen der Bibliothek ohne GPS, für deren Bildgröße eine Schrift gelernt ist (mit ocrs oder Tesseract alle); schon gelesene werden übersprungen."
+msgstr "All recordings in the library without GPS whose picture size has a learnt font (all of them with ocrs or Tesseract); recordings already read are skipped."
 
 msgid "Noch nichts eingetippt – erst die Zeichen der Zeile eintippen."
 msgstr "Nothing typed yet – type the characters of the line first."
@@ -1671,8 +1671,8 @@ msgstr "Ambiguous date: {a} or {b}"
 msgid "Einblendung lesen {n} von {m}"
 msgstr "Reading overlay {n} of {m}"
 
-msgid "Einblendung neuer Aufnahmen per OCR lesen (gelernte Schrift oder Tesseract)"
-msgstr "Read the overlay of new recordings via OCR (learnt font or Tesseract)"
+msgid "Einblendung neuer Aufnahmen per OCR lesen (gelernte Schrift, ocrs oder Tesseract)"
+msgstr "Read the overlay of new recordings via OCR (learnt font, ocrs or Tesseract)"
 
 msgid "Tempolimits für alle Fahrten gespeichert"
 msgstr "Speed limits saved for all trips"
@@ -1940,8 +1940,8 @@ msgstr "Imported templates: {n} characters (orange = guessed, please check)"
 msgid "Die Datei enthält keine Vorlagen in einem bekannten Format."
 msgstr "The file contains no templates in a known format."
 
-msgid "Erst Zeichen lernen (oder Tesseract installieren), bis der Player Tempo oder Position erkennt."
-msgstr "First learn characters (or install Tesseract) until the player recognises speed or position."
+msgid "Erst Zeichen lernen (oder in den Einstellungen ocrs einrichten), bis der Player Tempo oder Position erkennt."
+msgstr "First learn characters (or set up ocrs in the settings) until the player recognises speed or position."
 
 msgid "Texterkennung (OCR)"
 msgstr "Text recognition (OCR)"
@@ -1963,3 +1963,24 @@ msgstr "Learn all lines"
 
 msgid "Lernt alle Zeilen mit dem, was getippt, grün oder orange darunter steht."
 msgstr "Learns all lines with what is typed, green or orange below them."
+
+msgid "ocrs für Einblendungen in gewöhnlicher Schrift verwenden (eingebaut, liest meist besser als Tesseract)"
+msgstr "Use ocrs for overlays in an ordinary font (built in, usually reads better than Tesseract)"
+
+msgid "Modelle geladen – ocrs liest."
+msgstr "Models loaded – ocrs is reading."
+
+msgid "Modelle werden geladen …"
+msgstr "Loading models …"
+
+msgid "ocrs braucht zwei Modelle (zusammen etwa 12 MB). Sie werden nur auf Klick aus dem Netz geladen und geprüft; alternativ die Dateien text-detection.onnx und text-recognition.onnx selbst in diesen Ordner legen:"
+msgstr "ocrs needs two models (about 12 MB together). They are only downloaded on click and then verified; alternatively put the files text-detection.onnx and text-recognition.onnx into this folder yourself:"
+
+msgid "Modelle laden (etwa 12 MB)"
+msgstr "Download models (about 12 MB)"
+
+msgid "Erneut nachsehen"
+msgstr "Check again"
+
+msgid "Nur, wenn ocrs aus ist oder seine Modelle fehlen."
+msgstr "Only used when ocrs is off or its models are missing."

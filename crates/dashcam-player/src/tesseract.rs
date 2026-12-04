@@ -114,6 +114,51 @@ impl Tesseract {
     }
 }
 
+/// Leser für Einblendungen in gewöhnlicher Schrift: ocrs (eingebaut, Modelle nach Zustimmung geladen) oder
+/// Tesseract (installiertes Programm).
+#[derive(Debug, Clone)]
+pub enum Textleser {
+    Tesseract(Tesseract),
+    #[cfg(feature = "ocrs")]
+    Ocrs(std::sync::Arc<crate::ocrs_leser::Ocrs>),
+}
+
+impl Textleser {
+    /// Text der Zeile im Kasten `k` ([`Tesseract::zeile`]).
+    pub fn zeile(&self, rgba: &[u8], b: usize, h: usize, k: &Kasten, v: Variante) -> Option<String> {
+        match self {
+            Self::Tesseract(t) => t.zeile(rgba, b, h, k, v),
+            #[cfg(feature = "ocrs")]
+            Self::Ocrs(o) => {
+                let (grau, gb, gh) = ausschnitt(rgba, b, h, k, v)?;
+                o.lesen(&grau, gb, gh)
+            }
+        }
+    }
+
+    /// Text eines ganzen Streifens ([`Tesseract::streifen`]).
+    pub fn streifen(&self, rgba: &[u8], b: usize, h: usize, k: &Kasten, v: Variante) -> Option<String> {
+        match self {
+            Self::Tesseract(t) => t.streifen(rgba, b, h, k, v),
+            #[cfg(feature = "ocrs")]
+            Self::Ocrs(o) => {
+                let (grau, gb, gh) = roh(rgba, b, h, k, v)?;
+                o.lesen(&grau, gb, gh)
+            }
+        }
+    }
+
+    /// Aufbereitungen in der Reihenfolge, in der sie sich meist lohnen: ocrs liest über unruhigem Grund mit
+    /// getrennter Schrift deutlich sicherer als in Graustufen.
+    pub fn varianten(&self) -> &'static [Variante] {
+        match self {
+            Self::Tesseract(_) => &[Variante::Hell, Variante::Grau, Variante::Farbig],
+            #[cfg(feature = "ocrs")]
+            Self::Ocrs(_) => &[Variante::Hell, Variante::Farbig, Variante::Grau],
+        }
+    }
+}
+
 /// Streifen ohne Rand und unvergrößert (Schrifthöhe unbekannt).
 fn roh(rgba: &[u8], b: usize, h: usize, k: &Kasten, v: Variante) -> Option<(Vec<u8>, usize, usize)> {
     let (x1, y1) = (k.x1.min(b), k.y1.min(h));

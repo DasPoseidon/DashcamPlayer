@@ -6,7 +6,7 @@
 //! Sekunde, und legt das Ergebnis als Begleitdatei in den Zwischenspeicher (`ocr/`) – nie neben die Videos. Beim
 //! nächsten Einlesen erscheint es wie eingebettete Telemetrie.
 
-use crate::tesseract::{Tesseract, Variante};
+use crate::tesseract::{Textleser, Variante};
 use dc_ocr::schrift::{Kasten, Schrift, Zeile, einblendung_in};
 use dc_ocr::{Aufbereitung, Bereich, Lesung, Region};
 use dp_l10n::Uebersetzer;
@@ -29,8 +29,8 @@ pub struct Schriften {
     /// Übernommene Vorlagen eines anderen Programms (`vorlagen.json` daneben): nur für geratene Vorschläge beim
     /// Lernen, gelesen wird mit ihnen nicht.
     pub vorlagen: Schrift,
-    /// Tesseract für gewöhnliche Schriften (nicht gespeichert; setzt die App nach den Einstellungen).
-    pub tesseract: Option<Tesseract>,
+    /// ocrs oder Tesseract für gewöhnliche Schriften (nicht gespeichert; setzt die App nach den Einstellungen).
+    pub textleser: Option<Textleser>,
     pfad: Option<PathBuf>,
 }
 
@@ -86,7 +86,7 @@ impl Schriften {
         let alle = json_lesen(pfad.as_deref());
         let bereiche = json_lesen(pfad.as_deref().map(bereiche_pfad).as_deref());
         let vorlagen = json_lesen(pfad.as_deref().map(vorlagen_pfad).as_deref());
-        Self { alle, bereiche, vorlagen, tesseract: None, pfad }
+        Self { alle, bereiche, vorlagen, textleser: None, pfad }
     }
 
     pub fn speichern(&self) -> Result<(), String> {
@@ -157,7 +157,7 @@ impl Schriften {
         let mut h = std::collections::hash_map::DefaultHasher::new();
         serde_json::to_string(&self.alle).unwrap_or_default().hash(&mut h);
         serde_json::to_string(&self.bereiche).unwrap_or_default().hash(&mut h);
-        self.tesseract.is_some().hash(&mut h);
+        self.textleser.is_some().hash(&mut h);
         format!("{:016x}", h.finish())
     }
 
@@ -218,7 +218,7 @@ pub fn bild_lesen(
     art: Option<Aufbereitung>,
     region: &Region,
     bereich: Option<Bereich>,
-    tess: Option<(&Tesseract, Option<Variante>)>,
+    tess: Option<(&Textleser, Option<Variante>)>,
 ) -> Gelesen {
     let bereiche = bereich.map_or_else(|| dc_ocr::BEREICHE.to_vec(), |x| vec![x]);
     let (art, zeilen) = einblendung_in(rgba, b, h, art, &bereiche);
@@ -239,10 +239,12 @@ pub fn bild_lesen(
         && (lesung.kmh.is_none() || lesung.lat.is_none())
     {
         // farbige Schrift zuerst farbig, weiße zuerst hell; zuletzt bewährt vor allem anderen
-        let mut reihe: Vec<Variante> = match art {
-            Aufbereitung::Farbig => vec![Variante::Farbig, Variante::Grau, Variante::Hell],
-            _ => vec![Variante::Hell, Variante::Grau, Variante::Farbig],
-        };
+        let mut reihe: Vec<Variante> = t.varianten().to_vec();
+        if art == Aufbereitung::Farbig
+            && let Some(i) = reihe.iter().position(|v| *v == Variante::Farbig)
+        {
+            reihe[..=i].rotate_right(1);
+        }
         if let Some(z) = zuerst {
             reihe.retain(|v| *v != z);
             reihe.insert(0, z);
@@ -360,7 +362,7 @@ pub fn kandidaten(bib: &dp_bibliothek::Bibliothek, schriften: &Schriften, ocr: &
                 .clips
                 .iter()
                 .any(|d| matches!(&d.quelle, dp_bibliothek::Quelle::Datei(q) if andere.contains(q)) && gelernt(d));
-            if !gelernt(c) && !andere_gelernt && schriften.tesseract.is_none() {
+            if !gelernt(c) && !andere_gelernt && schriften.textleser.is_none() {
                 return None;
             }
             let ablage = dp_bibliothek::ocr_pfad(ocr, p)?;
@@ -423,7 +425,7 @@ struct Leser {
     dekoder: dp_wiedergabe::ffmpeg::FfmpegDekoder,
     schrift: Schrift,
     bereich: Option<Bereich>,
-    tesseract: Option<Tesseract>,
+    tesseract: Option<Textleser>,
     /// Aufbereitung, mit der Tesseract zuletzt gelesen hat.
     variante: Option<Variante>,
     /// Bilder in Folge, in denen Tesseract nichts fand.
@@ -471,7 +473,7 @@ impl Leser {
         Ok(Self {
             schrift: schriften.fuer(i.breite, i.hoehe),
             bereich: schriften.bereich(i.breite, i.hoehe),
-            tesseract: schriften.tesseract.clone(),
+            tesseract: schriften.textleser.clone(),
             variante: None,
             leer_in_folge: 0,
             bilder: 0,
@@ -1236,7 +1238,7 @@ impl Dialog {
     fn lesen(&mut self, schriften: &Schriften, region: &Region) {
         let Some((rgba, b, h)) = &self.bild else { return };
         let schrift = schriften.fuer(*b, *h);
-        let tess = schriften.tesseract.as_ref().map(|t| (t, None));
+        let tess = schriften.textleser.as_ref().map(|t| (t, None));
         let g = bild_lesen(rgba, *b as usize, *h as usize, &schrift, self.art, region, schriften.bereich(*b, *h), tess);
         // Eingabe aus der Erkennung; die Auswahl bleibt, wenn die Zeilen gleich geblieben sind
         let neu: Vec<Eingabe> = g
@@ -1607,11 +1609,11 @@ impl Dialog {
                                     clips.len(),
                                 ));
                                 let lesbar = erkannt
-                                    || schriften.tesseract.is_some()
+                                    || schriften.textleser.is_some()
                                     || self.bild.as_ref().is_some_and(|(_, b, h)| schriften.gelernt_bei(*b, *h).is_some());
                                 if ui
                                     .add_enabled(lesbar && !clips.is_empty(), knopf)
-                                    .on_disabled_hover_text(tr.t("Erst Zeichen lernen (oder Tesseract installieren), bis der Player Tempo oder Position erkennt."))
+                                    .on_disabled_hover_text(tr.t("Erst Zeichen lernen (oder in den Einstellungen ocrs einrichten), bis der Player Tempo oder Position erkennt."))
                                     .clicked()
                                 {
                                     let front = self.gelesen_von == Some(dc_heuristik::Rolle::Front);
@@ -1625,7 +1627,7 @@ impl Dialog {
                                 ));
                                 if ui
                                     .add_enabled(!alle.is_empty(), knopf)
-                                    .on_hover_text(tr.t("Alle Aufnahmen der Bibliothek ohne GPS, für deren Bildgröße eine Schrift gelernt ist (mit Tesseract alle); schon gelesene werden übersprungen."))
+                                    .on_hover_text(tr.t("Alle Aufnahmen der Bibliothek ohne GPS, für deren Bildgröße eine Schrift gelernt ist (mit ocrs oder Tesseract alle); schon gelesene werden übersprungen."))
                                     .clicked()
                                 {
                                     starten = Some((alle.to_vec(), None));
@@ -1958,7 +1960,22 @@ pub fn ablage(video: &Path) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tesseract::Tesseract;
     use dc_ocr::schrift::beispiel;
+
+    /// Leser für Tests: Tesseract, wenn installiert, ocrs mit `DP_OCRS_MODELLE`.
+    fn textleser() -> Vec<Textleser> {
+        #[cfg_attr(not(feature = "ocrs"), allow(unused_mut))]
+        let mut alle: Vec<Textleser> = Tesseract::finden("").map(Textleser::Tesseract).into_iter().collect();
+        #[cfg(feature = "ocrs")]
+        if let Some(o) = crate::ocrs_leser::tests::test_ocrs() {
+            alle.push(Textleser::Ocrs(std::sync::Arc::new(o)));
+        }
+        if alle.is_empty() {
+            eprintln!("weder Tesseract noch ocrs-Modelle – übersprungen");
+        }
+        alle
+    }
 
     /// Video aus einem Standbild (`n` Bilder, 5 je Sekunde).
     #[cfg(feature = "ffmpeg")]
@@ -2009,12 +2026,15 @@ mod tests {
 
     #[cfg(feature = "ffmpeg")]
     #[test]
-    fn lauf_mit_tesseract_ohne_gelernte_schrift() {
-        let Some(t) = Tesseract::finden("") else {
-            eprintln!("Tesseract nicht installiert – übersprungen");
-            return;
-        };
-        let d = std::env::temp_dir().join(format!("dp-ocr-tess-{}", std::process::id()));
+    fn lauf_mit_textleser_ohne_gelernte_schrift() {
+        for (i, t) in textleser().into_iter().enumerate() {
+            lauf_mit(t, i);
+        }
+    }
+
+    #[cfg(feature = "ffmpeg")]
+    fn lauf_mit(t: Textleser, i: usize) {
+        let d = std::env::temp_dir().join(format!("dp-ocr-tess-{}-{i}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let (b, h) = (1280u32, 720u32);
         let rgba = crate::tesseract::tests::einblendung(
@@ -2025,7 +2045,7 @@ mod tests {
         );
         let front = d.join("front.mp4");
         standvideo(&front, rgba, b, h, 15);
-        let schriften = Schriften { tesseract: Some(t), ..Default::default() };
+        let schriften = Schriften { textleser: Some(t), ..Default::default() };
         // Lernt der Leser aus der stimmigen Tesseract-Lesung, liest er das nächste Bild ohne Tesseract
         let mut l = Leser::oeffnen(&front, &schriften).unwrap();
         let (_, g) = l.lesen(0.0, None, &dc_ocr::OCR_REGION).unwrap();
@@ -2114,11 +2134,13 @@ mod tests {
     }
 
     #[test]
-    fn tesseract_liest_ohne_gelernte_schrift() {
-        let Some(t) = Tesseract::finden("") else {
-            eprintln!("Tesseract nicht installiert – übersprungen");
-            return;
-        };
+    fn textleser_liest_ohne_gelernte_schrift() {
+        for t in textleser() {
+            textleser_liest(&t);
+        }
+    }
+
+    fn textleser_liest(t: &Textleser) {
         let (b, h) = (1280, 720);
         let rgba = crate::tesseract::tests::einblendung(
             "10/04/2023 17:47:34 N 51.500000 E 7.500000 43KM/H",
@@ -2130,8 +2152,13 @@ mod tests {
         let leer = Schrift::default();
         let ohne = bild_lesen(&rgba, b, h, &leer, None, &dc_ocr::OCR_REGION, None, None);
         assert_eq!(ohne.lesung.lat, None);
-        let g = bild_lesen(&rgba, b, h, &leer, None, &dc_ocr::OCR_REGION, None, Some((&t, None)));
-        assert_eq!((g.lesung.lat, g.lesung.lon, g.lesung.kmh), (Some(51.5), Some(7.5), Some(43.0)));
+        let g = bild_lesen(&rgba, b, h, &leer, None, &dc_ocr::OCR_REGION, None, Some((t, None)));
+        assert_eq!(
+            (g.lesung.lat, g.lesung.lon, g.lesung.kmh),
+            (Some(51.5), Some(7.5), Some(43.0)),
+            "{t:?} {:?}",
+            g.tess
+        );
         assert!(g.tess_variante.is_some());
         assert!(!g.zeiten.is_empty(), "Uhrzeit auch");
         // auch wenn die Zeilensuche nichts findet (nur der Streifen unten): Rückfall auf den ganzen Streifen
@@ -2144,7 +2171,7 @@ mod tests {
             Some(Aufbereitung::WeissMax),
             &dc_ocr::OCR_REGION,
             Some(unten),
-            Some((&t, None)),
+            Some((t, None)),
         );
         assert_eq!(g.lesung.kmh, Some(43.0), "{:?}", g.zeilen.iter().map(|(_, t)| t).collect::<Vec<_>>());
         // Vorbelegen im Dialog: Zeichen der Zeile orange

@@ -18,6 +18,8 @@ mod limits;
 mod markierungen;
 mod notizen;
 mod ocr;
+#[cfg(feature = "ocrs")]
+mod ocrs_leser;
 mod offline;
 mod ortsnamen;
 mod pfade;

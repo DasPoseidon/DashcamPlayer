@@ -80,6 +80,8 @@ pub struct Einstellungen {
     pub ocr_tesseract: bool,
     /// Pfad zu Tesseract (leer = im Suchpfad suchen).
     pub ocr_tesseract_pfad: String,
+    /// ocrs für Einblendungen in gewöhnlicher Schrift nutzen, wenn seine Modelle geladen sind (vor Tesseract).
+    pub ocr_ocrs: bool,
 }
 
 /// Was der Player von sich aus tut – jedes einzeln abschaltbar.
@@ -154,6 +156,7 @@ impl Default for Einstellungen {
             videoexport: crate::videoexport::Wahl::default(),
             ocr_tesseract: true,
             ocr_tesseract_pfad: String::new(),
+            ocr_ocrs: true,
         }
     }
 }

@@ -44,7 +44,7 @@ in der Tabelle mit „(Windows)“ ergänzen, z. B. „erledigt (Windows)“.
 | D-13 | erledigt (Befunde s. Bericht 2026-12-04-D-13) | **Zuerst (Sitzung mit der neuen Speicherkarte):** Karte einlesen/importieren, OCR mit Tesseract und gelernter Schrift an Kameras ohne eingebettetes GPS (VANTRUE, Pixelschrift), Nachtest der OCR-Korrekturen |
 | D-14 | erledigt (s. Bericht 2026-12-04-D-14) | Nur mit Zustimmung des Nutzers: OCR-Vergleich Tesseract gegen ocrs (Rust-OCR) an echten Einblendungen |
 | D-15 | erledigt (Befunde s. Bericht 2026-12-04-D-15) | **Zuerst:** Nachtest der Befunde aus D-13 (MPH, Dazulernen, Treppen-Spur, „W“, Abbrechen, Import neben der Vorschlagssuche) |
-| D-16 | offen | **Zuerst:** Nachtest der Befunde aus D-11, D-12, D-15 (OCR-Fehllesungen, Hupen, Tempolimits ohne Antwort, Export-Feld, Zeitversatz eintippen) |
+| D-16 | offen | **Zuerst:** Nachtest der Befunde aus D-11, D-12, D-15 (OCR-Fehllesungen, Hupen, Tempolimits ohne Antwort, Export-Feld, Zeitversatz eintippen) und ocrs im Player |
 
 ### D-13 Neue Speicherkarte und OCR (vor allen anderen offenen Aufgaben)
 
@@ -117,6 +117,11 @@ Bericht wie D-13.
    Feld, keine Perspektive wird verdeckt? Ist die Uhrzeit im Export noch 1 s vor der Kamera-Einblendung?
 5. **Zeitversatz eintippen (D-11/D-12):** Bitte genau beschreiben, was passiert (Menü schließt? Wert springt zurück?
    Erst beim Schließen?) – die Ursache ließ sich in der Cloud nicht nachstellen.
+6. **ocrs im Player (neu, nach D-14):** Einstellungen → „Texterkennung (OCR)“ → „Modelle laden (etwa 12 MB)“
+   (lädt nur auf Klick, prüft die SHA-256). Danach muss „Modelle geladen – ocrs liest.“ stehen. Dieselbe Datei wie in
+   Punkt 1 und die Kamera mit Proportionalschrift (D-13) mit „Ganze Fahrt lesen“ (ohne gelernte Schrift): Sekunden
+   mit Position, Sprünge, Zeit je Minute Video – im Vergleich zu Tesseract (ocrs in den Einstellungen aus). Im
+   AppImage ohne installiertes Tesseract prüfen, dass ocrs allein reicht.
 
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 

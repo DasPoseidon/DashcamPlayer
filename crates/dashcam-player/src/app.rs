@@ -156,8 +156,15 @@ pub struct App {
     /// Laute Stellen und Hupen der gewählten Fahrt (L-12), im Hintergrund ausgewertet.
     tonsignale: Option<crate::tonsignale::TonSignale>,
     schriften: crate::ocr::Schriften,
-    /// Einstellungen, nach denen Tesseract zuletzt gesucht wurde.
-    tesseract_fuer: Option<(bool, String)>,
+    /// Einstellungen (Tesseract an, Pfad, ocrs an, Modelle-Stand), nach denen der Textleser zuletzt gewählt wurde.
+    tesseract_fuer: Option<(bool, String, bool, u32)>,
+    /// ocrs: Modelle werden geladen (Ergebnis), letzte Meldung, Zähler für neu geladene Modelle.
+    #[cfg(feature = "ocrs")]
+    ocrs_laden: Option<std::sync::mpsc::Receiver<Result<(), String>>>,
+    #[cfg(feature = "ocrs")]
+    ocrs_meldung: Option<String>,
+    #[cfg(feature = "ocrs")]
+    ocrs_stand: u32,
     /// Automatischer OCR-Lauf nach dem Einlesen (L-6): Lauf und Zahl der Dateien; `ocr_pruefen`: nach dem nächsten
     /// Einlesen nach Kandidaten suchen.
     #[cfg(feature = "ffmpeg")]
@@ -356,6 +363,12 @@ impl App {
             ocr: (start.fenster.as_deref() == Some("ocr")).then(crate::ocr::Dialog::neu),
             tonsignale: None,
             tesseract_fuer: None,
+            #[cfg(feature = "ocrs")]
+            ocrs_laden: None,
+            #[cfg(feature = "ocrs")]
+            ocrs_meldung: None,
+            #[cfg(feature = "ocrs")]
+            ocrs_stand: 0,
             schriften: crate::ocr::Schriften::laden(if start.ohne_einstellungen {
                 None
             } else {
@@ -1696,6 +1709,43 @@ impl App {
     }
 
     /// Nach einem Zuschnitt: Liste auffrischen (Fahrt und Stelle bleiben), damit der neue Eintrag erscheint.
+    /// Textleser nach den Einstellungen wählen: ocrs, wenn eingeschaltet und seine Modelle da sind, sonst
+    /// Tesseract, wenn eingeschaltet und gefunden.
+    fn textleser_waehlen(&mut self) {
+        #[cfg(feature = "ocrs")]
+        if let Some(rx) = &self.ocrs_laden
+            && let Ok(r) = rx.try_recv()
+        {
+            self.ocrs_laden = None;
+            self.ocrs_stand += 1;
+            self.ocrs_meldung = r.err();
+        }
+        #[cfg(feature = "ocrs")]
+        let (ocrs_an, stand) = (self.einstellungen.ocr_ocrs, self.ocrs_stand);
+        #[cfg(not(feature = "ocrs"))]
+        let (ocrs_an, stand) = (false, 0);
+        let soll = (self.einstellungen.ocr_tesseract, self.einstellungen.ocr_tesseract_pfad.clone(), ocrs_an, stand);
+        if self.tesseract_fuer.as_ref() == Some(&soll) {
+            return;
+        }
+        let mut leser = None;
+        #[cfg(feature = "ocrs")]
+        if soll.2
+            && let Some(d) = crate::ocrs_leser::ordner()
+            && crate::ocrs_leser::vorhanden(&d)
+        {
+            match crate::ocrs_leser::Ocrs::laden(&d) {
+                Ok(o) => leser = Some(crate::tesseract::Textleser::Ocrs(std::sync::Arc::new(o))),
+                Err(e) => self.ocrs_meldung = Some(e),
+            }
+        }
+        if leser.is_none() && soll.0 {
+            leser = crate::tesseract::Tesseract::finden(&soll.1).map(crate::tesseract::Textleser::Tesseract);
+        }
+        self.schriften.textleser = leser;
+        self.tesseract_fuer = Some(soll);
+    }
+
     fn auffrischen(&mut self, ctx: &egui::Context) {
         if self.ist_bibliothek {
             self.bibliothek_einlesen(ctx.clone(), true);
@@ -2171,7 +2221,7 @@ impl App {
                 #[cfg(feature = "ffmpeg")]
                 ui.checkbox(
                     &mut e.automatik.ocr_beim_einlesen,
-                    tr.t("Einblendung neuer Aufnahmen per OCR lesen (gelernte Schrift oder Tesseract)"),
+                    tr.t("Einblendung neuer Aufnahmen per OCR lesen (gelernte Schrift, ocrs oder Tesseract)"),
                 );
                 ui.checkbox(&mut e.automatik.vorschlaege, tr.t("Interessante Stellen vorschlagen"));
                 if e.automatik.vorschlaege {
@@ -2365,14 +2415,58 @@ impl App {
                 ui.label(RichText::new(tr.t("Wirkt beim nächsten Einlesen.")).weak().small());
                 ui.add_space(8.0);
                 ui.heading(tr.t("Texterkennung (OCR)"));
+                #[cfg(feature = "ocrs")]
+                {
+                    ui.checkbox(&mut e.ocr_ocrs, tr.t("ocrs für Einblendungen in gewöhnlicher Schrift verwenden (eingebaut, liest meist besser als Tesseract)"));
+                    if e.ocr_ocrs {
+                        let ordner = crate::ocrs_leser::ordner();
+                        let da = ordner.as_deref().is_some_and(crate::ocrs_leser::vorhanden);
+                        if matches!(self.schriften.textleser, Some(crate::tesseract::Textleser::Ocrs(_))) {
+                            ui.label(RichText::new(tr.t("Modelle geladen – ocrs liest.")).weak().small());
+                        } else if self.ocrs_laden.is_some() {
+                            ui.horizontal(|ui| {
+                                ui.spinner();
+                                ui.label(tr.t("Modelle werden geladen …"));
+                            });
+                        } else if !da {
+                            ui.label(RichText::new(tr.t("ocrs braucht zwei Modelle (zusammen etwa 12 MB). Sie werden nur auf Klick aus dem Netz geladen und geprüft; alternativ die Dateien text-detection.onnx und text-recognition.onnx selbst in diesen Ordner legen:")).weak().small());
+                            if let Some(d) = &ordner {
+                                ui.label(RichText::new(d.display().to_string()).monospace().small());
+                            }
+                            ui.horizontal(|ui| {
+                                #[cfg(feature = "online-karte")]
+                                if let Some(d) = ordner.clone()
+                                    && ui.button(tr.t("Modelle laden (etwa 12 MB)")).clicked()
+                                {
+                                    let (tx, rx) = std::sync::mpsc::channel();
+                                    let ctx = ui.ctx().clone();
+                                    std::thread::spawn(move || {
+                                        let _ = tx.send(crate::ocrs_leser::herunterladen(&d));
+                                        ctx.request_repaint();
+                                    });
+                                    self.ocrs_laden = Some(rx);
+                                    self.ocrs_meldung = None;
+                                }
+                                if ui.button(tr.t("Erneut nachsehen")).clicked() {
+                                    self.ocrs_stand += 1;
+                                }
+                            });
+                        }
+                        if let Some(m) = &self.ocrs_meldung {
+                            ui.label(RichText::new(m.as_str()).color(crate::farben::fb(ui, crate::zeitleiste::ORANGE)).small());
+                        }
+                    }
+                }
                 ui.checkbox(&mut e.ocr_tesseract, tr.t("Tesseract für Einblendungen in gewöhnlicher Schrift verwenden (falls installiert)"));
                 if e.ocr_tesseract {
                     ui.horizontal(|ui| {
                         ui.label(tr.t("Pfad (leer = automatisch suchen)"));
                         ui.text_edit_singleline(&mut e.ocr_tesseract_pfad);
                     });
-                    match &self.schriften.tesseract {
-                        Some(t) => ui.label(RichText::new(tr.tf("Gefunden: {pfad}", &[("pfad", t.pfad().display().to_string())])).weak().small()),
+                    match &self.schriften.textleser {
+                        Some(crate::tesseract::Textleser::Tesseract(t)) => ui.label(RichText::new(tr.tf("Gefunden: {pfad}", &[("pfad", t.pfad().display().to_string())])).weak().small()),
+                        #[cfg(feature = "ocrs")]
+                        Some(crate::tesseract::Textleser::Ocrs(_)) => ui.label(RichText::new(tr.t("Nur, wenn ocrs aus ist oder seine Modelle fehlen.")).weak().small()),
                         None => ui.label(RichText::new(tr.t("Nicht gefunden – unter Linux z. B. „sudo apt install tesseract-ocr“, unter macOS „brew install tesseract“, unter Windows das Installationsprogramm der UB Mannheim; oder den Pfad angeben.")).color(crate::farben::fb(ui, crate::zeitleiste::ORANGE)).small()),
                     };
                 }
@@ -3003,11 +3097,7 @@ impl eframe::App for App {
         if std::mem::take(&mut self.neu_einlesen) && self.einlesen.is_none() {
             self.auffrischen(&ctx);
         }
-        let tess = (self.einstellungen.ocr_tesseract, self.einstellungen.ocr_tesseract_pfad.clone());
-        if self.tesseract_fuer.as_ref() != Some(&tess) {
-            self.schriften.tesseract = if tess.0 { crate::tesseract::Tesseract::finden(&tess.1) } else { None };
-            self.tesseract_fuer = Some(tess);
-        }
+        self.textleser_waehlen();
         #[cfg(feature = "ffmpeg")]
         self.ocr_automatisch(&ctx);
         #[cfg(feature = "ffmpeg")]
