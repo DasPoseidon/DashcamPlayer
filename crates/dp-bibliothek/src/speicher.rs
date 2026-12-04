@@ -26,8 +26,11 @@ impl Speicher {
         Ok(Self { ordner })
     }
 
-    fn pfad(&self, schluessel: u64) -> PathBuf {
-        self.ordner.join(format!("{schluessel:016x}.json"))
+    /// Einträge mit Telemetrie liegen in einer eigenen Datei: Werten mehrere Fäden Kopien derselben Datei aus,
+    /// kann so keiner einen Eintrag mit Telemetrie durch einen ärmeren ersetzen.
+    fn pfad(&self, schluessel: u64, telemetrie: bool) -> PathBuf {
+        let zusatz = if telemetrie { "-t" } else { "" };
+        self.ordner.join(format!("{schluessel:016x}{zusatz}.json"))
     }
 }
 
@@ -72,26 +75,20 @@ fn fingerabdruck(pfad: &Path, mit_zeit: bool) -> Option<u64> {
 
 /// Auswertung aus dem Speicher oder neu (und dann ablegen). → (Analyse, aus dem Speicher?)
 pub fn auswerten(speicher: Option<&Speicher>, pfad: &Path, telemetrie: bool) -> (DateiAnalyse, bool) {
-    let ziel = speicher.zip(schluessel(pfad)).map(|(s, k)| s.pfad(k));
-    if let Some(z) = &ziel
-        && let Ok(text) = std::fs::read_to_string(z)
-        && let Ok(e) = serde_json::from_str::<Eintrag>(&text)
-        && e.version == AUSWERTER_VERSION
-        && (e.telemetrie || !telemetrie)
-    {
-        return (e.analyse, true);
+    let speicher = speicher.zip(schluessel(pfad));
+    // mit Telemetrie zuerst (genügt immer); ältere Speicher hatten beides in der Datei ohne Zusatz
+    for t in [true, false] {
+        if let Some((s, k)) = speicher
+            && let Ok(text) = std::fs::read_to_string(s.pfad(k, t))
+            && let Ok(e) = serde_json::from_str::<Eintrag>(&text)
+            && e.version == AUSWERTER_VERSION
+            && (e.telemetrie || !telemetrie)
+        {
+            return (e.analyse, true);
+        }
     }
     let analyse = analysieren(pfad, telemetrie);
-    // Ein anderer Faden kann inzwischen einen vollständigeren Eintrag (mit Telemetrie) geschrieben haben – nicht
-    // mit einem ärmeren überschreiben.
-    let besser_da = !telemetrie
-        && ziel.as_ref().is_some_and(|z| {
-            std::fs::read_to_string(z)
-                .ok()
-                .and_then(|t| serde_json::from_str::<Eintrag>(&t).ok())
-                .is_some_and(|e| e.version == AUSWERTER_VERSION && e.telemetrie)
-        });
-    if let Some(z) = ziel.filter(|_| !besser_da)
+    if let Some((s, k)) = speicher
         && let Ok(text) =
             serde_json::to_string(&Eintrag { version: AUSWERTER_VERSION, telemetrie, analyse: analyse.clone() })
     {
@@ -99,6 +96,7 @@ pub fn auswerten(speicher: Option<&Speicher>, pfad: &Path, telemetrie: bool) -> 
         // eindeutige Hilfsdatei: mehrere Fäden können dieselbe Datei (Duplikat) gleichzeitig schreiben
         static ZAEHLER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let n = ZAEHLER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let z = s.pfad(k, telemetrie);
         let tmp = z.with_extension(format!("{}-{n}.tmp", std::process::id()));
         if std::fs::write(&tmp, text).is_ok() {
             let _ = std::fs::rename(&tmp, &z);
