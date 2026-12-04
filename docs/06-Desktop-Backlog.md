@@ -63,6 +63,8 @@ Stand: Zweig `claude/sharp-cannon-pkzaun` ab Commit „OCR: Tesseract als zweite
 5. **Pixelschrift (falls Kamera vorhanden):** Tesseract liest sie schlecht – Schrift lernen (Zeichen tippen,
    „Lernen“), ggf. „Vorlagen übernehmen …“ mit der lokalen `ocr_pixel.json` der udcc-App. Wie viele Zeichen muss
    man tippen, bis Tempo und Position erkannt werden? Danach „Ganze Fahrt lesen“.
+   Neu: Datum und Uhrzeit am Zeilenanfang schlägt der Player aus der Dateizeit selbst vor (orange) – stimmen sie,
+   und in welchem Format zeigt die Kamera das Datum?
 6. **Nachtest Korrekturen:** Zeichen, die einen hellen Hintergrund berühren (Äste, Leitplanke), dürfen nicht mehr
    verloren gehen („N 50.0…“ statt „N5 .0…“); „Kein Zeichen“ in einer Lücke behält das Leerzeichen.
 7. Laufzeiten, Erkennungsraten (z. B. „52 von 60 Sekunden mit Position“) und Fehlermeldungen in

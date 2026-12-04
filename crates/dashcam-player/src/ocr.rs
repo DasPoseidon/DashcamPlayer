@@ -608,6 +608,55 @@ pub struct OcrQuelle {
     pub bild: Option<dp_wiedergabe::Bild>,
     #[cfg_attr(not(feature = "ffmpeg"), allow(dead_code))]
     pub datei: Option<(PathBuf, f64)>,
+    /// Uhrzeit, die die Einblendung ungefähr zeigen sollte (Dateizeit plus Zeit im Video, s seit 1970).
+    pub erwartet_s: Option<f64>,
+}
+
+/// Datum und Uhrzeit `t` (s seit 1970) in den üblichen Schreibweisen von Dashcams.
+fn zeit_texte(t: f64) -> Vec<String> {
+    let iso = dc_ocr::zeit_iso(t);
+    let (j, m, d, uhr) = (&iso[0..4], &iso[5..7], &iso[8..10], &iso[11..19]);
+    [
+        format!("{d}/{m}/{j}"),
+        format!("{m}/{d}/{j}"),
+        format!("{j}/{m}/{d}"),
+        format!("{j}-{m}-{d}"),
+        format!("{d}.{m}.{j}"),
+        format!("{d}-{m}-{j}"),
+        format!("{j}.{m}.{d}"),
+    ]
+    .into_iter()
+    .map(|datum| format!("{datum} {uhr}"))
+    .collect()
+}
+
+/// Datum und Uhrzeit am Anfang der Zeile vorschlagen, ohne gelernte Schrift: Die Einblendung zeigt ungefähr
+/// `erwartet_s` (wenige Sekunden Abweichung). Probiert die üblichen Schreibweisen und nimmt die, bei der gleiche
+/// Ziffern gleich und verschiedene verschieden aussehen ([`Zeile::stimmigkeit`]). Liefert die Zahl der Teile der
+/// Zeile und den Text.
+fn zeit_vorschlag(zeile: &Zeile, erwartet_s: f64) -> Option<(usize, String)> {
+    let n_alle = zeile.glyphen.len();
+    let mut beste: Option<(i64, usize, String)> = None;
+    for dt in [0i64, -1, 1, -2, 2, -3, 3] {
+        for text in zeit_texte(erwartet_s + dt as f64) {
+            let k = text.chars().filter(|c| !c.is_whitespace()).count();
+            for n in k..=(k + 8).min(n_alle) {
+                // endet an einem Leerzeichen oder am Ende der Zeile
+                if n < n_alle && !zeile.leer_vor[n] {
+                    continue;
+                }
+                let Some((ja, nein)) = zeile.teil(0, n).and_then(|t| t.stimmigkeit(&text)) else { continue };
+                if nein > 0 || ja < 4 {
+                    continue;
+                }
+                let wert = ja as i64 * 10 - dt.abs();
+                if beste.as_ref().is_none_or(|(w, _, _)| wert > *w) {
+                    beste = Some((wert, n, text.clone()));
+                }
+            }
+        }
+    }
+    beste.map(|(_, n, t)| (n, t))
 }
 
 impl OcrQuelle {
@@ -634,6 +683,8 @@ pub struct Dialog {
     rolle: Option<dc_heuristik::Rolle>,
     /// Perspektive des gelesenen Bildes.
     gelesen_von: Option<dc_heuristik::Rolle>,
+    /// Uhrzeit, die das gelesene Bild ungefähr zeigen sollte ([`OcrQuelle::erwartet_s`]).
+    erwartet_s: Option<f64>,
     /// Aufbereitung: `None` = automatisch.
     art: Option<Aufbereitung>,
     gelesen: Option<Gelesen>,
@@ -704,12 +755,21 @@ impl Eingabe {
     /// Text einer anderen Erkennung (Tesseract) übernehmen: den Teilen der Zeile zuordnen ([`Schrift::zuordnen`])
     /// und Unbekanntes als geraten vorbelegen – geht die Zuordnung nicht auf, bleibt alles, wie es ist.
     fn uebernehmen(&mut self, schrift: &Schrift, zeile: &Zeile, text: &str) {
-        if self.zellen.iter().any(|z| matches!(z, Zelle::Getippt(_) | Zelle::Weg)) {
+        self.uebernehmen_bis(schrift, zeile, zeile.glyphen.len(), text);
+    }
+
+    /// Wie [`Eingabe::uebernehmen`], aber nur für die ersten `n` Teile der Zeile.
+    fn uebernehmen_bis(&mut self, schrift: &Schrift, zeile: &Zeile, n: usize, text: &str) {
+        if n > self.zellen.len()
+            || self.zellen[..n].iter().any(|z| matches!(z, Zelle::Getippt(_) | Zelle::Weg))
+            || self.zellen.get(n) == Some(&Zelle::Dazu)
+        {
             return;
         }
-        let Some(laeufe) = schrift.zuordnen(zeile, text) else { return };
+        let Some(teil) = zeile.teil(0, n) else { return };
+        let Some(laeufe) = schrift.zuordnen(&teil, text) else { return };
         let zeichen: Vec<char> = text.chars().filter(|c| !c.is_whitespace()).collect();
-        if laeufe.len() != zeichen.len() || laeufe.iter().sum::<usize>() != self.zellen.len() {
+        if laeufe.len() != zeichen.len() || laeufe.iter().sum::<usize>() != n {
             return;
         }
         let mut zellen = Vec::with_capacity(self.zellen.len());
@@ -722,6 +782,7 @@ impl Eingabe {
             });
             zellen.extend(std::iter::repeat_n(Zelle::Dazu, l - 1));
         }
+        zellen.extend_from_slice(&self.zellen[n..]);
         self.zellen = zellen;
     }
 
@@ -875,6 +936,7 @@ impl Dialog {
             offen: true,
             rolle: None,
             gelesen_von: None,
+            erwartet_s: None,
             art: None,
             gelesen: None,
             bild: None,
@@ -903,6 +965,13 @@ impl Dialog {
                 let mut e = Eingabe::aus(&schrift, &schriften.vorlagen, z);
                 if let Some(Some(t)) = g.tess.get(i) {
                     e.uebernehmen(&schrift, z, t);
+                }
+                // Datum und Uhrzeit aus der Dateizeit, wo noch Zeichen unbekannt sind
+                if let Some(t) = self.erwartet_s
+                    && e.zellen.iter().any(|z| matches!(z, Zelle::Offen | Zelle::Geraten(_)))
+                    && let Some((n, text)) = zeit_vorschlag(z, t)
+                {
+                    e.uebernehmen_bis(&schrift, z, n, &text);
                 }
                 e
             })
@@ -1058,13 +1127,15 @@ impl Dialog {
         let mut erstes = None;
         for q in reihe {
             let Some(b) = q.holen() else { continue };
-            erstes.get_or_insert((b.clone(), q.rolle));
+            erstes.get_or_insert((b.clone(), q.rolle, q.erwartet_s));
+            self.erwartet_s = q.erwartet_s;
             self.bild_setzen(b, q.rolle, schriften, region);
             if self.gelesen.as_ref().is_some_and(|g| !g.zeilen.is_empty()) {
                 return;
             }
         }
-        if let Some((b, r)) = erstes {
+        if let Some((b, r, e)) = erstes {
+            self.erwartet_s = e;
             self.bild_setzen(b, r, schriften, region);
         }
     }
@@ -1710,6 +1781,25 @@ mod tests {
             e.uebernehmen(&leer, z, text);
             assert!(e.zellen.iter().any(|c| matches!(c, Zelle::Geraten(_))));
         }
+    }
+
+    #[test]
+    fn datum_und_uhrzeit_aus_der_dateizeit() {
+        // 2022-01-08 16:38:13 – die Einblendung zeigt eine Sekunde später als erwartet, danach noch Text
+        let erwartet = 1_641_659_892.0;
+        assert!(zeit_texte(erwartet + 1.0).contains(&"08/01/2022 16:38:13".to_string()));
+        let (b, h) = (1280, 720);
+        let bild = beispiel::bild(&["08/01/2022 16:38:13 N48"], b, h, 1);
+        let g = bild_lesen(&bild, b, h, &Schrift::default(), None, &dc_ocr::OCR_REGION, None, None);
+        let zeile = &g.zeilen[0].0;
+        let (n, text) = zeit_vorschlag(zeile, erwartet).expect("Schreibweise gefunden");
+        assert_eq!(text, "08/01/2022 16:38:13");
+        let leer = Schrift::default();
+        let mut e = Eingabe::aus(&leer, &leer, zeile);
+        e.uebernehmen_bis(&leer, zeile, n, &text);
+        assert_eq!(e.text(zeile), "08/01/2022 16:38:13 ???");
+        // ganz andere Zeit: kein Vorschlag
+        assert!(zeit_vorschlag(zeile, erwartet + 86_400.0 * 400.0).is_none());
     }
 
     #[test]

@@ -3866,7 +3866,12 @@ impl eframe::App for App {
             // alle Perspektiven: gezeigtes Bild und Datei mit Zeit (zum Lesen in voller Auflösung); für
             // Bildschirmfotos ein Beispielbild
             let quellen: Vec<crate::ocr::OcrQuelle> = if self.start.fenster.as_deref() == Some("ocr") {
-                vec![crate::ocr::OcrQuelle { rolle: Rolle::Front, bild: Some(crate::ocr::beispielbild()), datei: None }]
+                vec![crate::ocr::OcrQuelle {
+                    rolle: Rolle::Front,
+                    bild: Some(crate::ocr::beispielbild()),
+                    datei: None,
+                    erwartet_s: None,
+                }]
             } else {
                 let t = w.zeit();
                 w.perspektiven
@@ -3876,6 +3881,7 @@ impl eframe::App for App {
                         rolle: p.rolle,
                         bild: p.letztes.clone(),
                         datei: w.datei_bei(i, t),
+                        erwartet_s: Some(fahrt.start_s + t),
                     })
                     .collect()
             };
