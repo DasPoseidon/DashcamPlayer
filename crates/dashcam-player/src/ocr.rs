@@ -426,7 +426,18 @@ struct Leser {
     tesseract: Option<Tesseract>,
     /// Aufbereitung, mit der Tesseract zuletzt gelesen hat.
     variante: Option<Variante>,
+    /// Bilder in Folge, in denen Tesseract nichts fand.
+    leer_in_folge: usize,
+    /// Gelesene Bilder.
+    bilder: usize,
 }
+
+/// Findet Tesseract in so vielen Bildern einer Datei in Folge nichts, versucht der Lauf es nur noch in jedem
+/// [`TESS_SELTEN`]-ten Bild (Perspektive ohne Einblendung, Nachtbild) – spart den Großteil der Rechenzeit.
+#[cfg(feature = "ffmpeg")]
+const TESS_AUFGEBEN_NACH: usize = 10;
+#[cfg(feature = "ffmpeg")]
+const TESS_SELTEN: usize = 10;
 
 #[cfg(feature = "ffmpeg")]
 impl Leser {
@@ -445,6 +456,8 @@ impl Leser {
             bereich: schriften.bereich(i.breite, i.hoehe),
             tesseract: schriften.tesseract.clone(),
             variante: None,
+            leer_in_folge: 0,
+            bilder: 0,
             dekoder: d,
         })
     }
@@ -454,11 +467,17 @@ impl Leser {
         use dp_wiedergabe::Dekoder;
         self.dekoder.suchen(t).ok()?;
         let bild = self.dekoder.naechstes().ok()??;
-        let tess = self.tesseract.as_ref().map(|t| (t, self.variante));
+        self.bilder += 1;
+        let selten = self.leer_in_folge >= TESS_AUFGEBEN_NACH && !self.bilder.is_multiple_of(TESS_SELTEN);
+        let tess = self.tesseract.as_ref().filter(|_| !selten).map(|t| (t, self.variante));
         let (b, h) = (bild.breite as usize, bild.hoehe as usize);
+        let versucht = tess.is_some();
         let g = bild_lesen(&bild.rgba, b, h, &self.schrift, art, region, self.bereich, tess);
         if g.tess_variante.is_some() {
             self.variante = g.tess_variante;
+            self.leer_in_folge = 0;
+        } else if versucht && g.lesung.treffer() == 0 {
+            self.leer_in_folge += 1;
         }
         Some((bild.zeit_s, g))
     }
@@ -1673,6 +1692,41 @@ mod tests {
             k.bild(&l).unwrap();
         }
         k.abschliessen().unwrap();
+    }
+
+    #[cfg(feature = "ffmpeg")]
+    #[test]
+    fn lauf_mit_tesseract_ohne_gelernte_schrift() {
+        let Some(t) = Tesseract::finden("") else {
+            eprintln!("Tesseract nicht installiert – übersprungen");
+            return;
+        };
+        let d = std::env::temp_dir().join(format!("dp-ocr-tess-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let (b, h) = (1280u32, 720u32);
+        let rgba = crate::tesseract::tests::einblendung(
+            "10/04/2023 17:47:34 N 51.500000 E 7.500000 43KM/H",
+            [240, 220, 30, 255],
+            b,
+            h,
+        );
+        let front = d.join("front.mp4");
+        standvideo(&front, rgba, b, h, 15);
+        let schriften = Schriften { tesseract: Some(t), ..Default::default() };
+        let ziel = d.join("ocr");
+        let clip = OcrClip { pfad: front.clone(), dauer_s: 3.0, bezug_s: None, andere: vec![] };
+        let lauf =
+            Lauf::starten(vec![clip], schriften, None, dc_ocr::OCR_REGION, ziel.clone(), &egui::Context::default());
+        let anfang = std::time::Instant::now();
+        while !lauf.stand().ende {
+            assert!(anfang.elapsed().as_secs() < 120, "Lauf hängt");
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        let text = std::fs::read_to_string(dp_bibliothek::ocr_pfad(&ziel, &front).unwrap()).unwrap();
+        let ergebnis = dc_begleit::Begleitdatei::lesen(&text).unwrap();
+        assert!(ergebnis.points.len() >= 2, "{}", ergebnis.points.len());
+        assert!(ergebnis.points.iter().all(|p| p.speed == Some(43.0)));
+        std::fs::remove_dir_all(d).unwrap();
     }
 
     #[cfg(feature = "ffmpeg")]
