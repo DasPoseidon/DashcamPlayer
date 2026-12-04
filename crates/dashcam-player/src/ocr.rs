@@ -542,7 +542,8 @@ impl Leser {
             self.variante = g.tess_variante;
             self.leer_in_folge = 0;
             // vollständig und in sich stimmig gelesen (gleiche Zeichen sehen gleich aus): in die Schrift des Laufs
-            if g.lesung.lat.is_some() && g.lesung.kmh.is_some() {
+            // (nur die Position: manche Kameras zeigen das Tempo in einer Form, die die Auswertung nicht kennt)
+            if g.lesung.lat.is_some() {
                 for ((z, _), t) in g.zeilen.iter().zip(&g.tess) {
                     let Some(t) = t else { continue };
                     if self.dazugelernt >= TESS_LERNEN_BIS {
@@ -609,6 +610,7 @@ impl Lauf {
             let (mut bisher, mut treffer_bisher) = (0.0, 0);
             for OcrClip { pfad, dauer_s: dauer, bezug_s, andere } in clips {
                 let mut punkte = Vec::new();
+                let mut punkt_zeiten = Vec::new();
                 let mut zeiten = Vec::new();
                 match Leser::oeffnen(&pfad, &schriften) {
                     Ok(mut haupt) => {
@@ -643,6 +645,7 @@ impl Lauf {
                                 }
                                 let l = g.lesung;
                                 if l.kmh.is_some() || l.lat.is_some() {
+                                    punkt_zeiten.push(zeit_s);
                                     punkte.push(dc_begleit::Punkt {
                                         time: Some(dc_begleit::clipzeit((zeit_s.max(0.0) * 1000.0) as u64)),
                                         lat: l.lat,
@@ -672,7 +675,16 @@ impl Lauf {
                 }
                 bisher += dauer;
                 treffer_bisher += punkte.len();
-                if let Some(ablage) = dp_bibliothek::ocr_pfad(&ziel, &pfad) {
+                treppe_glaetten(&mut punkte, &punkt_zeiten);
+                // ein Ergebnis mit Werten nie durch eines ohne ersetzen (z. B. neu gelesen ohne Tesseract)
+                let ablage = dp_bibliothek::ocr_pfad(&ziel, &pfad).filter(|a| {
+                    !punkte.is_empty()
+                        || !std::fs::read_to_string(a)
+                            .ok()
+                            .and_then(|t| dc_begleit::Begleitdatei::lesen(&t).ok())
+                            .is_some_and(|b| !b.points.is_empty())
+                });
+                if let Some(ablage) = ablage {
                     let name = pfad.file_name().map(|n| n.to_string_lossy().into_owned());
                     let mut b = dc_begleit::Begleitdatei::neu(name, "ocr", punkte);
                     b.app = Some("DashcamPlayer".into());
@@ -724,6 +736,52 @@ pub struct OcrQuelle {
     /// Uhrzeit, die die Einblendung ungefähr zeigen sollte (Dateizeit plus Zeit im Video, s seit 1970).
     pub erwartet_s: Option<f64>,
 }
+
+/// Manche Kameras erneuern die Position in der Einblendung nur alle paar Sekunden (die Uhrzeit jede Sekunde): Die
+/// Spur wird eine Treppe mit großen Sprüngen. Bleibt die Position typischerweise 3 Bilder und länger gleich, gilt
+/// jeweils der erste Punkt einer Stufe; die Punkte dazwischen werden linear zum Anfang der nächsten Stufe
+/// verschoben (nicht über Lücken von mehr als [`TREPPE_LUECKE_BIS`] s, die letzte Stufe bleibt).
+#[cfg_attr(not(feature = "ffmpeg"), allow(dead_code))]
+fn treppe_glaetten(punkte: &mut [dc_begleit::Punkt], zeiten: &[f64]) {
+    let mit_pos: Vec<usize> =
+        (0..punkte.len()).filter(|i| punkte[*i].lat.is_some() && punkte[*i].lon.is_some()).collect();
+    let pos = |i: usize| (punkte[i].lat, punkte[i].lon);
+    // Stufen: Anfang (Index in mit_pos) gleicher Positionen in Folge
+    let mut stufen: Vec<usize> = Vec::new();
+    for (k, &i) in mit_pos.iter().enumerate() {
+        if k == 0 || pos(i) != pos(mit_pos[k - 1]) {
+            stufen.push(k);
+        }
+    }
+    if stufen.len() < 3 {
+        return;
+    }
+    let mut laengen: Vec<usize> = stufen.windows(2).map(|w| w[1] - w[0]).collect();
+    laengen.sort_unstable();
+    if laengen[laengen.len() / 2] < 3 {
+        return;
+    }
+    for w in stufen.windows(2) {
+        let (a, b) = (mit_pos[w[0]], mit_pos[w[1]]);
+        let (ta, tb) = (zeiten[a], zeiten[b]);
+        if tb - ta > TREPPE_LUECKE_BIS || tb <= ta {
+            continue;
+        }
+        let (Some(la0), Some(lo0), Some(la1), Some(lo1)) = (punkte[a].lat, punkte[a].lon, punkte[b].lat, punkte[b].lon)
+        else {
+            continue;
+        };
+        for &i in &mit_pos[w[0] + 1..w[1]] {
+            let f = (zeiten[i] - ta) / (tb - ta);
+            punkte[i].lat = Some(((la0 + (la1 - la0) * f) * 1e6).round() / 1e6);
+            punkte[i].lon = Some(((lo0 + (lo1 - lo0) * f) * 1e6).round() / 1e6);
+        }
+    }
+}
+
+/// Größte Lücke zwischen zwei Stufen, über die [`treppe_glaetten`] verschiebt.
+#[cfg_attr(not(feature = "ffmpeg"), allow(dead_code))]
+const TREPPE_LUECKE_BIS: f64 = 15.0;
 
 /// Text einer anderen Erkennung Wort für Wort den Wörtern der Zeile zuordnen (Wörter durch Leerzeichen getrennt):
 /// (erster Teil, Ende, Wort) – nur wenn die Zahl der Wörter übereinstimmt. So schadet ein Bruchstück oder eine
@@ -1563,6 +1621,10 @@ impl Dialog {
                             } else if ui.button(tr.t("Abbrechen")).clicked() {
                                 self.lauf = None;
                                 self.alle = None;
+                                // schon gelesene Dateien gelten trotzdem
+                                if s.dateien > 0 {
+                                    wunsch = Some(Wunsch::Auffrischen);
+                                }
                             }
                         }
                     }
@@ -2074,6 +2136,24 @@ mod tests {
         assert_eq!((m.zellen, m.auswahl), (neu.zellen.clone(), 3));
         // andere Zeile (andere Länge): das Neue
         assert_eq!(Eingabe { zellen: vec![Getippt('1')], auswahl: 0 }.mischen(neu.clone()), neu);
+    }
+
+    #[test]
+    fn treppe_wird_geglaettet() {
+        let p = |lat: f64| dc_begleit::Punkt { lat: Some(lat), lon: Some(8.0), ..Default::default() };
+        // Position nur alle 5 s neu
+        let roh: Vec<f64> = (0..15).map(|i| 50.0 + (i / 5) as f64 * 0.01).collect();
+        let zeiten: Vec<f64> = (0..15).map(f64::from).collect();
+        let mut punkte: Vec<_> = roh.iter().map(|l| p(*l)).collect();
+        treppe_glaetten(&mut punkte, &zeiten);
+        let lat: Vec<f64> = punkte.iter().map(|p| p.lat.unwrap()).collect();
+        assert_eq!(lat[0..6], [50.0, 50.002, 50.004, 50.006, 50.008, 50.01]);
+        assert_eq!(lat[10..15], [50.02; 5], "letzte Stufe bleibt");
+        // Position jede Sekunde neu: unverändert
+        let mut fein: Vec<_> = (0..15).map(|i| p(50.0 + f64::from(i) * 0.001)).collect();
+        let vorher = fein.clone();
+        treppe_glaetten(&mut fein, &zeiten);
+        assert_eq!(fein, vorher);
     }
 
     #[test]
