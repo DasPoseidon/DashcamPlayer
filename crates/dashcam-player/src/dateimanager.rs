@@ -1,0 +1,80 @@
+//! Datei im Dateimanager des Systems zeigen (markiert, wo das geht): Windows-Explorer, macOS-Finder, unter Linux
+//! über die Schnittstelle `org.freedesktop.FileManager1` (Nautilus, Dolphin, Nemo, Thunar …), sonst den Ordner mit
+//! `xdg-open`. Läuft im Hintergrund, damit die Oberfläche nicht wartet.
+
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+/// `pfad` im Dateimanager zeigen.
+pub fn zeigen(pfad: &Path) {
+    let pfad = pfad.to_path_buf();
+    std::thread::spawn(move || {
+        let _ = zeigen_jetzt(&pfad);
+    });
+}
+
+fn still(c: &mut Command) -> &mut Command {
+    c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
+}
+
+#[cfg(windows)]
+fn zeigen_jetzt(pfad: &Path) -> std::io::Result<()> {
+    use std::os::windows::process::CommandExt;
+    // `/select,` gehört mit dem Pfad in ein Argument
+    let mut arg = std::ffi::OsString::from("/select,");
+    arg.push(pfad);
+    still(Command::new("explorer").raw_arg(arg)).spawn().map(|_| ())
+}
+
+#[cfg(target_os = "macos")]
+fn zeigen_jetzt(pfad: &Path) -> std::io::Result<()> {
+    still(Command::new("open").arg("-R").arg(pfad)).spawn().map(|_| ())
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn zeigen_jetzt(pfad: &Path) -> std::io::Result<()> {
+    let uri = datei_uri(pfad);
+    let markiert = still(Command::new("gdbus").args([
+        "call",
+        "--session",
+        "--dest",
+        "org.freedesktop.FileManager1",
+        "--object-path",
+        "/org/freedesktop/FileManager1",
+        "--method",
+        "org.freedesktop.FileManager1.ShowItems",
+        &format!("['{}']", uri.replace('\'', "%27")),
+        "",
+    ]))
+    .status()
+    .is_ok_and(|s| s.success());
+    if markiert {
+        return Ok(());
+    }
+    let ordner = pfad.parent().map_or_else(|| std::path::PathBuf::from("/"), Path::to_path_buf);
+    still(Command::new("xdg-open").arg(ordner)).spawn().map(|_| ())
+}
+
+/// `file://`-Adresse mit Prozent-Kodierung (Leerzeichen, Umlaute …).
+#[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
+fn datei_uri(pfad: &Path) -> String {
+    let mut aus = String::from("file://");
+    for b in pfad.to_string_lossy().bytes() {
+        if b.is_ascii_alphanumeric() || b"/-_.~".contains(&b) {
+            aus.push(b as char);
+        } else {
+            aus.push_str(&format!("%{b:02X}"));
+        }
+    }
+    aus
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn uri_kodiert() {
+        assert_eq!(datei_uri(Path::new("/a b/Ü'x.mp4")), "file:///a%20b/%C3%9C%27x.mp4");
+    }
+}

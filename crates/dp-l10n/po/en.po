@@ -500,8 +500,8 @@ msgstr "north-westbound"
 msgid "In/Out"
 msgstr "In/Out"
 
-msgid "In- und Out-Punkt um das Ereignis setzen (10 s davor bis 5 s danach)"
-msgstr "Set in and out points around the event (10 s before to 5 s after)"
+msgid "Hinspringen und In- und Out-Punkt um das Ereignis setzen (10 s davor bis 5 s danach)"
+msgstr "Jump there and set in and out points around the event (10 s before to 5 s after)"
 
 msgid "Wiedergabe"
 msgstr "Playback"
@@ -1984,3 +1984,12 @@ msgstr "Check again"
 
 msgid "Nur, wenn ocrs aus ist oder seine Modelle fehlen."
 msgstr "Only used when ocrs is off or its models are missing."
+
+msgid "An die Stelle springen"
+msgstr "Jump to this point"
+
+msgid "Im Dateimanager zeigen"
+msgstr "Show in file manager"
+
+msgid "{pfad} – klicken: im Dateimanager zeigen"
+msgstr "{pfad} – click: show in file manager"

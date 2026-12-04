@@ -128,6 +128,12 @@ Bericht wie D-13.
    Bildinhalte).
 8. **Einblendung im Video:** Bei Aufnahmen mit nur Tempo (Novatek/OCR) ist der dunkle Kasten unten links nur so breit
    wie „NN km/h“ (vorher immer 420 Punkte).
+9. **Zoomen per Geste:** Video und Karte mit zwei Fingern (Touchscreen bzw. Touchpad) und mit Strg+Mausrad zoomen.
+10. **Datei im Dateimanager:** Unten neben der Kamerazeit steht der Name der laufenden Datei; Klick (bzw. im
+    Kontextmenü einer Perspektive „Im Dateimanager zeigen“) öffnet den Dateimanager mit der Datei markiert (unter
+    Linux über `org.freedesktop.FileManager1`, sonst nur den Ordner). Welcher Dateimanager, wurde markiert?
+11. **G-Sensor:** Bei Kameras, die ihn mitschreiben (Viofo A119 V3/A129, Tesla), zeigt die Zeitleiste eine zweite,
+    lila Kurve. Passt sie zu den Vorschlägen „G-Kraft-Spitze“/„starkes Bremsen“? Welche Kamera liefert ihn?
 
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 

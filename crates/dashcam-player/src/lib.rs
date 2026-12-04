@@ -4,6 +4,7 @@
 mod ansicht;
 mod app;
 mod benannte_orte;
+mod dateimanager;
 mod diagramme;
 mod dialog;
 mod eingriffe;
@@ -35,6 +36,18 @@ mod zeitleiste;
 mod zuschnitt;
 
 use std::path::PathBuf;
+
+/// Zoom-Eingabe über `rect`: Mausrad (ohne Strg), Strg+Rad, Zwei-Finger-Geste auf Touchscreen oder Touchpad.
+/// Liefert den Punkt, um den gezoomt wird, und die Stufen (1 = doppelt so groß).
+pub(crate) fn zoom_eingabe(ui: &egui::Ui, rect: egui::Rect, antwort: &egui::Response) -> Option<(egui::Pos2, f64)> {
+    let (rad, faktor, finger) =
+        ui.input(|i| (i.smooth_scroll_delta.y, i.zoom_delta(), i.multi_touch().map(|m| m.center_pos)));
+    let ort = finger.filter(|f| rect.contains(*f)).or_else(|| antwort.hover_pos())?;
+    // bei der Zwei-Finger-Geste nicht zugleich scrollen
+    let rad = if finger.is_some() { 0.0 } else { rad };
+    let stufen = f64::from(rad) / 200.0 + f64::from(faktor).log2();
+    (stufen.abs() > 1e-4).then_some((ort, stufen))
+}
 
 /// Startargumente.
 #[derive(Debug, Clone, Default)]

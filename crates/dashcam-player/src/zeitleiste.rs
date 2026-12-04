@@ -79,6 +79,32 @@ pub fn zeichnen(
             ),
         ));
     }
+    // G-Sensor als zweite dünne Kurve (oben = stärkste Spitze, mindestens 0,5 g), wenn die Kamera ihn liefert
+    let g_hoechstes = fahrt.hud.iter().filter_map(|h| h.g).fold(0.0f64, f64::max);
+    if g_hoechstes > 0.0 {
+        let oben = g_hoechstes.max(0.5);
+        let schritt = (fahrt.hud.len() / (rect.width() as usize).max(1)).max(1);
+        // je Abschnitt die Spitze, damit kurze Stöße nicht durchs Raster fallen
+        let punkte: Vec<egui::Pos2> = fahrt
+            .hud
+            .chunks(schritt)
+            .filter_map(|c| {
+                c.iter().filter(|h| h.g.is_some()).max_by(|a, b| a.g.unwrap_or(0.0).total_cmp(&b.g.unwrap_or(0.0)))
+            })
+            .filter_map(|h| Some(pos2(x(h.t_s), rect.bottom() - 3.0 - (h.g? / oben) as f32 * (rect.height() - 8.0))))
+            .collect();
+        p.add(egui::Shape::line(
+            punkte,
+            Stroke::new(
+                1.2,
+                crate::farben::je(
+                    d,
+                    Color32::from_rgba_unmultiplied(214, 150, 255, 170),
+                    Color32::from_rgba_unmultiplied(120, 30, 160, 170),
+                ),
+            ),
+        ));
+    }
     for (a, b) in &fahrt.luecken {
         let r = Rect::from_x_y_ranges(x(*a)..=x(*b), rect.y_range());
         p.rect_filled(r, 0.0, je((42, 47, 55), (205, 210, 216)));

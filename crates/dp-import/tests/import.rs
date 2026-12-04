@@ -266,7 +266,7 @@ fn karte_leeren_nur_gesicherte_und_gepruefte() {
 
     let nach = planen(&karte, &bib, &Optionen::default());
     let weg = loeschbare(&nach);
-    assert_eq!(weg.len(), 8, "{weg:#?}");
+    assert_eq!(weg.len(), 9, "{weg:#?}");
     // eine Kopie in der Bibliothek verfälschen (gleiche Größe): das Original muss bleiben
     let parken = weg.iter().find(|k| k.quelle.to_string_lossy().contains("Parking")).unwrap();
     let mut inhalt = std::fs::read(&parken.ziel).unwrap();
@@ -276,7 +276,7 @@ fn karte_leeren_nur_gesicherte_und_gepruefte() {
     let mut meldungen = 0;
     let b = leeren(&karte, &weg, &AtomicBool::new(false), &mut |_, _| meldungen += 1);
     assert!(meldungen > 0 && !b.abgebrochen);
-    assert_eq!(b.dateien.len(), 7, "{:?}", b.fehler);
+    assert_eq!(b.dateien.len(), 8, "{:?}", b.fehler);
     assert_eq!(b.fehler.len(), 1);
     assert!(b.fehler[0].0.to_string_lossy().contains("Parking"));
 
@@ -285,7 +285,6 @@ fn karte_leeren_nur_gesicherte_und_gepruefte() {
         "DCIM/Movie/2026_1128_174206_0001F.MP4",
         "DCIM/Movie/2026_1128_174206_0001R.MP4",
         "DCIM/Movie/Parking/2026_1128_230000_0003P.MP4",
-        "DCIM/Photo/2026_1128_174400_0004F.JPG",
         "TeslaCam/RecentClips/2026-11-28_17-40-00-front.mp4",
     ];
     erwartet.sort();

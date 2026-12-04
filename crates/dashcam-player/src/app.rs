@@ -3497,6 +3497,7 @@ impl eframe::App for App {
                                     ui.horizontal_wrapped(|ui| {
                                         if ui
                                             .add(egui::Button::new(format!("{}  {text}", tr.dauer(k.t_s))).frame(false))
+                                            .on_hover_text(tr.t("An die Stelle springen"))
                                             .clicked()
                                         {
                                             sprung = Some((k.t_s - 3.0).max(0.0));
@@ -3512,6 +3513,7 @@ impl eframe::App for App {
                                         if ui.small_button(tr.t("In/Out")).clicked() {
                                             self.marken =
                                                 (Some((k.t_s - 10.0).max(0.0)), Some((k.t_s + 5.0).min(fahrt.dauer_s)));
+                                            sprung = Some((k.t_s - 3.0).max(0.0));
                                         }
                                         if ui.small_button(tr.t("Verwerfen")).clicked()
                                             && let Err(e) = self.verworfen.hinzufuegen(fahrt.start_s + k.t_s)
@@ -3666,13 +3668,18 @@ impl eframe::App for App {
                                     if ui
                                         .small_button(tr.t("In/Out"))
                                         .on_hover_text(
-                                            tr.t("In- und Out-Punkt um das Ereignis setzen (10 s davor bis 5 s danach)"),
+                                            tr.t("Hinspringen und In- und Out-Punkt um das Ereignis setzen (10 s davor bis 5 s danach)"),
                                         )
                                         .clicked()
                                     {
                                         self.marken = (Some((e.t_s - 10.0).max(0.0)), Some((e.t_s + 5.0).min(fahrt.dauer_s)));
+                                        sprung = Some((e.t_s - 3.0).max(0.0));
                                     }
-                                    if ui.add(egui::Button::new(RichText::new(text).color(farbe)).frame(false)).clicked() {
+                                    if ui
+                                        .add(egui::Button::new(RichText::new(text).color(farbe)).frame(false))
+                                        .on_hover_text(tr.t("An die Stelle springen"))
+                                        .clicked()
+                                    {
                                         sprung = Some((e.t_s - 3.0).max(0.0));
                                     }
                                 });
@@ -3741,6 +3748,19 @@ impl eframe::App for App {
                             .weak(),
                         )
                         .on_hover_text(tr.t("Uhrzeit, wie die Kamera sie aufgezeichnet hat (Ortszeit der Kamera). Die Zeitzone stellst du im Profil ein."));
+                        // Datei, die gerade läuft (Front, sonst die erste Perspektive) – Klick zeigt sie im Dateimanager
+                        let haupt = w.perspektiven.iter().position(|p| p.rolle == Rolle::Front).unwrap_or(0);
+                        if let Some((d, _)) = w.datei_bei(haupt, t) {
+                            ui.separator();
+                            let name = d.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                            if ui
+                                .add(egui::Button::new(RichText::new(name).small()).frame(false))
+                                .on_hover_text(tr.tf("{pfad} – klicken: im Dateimanager zeigen", &[("pfad", d.display().to_string())]))
+                                .clicked()
+                            {
+                                crate::dateimanager::zeigen(&d);
+                            }
+                        }
                         ui.separator();
                         ui.label(tr.t("Layout"));
                         let vorher = self.layout;
@@ -4117,6 +4137,9 @@ impl eframe::App for App {
                     self.markieren = None;
                 }
                 let markieren = self.markieren;
+                // Datei, die jede Perspektive gerade zeigt (Kontextmenü: im Dateimanager zeigen)
+                let dateien: Vec<Option<std::path::PathBuf>> =
+                    (0..w.perspektiven.len()).map(|i| w.datei_bei(i, t).map(|d| d.0)).collect();
                 let maximiert = self.maximiert.filter(|m| *m < w.perspektiven.len());
                 for (i, (p, r)) in w.perspektiven.iter_mut().zip(rects).enumerate() {
                     if maximiert.is_some_and(|m| m != i) {
@@ -4208,6 +4231,15 @@ impl eframe::App for App {
                                     aktionen.push((i, PerspektivAktion::Gesamtbild));
                                     ui.close();
                                 }
+                                if let Some(d) = &dateien[i] {
+                                    ui.separator();
+                                    ui.label(RichText::new(d.file_name().unwrap_or_default().to_string_lossy()).weak().small())
+                                        .on_hover_text(d.display().to_string());
+                                    if ui.button(tr.t("Im Dateimanager zeigen")).clicked() {
+                                        crate::dateimanager::zeigen(d);
+                                        ui.close();
+                                    }
+                                }
                             });
                             let painter = ui.painter_at(rect);
                             painter.rect_filled(rect, 4.0, Color32::BLACK);
@@ -4222,16 +4254,11 @@ impl eframe::App for App {
                                     }
                                     let bild = Rect::from_center_size(rect.center(), vec2(b, h));
                                     // Zoom: Mausrad um den Zeiger, Ziehen verschiebt (L-3.5)
-                                    if antwort.hovered() {
-                                        let rad = ui.input(|i| i.smooth_scroll_delta.y);
-                                        if rad != 0.0
-                                            && let Some(m) = antwort.hover_pos()
-                                        {
-                                            let neu = (p.zoom * (rad / 300.0).exp()).clamp(1.0, 8.0);
-                                            let um = m - bild.center();
-                                            p.versatz = (p.versatz - um) * (neu / p.zoom) + um;
-                                            p.zoom = neu;
-                                        }
+                                    if let Some((m, stufen)) = crate::zoom_eingabe(ui, rect, &antwort) {
+                                        let neu = (p.zoom * 2f32.powf(stufen as f32)).clamp(1.0, 8.0);
+                                        let um = m - bild.center();
+                                        p.versatz = (p.versatz - um) * (neu / p.zoom) + um;
+                                        p.zoom = neu;
                                     }
                                     if antwort.dragged() && p.zoom > 1.0 && markieren != Some(i) {
                                         p.versatz += antwort.drag_delta();

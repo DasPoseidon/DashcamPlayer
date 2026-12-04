@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 /// Steigt, wenn sich die Auswertung verbessert – ältere Einträge im Zwischenspeicher werden dann neu gerechnet.
-pub const AUSWERTER_VERSION: u32 = 7;
+pub const AUSWERTER_VERSION: u32 = 8;
 
 /// Werte für die Einblendung über dem Video (HUD), höchstens 5 je Sekunde.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -83,15 +83,23 @@ pub fn analysieren(pfad: &Path, telemetrie: bool) -> DateiAnalyse {
     if !telemetrie {
         return a;
     }
-    if let Some(b) = telemetrie_aus(&r, &film, &mut a) {
+    let mut beschleunigung = Vec::new();
+    if let Some(b) = telemetrie_aus(&r, &film, &mut a, &mut beschleunigung) {
         aus_begleitung(&mut a, &b);
+        g_ins_hud(&mut a.hud, &beschleunigung);
     }
     a.ereignisse.sort_by(|x, y| x.t_s.total_cmp(&y.t_s));
     a
 }
 
 /// Telemetrie aus dem Video als Begleitdatei (Tesla-SEI oder Novatek); füllt bei Tesla das HUD und G-Spitzen.
-fn telemetrie_aus(r: &Datei, film: &dc_mp4::Film, a: &mut DateiAnalyse) -> Option<dc_begleit::Begleitdatei> {
+/// Novatek: `beschleunigung` bekommt den G-Sensor (s ab dem ersten Punkt, Rohwerte), falls die Kamera ihn mitschreibt.
+fn telemetrie_aus(
+    r: &Datei,
+    film: &dc_mp4::Film,
+    a: &mut DateiAnalyse,
+    beschleunigung: &mut Vec<(f64, [f64; 3])>,
+) -> Option<dc_begleit::Begleitdatei> {
     // Tesla: nur so viele Bilder lesen, wie für 5 Punkte je Sekunde nötig
     let schritt = a.bilder_je_s.map_or(1, |f| (f / 5.0).round().max(1.0) as usize);
     let bilder = tesla::telemetrie(r, film, tesla::Optionen { schritt, ..Default::default() }).unwrap_or_default();
@@ -119,6 +127,11 @@ fn telemetrie_aus(r: &Datei, film: &dc_mp4::Film, a: &mut DateiAnalyse) -> Optio
         return Some(tesla::begleitdatei(&bilder, None));
     }
     let p = novatek::lesen(r, film, novatek::Optionen::default()).unwrap_or_default();
+    let sek = |z: &novatek::Zeit| f64::from(z.stunde * 3600 + z.minute * 60 + z.sekunde);
+    if let Some(erster) = p.first().map(|q| sek(&q.zeit)) {
+        *beschleunigung =
+            p.iter().filter_map(|q| Some(((sek(&q.zeit) - erster).rem_euclid(86_400.0), q.beschleunigung?))).collect();
+    }
     (!p.is_empty()).then(|| {
         a.telemetrie_quelle = Some("novatek".into());
         novatek::begleitdatei(&p, None)
@@ -139,6 +152,37 @@ pub(crate) fn hud_aus_spur(s: &Spur) -> Vec<HudPunkt> {
             ..Default::default()
         })
         .collect()
+}
+
+/// G-Sensor einer Kamera ohne Fahrzeugdaten (Novatek) ins HUD: Betrag der Abweichung vom Median in g, zum nächsten
+/// Punkt (höchstens 0,6 s entfernt). Die Einheit der Rohwerte unterscheidet sich je Kamera – sie wird am Median
+/// erkannt (Erdanziehung ≈ 1 g bzw. ≈ 9,8 m/s²); passt keine, bleibt das HUD ohne G.
+fn g_ins_hud(hud: &mut [HudPunkt], beschleunigung: &[(f64, [f64; 3])]) {
+    if beschleunigung.len() < 3 || hud.iter().any(|h| h.g.is_some()) {
+        return;
+    }
+    let werte: Vec<[f64; 3]> = beschleunigung.iter().map(|(_, a)| *a).collect();
+    let mut betraege: Vec<f64> = werte.iter().map(|a| (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt()).collect();
+    betraege.sort_by(f64::total_cmp);
+    let schwere = betraege[betraege.len() / 2];
+    let je_g = if (0.6..=1.6).contains(&schwere) {
+        1.0
+    } else if (6.0..=14.0).contains(&schwere) {
+        9.806_65
+    } else {
+        return;
+    };
+    let g: Vec<(f64, f64)> =
+        beschleunigung.iter().zip(g_betraege(&werte)).map(|((t, _), g)| (*t, g * 9.806_65 / je_g)).collect();
+    for h in hud.iter_mut() {
+        let i = g.partition_point(|(t, _)| *t < h.t_s);
+        let naechster = [i.checked_sub(1), Some(i)]
+            .into_iter()
+            .flatten()
+            .filter_map(|j| g.get(j))
+            .min_by(|a, b| (a.0 - h.t_s).abs().total_cmp(&(b.0 - h.t_s).abs()));
+        h.g = naechster.filter(|(t, _)| (t - h.t_s).abs() <= 0.6).map(|(_, g)| *g);
+    }
 }
 
 /// Betrag der Beschleunigung (m/s²) gegenüber dem Median-Vektor der Datei in g – so fallen Erdanziehung und
@@ -244,7 +288,7 @@ pub fn telemetrie_lesen(pfad: &Path) -> Option<dc_begleit::Begleitdatei> {
         let d = v.dauer_s();
         a.bilder_je_s = (d > 0.0).then(|| v.proben.len() as f64 / d);
     }
-    let mut b = telemetrie_aus(&r, &film, &mut a)?;
+    let mut b = telemetrie_aus(&r, &film, &mut a, &mut Vec::new())?;
     b.source = pfad.file_name().map(|n| n.to_string_lossy().into_owned());
     b.weitere.insert(FELD_DAUER.into(), serde_json::json!(film.dauer_s()));
     Some(b)
@@ -302,5 +346,21 @@ mod tests {
         // ältere Einstellungsdateien ohne Feld bekommen die Standardwerte
         let alt: Schwellen = serde_json::from_str(r#"{"g_spitze":0.5}"#).unwrap();
         assert_eq!(alt, Schwellen { g_spitze: 0.5, ..s });
+    }
+
+    #[test]
+    fn g_sensor_der_kamera_ins_hud() {
+        let mut hud: Vec<HudPunkt> = (0..5).map(|i| HudPunkt { t_s: f64::from(i), ..Default::default() }).collect();
+        // Rohwerte in g, schräg eingebaut; bei 2 s ein Stoß von 0,5 g nach vorn
+        let roh: Vec<(f64, [f64; 3])> =
+            (0..5).map(|i| (f64::from(i), [0.1 + if i == 2 { 0.5 } else { 0.0 }, 0.0, 0.99])).collect();
+        g_ins_hud(&mut hud, &roh);
+        let g: Vec<f64> = hud.iter().map(|h| h.g.unwrap()).collect();
+        assert!((g[2] - 0.5).abs() < 1e-9 && g[0] < 1e-9, "{g:?}");
+        // unbekannte Einheit: nichts
+        let mut hud2: Vec<HudPunkt> = (0..5).map(|i| HudPunkt { t_s: f64::from(i), ..Default::default() }).collect();
+        let roh: Vec<(f64, [f64; 3])> = (0..5).map(|i| (f64::from(i), [0.0, 0.0, 250.0])).collect();
+        g_ins_hud(&mut hud2, &roh);
+        assert!(hud2.iter().all(|h| h.g.is_none()));
     }
 }

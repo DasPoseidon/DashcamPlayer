@@ -455,7 +455,10 @@ impl Dialog {
                 {
                     wunsch = Some(Wunsch::Ansehen(self.karte.pfad.clone(), v.zeit_s));
                 }
-                ui.label(format!("{}  {}", crate::texte::uhrzeit(v.zeit_s), crate::texte::ereignis(tr, &v.art)));
+                let text = format!("{}  {}", crate::texte::uhrzeit(v.zeit_s), crate::texte::ereignis(tr, &v.art));
+                if ui.add(egui::Button::new(text).frame(false)).on_hover_text(tr.t("An die Stelle springen")).clicked() {
+                    wunsch = Some(Wunsch::Ansehen(self.karte.pfad.clone(), v.zeit_s));
+                }
             });
         }
         if liste.len() > VORSCHLAEGE_MAX {

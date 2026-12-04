@@ -348,14 +348,10 @@ impl Karte {
             self.mitte.1 -= f64::from(d.y);
             self.folgen = false;
         }
-        if antwort.hovered() {
-            let rad = ui.input(|i| i.smooth_scroll_delta.y);
-            if rad != 0.0
-                && let Some(m) = antwort.hover_pos()
-            {
-                let um = (f64::from(m.x - rect.center().x), f64::from(m.y - rect.center().y));
-                self.zoomen(um, f64::from(rad) / 200.0);
-            }
+        // Mausrad, Zwei-Finger-Geste (Touchscreen, Touchpad) und Strg+Rad zoomen um den Zeiger bzw. die Mitte der Finger
+        if let Some((m, stufen)) = crate::zoom_eingabe(ui, rect, &antwort) {
+            let um = (f64::from(m.x - rect.center().x), f64::from(m.y - rect.center().y));
+            self.zoomen(um, stufen);
         }
         if self.folgen
             && let Some((la, lo)) = position(gps, t)
