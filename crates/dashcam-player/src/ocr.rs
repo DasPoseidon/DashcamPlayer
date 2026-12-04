@@ -430,7 +430,16 @@ struct Leser {
     leer_in_folge: usize,
     /// Gelesene Bilder.
     bilder: usize,
+    /// Bildgröße beim Lesen.
+    masse: (u32, u32),
+    /// Zeilen, die der Lauf aus stimmigen Tesseract-Lesungen in die Schrift übernommen hat ([`TESS_LERNEN_BIS`]).
+    dazugelernt: usize,
 }
+
+/// So viele Zeilen übernimmt ein Lauf aus Tesseract in die (nicht gespeicherte) Schrift: Danach liest er die
+/// meisten Bilder ohne Tesseract – viel schneller.
+#[cfg(feature = "ffmpeg")]
+const TESS_LERNEN_BIS: usize = 20;
 
 /// Findet Tesseract in so vielen Bildern einer Datei in Folge nichts, versucht der Lauf es nur noch in jedem
 /// [`TESS_SELTEN`]-ten Bild (Perspektive ohne Einblendung, Nachtbild) – spart den Großteil der Rechenzeit.
@@ -458,6 +467,8 @@ impl Leser {
             variante: None,
             leer_in_folge: 0,
             bilder: 0,
+            masse: (i.breite, i.hoehe),
+            dazugelernt: 0,
             dekoder: d,
         })
     }
@@ -476,6 +487,28 @@ impl Leser {
         if g.tess_variante.is_some() {
             self.variante = g.tess_variante;
             self.leer_in_folge = 0;
+            // vollständig und in sich stimmig gelesen (gleiche Zeichen sehen gleich aus): in die Schrift des Laufs
+            if g.lesung.lat.is_some() && g.lesung.kmh.is_some() {
+                for ((z, _), t) in g.zeilen.iter().zip(&g.tess) {
+                    let Some(t) = t else { continue };
+                    if self.dazugelernt >= TESS_LERNEN_BIS {
+                        break;
+                    }
+                    if z.stimmigkeit(t).is_some_and(|(_, nein)| nein == 0) && self.schrift.lernen(z, t).is_ok() {
+                        self.dazugelernt += 1;
+                        continue;
+                    }
+                    // sonst Wort für Wort (ein Bruchstück verdirbt nur sein Wort)
+                    for (von, bis, wort) in wortweise(z, t) {
+                        if let Some(teil) = z.teil(von, bis)
+                            && teil.stimmigkeit(&wort).is_some_and(|(_, nein)| nein == 0)
+                            && self.schrift.lernen(&teil, &wort).is_ok()
+                        {
+                            self.dazugelernt += 1;
+                        }
+                    }
+                }
+            }
         } else if versucht && g.lesung.treffer() == 0 {
             self.leer_in_folge += 1;
         }
@@ -511,6 +544,7 @@ impl Lauf {
         let (st, ab, ctx) = (stand.clone(), abbrechen.clone(), ctx.clone());
         let schriftstand = schriften.stand();
         std::thread::spawn(move || {
+            let mut schriften = schriften;
             let melden = |f: &dyn Fn(&mut LaufStand)| {
                 if let Ok(mut s) = st.lock() {
                     f(&mut s);
@@ -569,6 +603,10 @@ impl Lauf {
                                 s.fertig_s = f;
                                 s.treffer = n;
                             });
+                        }
+                        // aus Tesseract Gelerntes gilt für die weiteren Dateien des Laufs (gespeichert wird es nicht)
+                        if haupt.dazugelernt > 0 {
+                            schriften.setzen(haupt.masse.0, haupt.masse.1, haupt.schrift.clone());
                         }
                     }
                     Err(e) => {
@@ -629,6 +667,20 @@ pub struct OcrQuelle {
     pub datei: Option<(PathBuf, f64)>,
     /// Uhrzeit, die die Einblendung ungefähr zeigen sollte (Dateizeit plus Zeit im Video, s seit 1970).
     pub erwartet_s: Option<f64>,
+}
+
+/// Text einer anderen Erkennung Wort für Wort den Wörtern der Zeile zuordnen (Wörter durch Leerzeichen getrennt):
+/// (erster Teil, Ende, Wort) – nur wenn die Zahl der Wörter übereinstimmt. So schadet ein Bruchstück oder eine
+/// Störung nur dem eigenen Wort.
+fn wortweise(zeile: &Zeile, text: &str) -> Vec<(usize, usize, String)> {
+    let mut grenzen: Vec<usize> = (1..zeile.glyphen.len()).filter(|i| zeile.leer_vor[*i]).collect();
+    grenzen.insert(0, 0);
+    grenzen.push(zeile.glyphen.len());
+    let woerter: Vec<&str> = text.split_whitespace().collect();
+    if woerter.len() + 1 != grenzen.len() {
+        return Vec::new();
+    }
+    grenzen.windows(2).zip(woerter).map(|(g, w)| (g[0], g[1], w.to_string())).collect()
 }
 
 /// Datum und Uhrzeit `t` (s seit 1970) in den üblichen Schreibweisen von Dashcams.
@@ -774,24 +826,35 @@ impl Eingabe {
     /// Text einer anderen Erkennung (Tesseract) übernehmen: den Teilen der Zeile zuordnen ([`Schrift::zuordnen`])
     /// und Unbekanntes als geraten vorbelegen – geht die Zuordnung nicht auf, bleibt alles, wie es ist.
     fn uebernehmen(&mut self, schrift: &Schrift, zeile: &Zeile, text: &str) {
-        self.uebernehmen_bis(schrift, zeile, zeile.glyphen.len(), text);
+        if !self.bereich_uebernehmen(schrift, zeile, 0, zeile.glyphen.len(), text) {
+            for (von, bis, wort) in wortweise(zeile, text) {
+                self.bereich_uebernehmen(schrift, zeile, von, bis, &wort);
+            }
+        }
     }
 
     /// Wie [`Eingabe::uebernehmen`], aber nur für die ersten `n` Teile der Zeile.
     fn uebernehmen_bis(&mut self, schrift: &Schrift, zeile: &Zeile, n: usize, text: &str) {
-        if n > self.zellen.len()
-            || self.zellen[..n].iter().any(|z| matches!(z, Zelle::Getippt(_) | Zelle::Weg))
-            || self.zellen.get(n) == Some(&Zelle::Dazu)
+        self.bereich_uebernehmen(schrift, zeile, 0, n, text);
+    }
+
+    /// Text für die Teile `von..bis` übernehmen; `false`, wenn er nicht aufgeht.
+    fn bereich_uebernehmen(&mut self, schrift: &Schrift, zeile: &Zeile, von: usize, bis: usize, text: &str) -> bool {
+        if bis > self.zellen.len()
+            || von >= bis
+            || self.zellen[von..bis].iter().any(|z| matches!(z, Zelle::Getippt(_) | Zelle::Weg))
+            || self.zellen[von] == Zelle::Dazu
+            || self.zellen.get(bis) == Some(&Zelle::Dazu)
         {
-            return;
+            return false;
         }
-        let Some(teil) = zeile.teil(0, n) else { return };
-        let Some(laeufe) = schrift.zuordnen(&teil, text) else { return };
+        let Some(teil) = zeile.teil(von, bis) else { return false };
+        let Some(laeufe) = schrift.zuordnen(&teil, text) else { return false };
         let zeichen: Vec<char> = text.chars().filter(|c| !c.is_whitespace()).collect();
-        if laeufe.len() != zeichen.len() || laeufe.iter().sum::<usize>() != n {
-            return;
+        if laeufe.len() != zeichen.len() || laeufe.iter().sum::<usize>() != bis - von {
+            return false;
         }
-        let mut zellen = Vec::with_capacity(self.zellen.len());
+        let mut zellen = self.zellen[..von].to_vec();
         for (c, l) in zeichen.into_iter().zip(laeufe) {
             // was die gelernte Schrift genauso liest, bleibt ein sicherer Vorschlag
             let start = zellen.len();
@@ -801,8 +864,9 @@ impl Eingabe {
             });
             zellen.extend(std::iter::repeat_n(Zelle::Dazu, l - 1));
         }
-        zellen.extend_from_slice(&self.zellen[n..]);
+        zellen.extend_from_slice(&self.zellen[bis..]);
         self.zellen = zellen;
+        true
     }
 
     /// Nach neuem Lesen: Was der Nutzer getippt oder markiert hat, bleibt (gleiche Zeile vorausgesetzt); nur noch
@@ -1747,6 +1811,13 @@ mod tests {
         let front = d.join("front.mp4");
         standvideo(&front, rgba, b, h, 15);
         let schriften = Schriften { tesseract: Some(t), ..Default::default() };
+        // Lernt der Leser aus der stimmigen Tesseract-Lesung, liest er das nächste Bild ohne Tesseract
+        let mut l = Leser::oeffnen(&front, &schriften).unwrap();
+        let (_, g) = l.lesen(0.0, None, &dc_ocr::OCR_REGION).unwrap();
+        assert!(g.tess_variante.is_some() && l.dazugelernt > 0, "{}", l.dazugelernt);
+        let (_, g) = l.lesen(1.0, None, &dc_ocr::OCR_REGION).unwrap();
+        assert_eq!(g.tess_variante, None, "mit der gelernten Schrift gelesen");
+        assert_eq!((g.lesung.lat, g.lesung.lon, g.lesung.kmh), (Some(51.5), Some(7.5), Some(43.0)));
         let ziel = d.join("ocr");
         let clip = OcrClip { pfad: front.clone(), dauer_s: 3.0, bezug_s: None, andere: vec![] };
         let lauf =
