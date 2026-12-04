@@ -6,7 +6,7 @@ Cloud-Sitzung trägt neue Aufgaben hier ein; der Desktop-Agent arbeitet sie ab.
 
 ## Für den Desktop-Agenten
 
-0. **Aktuell zuerst D-15** (Nachtest der Befunde aus D-13 mit derselben Karte).
+0. **Aktuell zuerst D-16** (Nachtest der Befunde aus D-11, D-12 und D-15).
 1. Erst den **Desktop-Test** nach `03-Testanleitung-Desktop.md`, falls es für den aktuellen Stand noch keinen
    Bericht unter `berichte/` gibt (Commit-Stand im Bericht vergleichen).
 2. Dann die **offenen Aufgaben** unten, von oben nach unten. Je Aufgabe: Status auf `in Arbeit` setzen, erledigen,
@@ -44,6 +44,7 @@ in der Tabelle mit „(Windows)“ ergänzen, z. B. „erledigt (Windows)“.
 | D-13 | erledigt (Befunde s. Bericht 2026-12-04-D-13) | **Zuerst (Sitzung mit der neuen Speicherkarte):** Karte einlesen/importieren, OCR mit Tesseract und gelernter Schrift an Kameras ohne eingebettetes GPS (VANTRUE, Pixelschrift), Nachtest der OCR-Korrekturen |
 | D-14 | erledigt (s. Bericht 2026-12-04-D-14) | Nur mit Zustimmung des Nutzers: OCR-Vergleich Tesseract gegen ocrs (Rust-OCR) an echten Einblendungen |
 | D-15 | erledigt (Befunde s. Bericht 2026-12-04-D-15) | **Zuerst:** Nachtest der Befunde aus D-13 (MPH, Dazulernen, Treppen-Spur, „W“, Abbrechen, Import neben der Vorschlagssuche) |
+| D-16 | offen | **Zuerst:** Nachtest der Befunde aus D-11, D-12, D-15 (OCR-Fehllesungen, Hupen, Tempolimits ohne Antwort, Export-Feld, Zeitversatz eintippen) |
 
 ### D-13 Neue Speicherkarte und OCR (vor allen anderen offenen Aufgaben)
 
@@ -98,6 +99,24 @@ zurücklegen (ohne Anlernen beginnen). Alte OCR-Ergebnisse in `~/.cache/dashcam-
 7. `cargo test --workspace` (Befund 6: `karten_erkennen` mit eingesteckter Karte).
 8. Bericht `berichte/<Datum>-D-15.md` (Regeln wie D-13: keine Koordinaten, Kennzeichen, Namen, Bildschirmfotos echter
    Aufnahmen).
+
+### D-16 Nachtest der Befunde aus D-11, D-12 und D-15
+
+Stand: neuester Commit auf `claude/sharp-cannon-pkzaun` (mindestens „D-11/D-12/D-15-Befunde …“). Regeln für den
+Bericht wie D-13.
+
+1. **OCR (D-15):** Die Datei mit den hellen Spiegelungen erneut mit „Ganze Fahrt lesen“ (ohne gelernte Schrift,
+   mit Tesseract): keine „7“ statt „1“ mehr, keine Sprünge > 180 km/h? Am Dateianfang kein doppeltes Tempo mehr?
+   Danach 20 Dateien wie in D-15: Zeit und Sprünge zählen.
+2. **Hupen (D-11):** Dieselbe Fahrt (Stimmen im Auto): Wie viele „Hupe oder Signalton“ jetzt (vorher 7 Fehlalarme)?
+   Wird eine echte Hupe (falls vorhanden) noch gefunden? Das Tonprofil wird beim ersten Öffnen neu berechnet.
+3. **Tempolimits (D-12):** Ohne Netz zu Overpass (z. B. `overpass-api.de` in `/etc/hosts` auf 127.0.0.1 – nur mit
+   Zustimmung; sonst überspringen): Erscheint nach wenigen Minuten „Tempolimits nicht verfügbar: …“ statt endlos
+   „0 von n“?
+4. **Videoexport (D-12):** Drei Perspektiven im Raster: Tempo/Uhrzeit und Strecke liegen jetzt im freien vierten
+   Feld, keine Perspektive wird verdeckt? Ist die Uhrzeit im Export noch 1 s vor der Kamera-Einblendung?
+5. **Zeitversatz eintippen (D-11/D-12):** Bitte genau beschreiben, was passiert (Menü schließt? Wert springt zurück?
+   Erst beim Schließen?) – die Ursache ließ sich in der Cloud nicht nachstellen.
 
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 

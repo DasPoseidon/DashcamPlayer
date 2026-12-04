@@ -90,7 +90,9 @@ impl Drop for TonSignale {
 fn profil_holen(video: &Path, ordner: Option<&Path>) -> Option<TonProfil> {
     let ablage = ordner.zip(dp_bibliothek::schluessel(video)).map(|(o, k)| o.join(format!("{k:016x}.json")));
     if let Some(a) = &ablage
-        && let Some(p) = std::fs::read_to_string(a).ok().and_then(|t| serde_json::from_str(&t).ok())
+        && let Some(p) = std::fs::read_to_string(a).ok().and_then(|t| serde_json::from_str::<TonProfil>(&t).ok())
+        // ältere Profile ohne Tonhöhe neu berechnen (sonst gelten Stimmen weiter als Hupe)
+        && (p.hz.len() == p.tonal.len() || p.tonal.is_empty())
     {
         return Some(p);
     }

@@ -83,6 +83,9 @@ impl Abruf {
         std::thread::spawn(move || {
             let mut alle = Vec::new();
             let (mut fehlend, mut letzter_fehler) = (0, String::new());
+            // antwortet der Dienst gar nicht (Zeitüberschreitung, keine Verbindung), die übrigen Zellen nicht auch
+            // noch minutenlang versuchen – sonst stünde die Anzeige ohne Fehler lange auf „0 von n“
+            let mut dienst_aus = false;
             let _ = tx.send(Meldung::Fortschritt(0, zellen.len()));
             nachricht();
             for (k, z) in zellen.iter().enumerate() {
@@ -90,6 +93,12 @@ impl Abruf {
                 let alt = datei.as_deref().and_then(gespeichert);
                 let text = match alt {
                     Some((t, true)) => t,
+                    // Dienst aus: ältere Fassung nehmen, sonst auslassen
+                    Some((t, false)) if dienst_aus => t,
+                    None if dienst_aus => {
+                        fehlend += 1;
+                        String::new()
+                    }
                     alt => {
                         let laden = || {
                             agent
@@ -100,8 +109,13 @@ impl Abruf {
                         // Einzelne Fehler nicht gleich aufgeben: bis zu dreimal mit wachsender Pause wiederholen – außer
                         // es gibt eine ältere Fassung (z. B. offline): dann gleich diese nehmen
                         let mut antwort = laden();
-                        for pause in WIEDERHOLEN_NACH {
-                            if antwort.is_ok() || alt.is_some() {
+                        for (n, pause) in WIEDERHOLEN_NACH.into_iter().enumerate() {
+                            if antwort.is_ok() || alt.is_some() || dienst_aus {
+                                break;
+                            }
+                            // überlastet (429/5xx): mehrmals; keine Antwort: nur ein zweites Mal
+                            let ueberlastet = matches!(antwort, Err(ureq::Error::StatusCode(_)));
+                            if !ueberlastet && n >= 1 {
                                 break;
                             }
                             std::thread::sleep(pause);
@@ -120,6 +134,7 @@ impl Abruf {
                             Err(_) if alt.is_some() => alt.map(|(t, _)| t).unwrap_or_default(),
                             Err(e) => {
                                 // diese Zelle auslassen, mit den übrigen weitermachen
+                                dienst_aus |= !matches!(e, ureq::Error::StatusCode(_));
                                 (fehlend, letzter_fehler) = (fehlend + 1, e.to_string());
                                 String::new()
                             }

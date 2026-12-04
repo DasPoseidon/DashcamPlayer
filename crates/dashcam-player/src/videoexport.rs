@@ -145,6 +145,21 @@ fn plaetze(anordnung: Anordnung, n: usize, breite: u32, hoehe: u32) -> Vec<Recht
     }
 }
 
+/// Freies Feld des Rasters (z. B. das vierte bei drei Perspektiven): Dort liegen die Einblendungen, statt ein Bild
+/// zu verdecken.
+fn freies_feld(anordnung: Anordnung, n: usize, breite: u32, hoehe: u32) -> Option<Rechteck> {
+    if anordnung != Anordnung::Raster || n < 2 {
+        return None;
+    }
+    let spalten = (n as f64).sqrt().ceil() as usize;
+    let zeilen = n.div_ceil(spalten);
+    if spalten * zeilen <= n {
+        return None;
+    }
+    let (zb, zh) = (breite as f32 / spalten as f32, hoehe as f32 / zeilen as f32);
+    Some(Rechteck::neu(zb * (spalten - 1) as f32, zh * (zeilen - 1) as f32, zb, zh))
+}
+
 fn rgba(c: Color32) -> Farbe {
     [c.r(), c.g(), c.b(), 255]
 }
@@ -220,10 +235,13 @@ impl Einblendung {
         i.checked_sub(1).map(|j| &self.gps[j]).filter(|p| t - p.t_s < 2.0).and_then(|p| p.kmh)
     }
 
-    pub fn zeichnen(&self, l: &mut Leinwand, t: f64) {
-        let (w, h) = (l.breite() as f32, l.hoehe() as f32);
-        let s = h / 720.0;
+    /// `feld`: freies Feld des Rasters ([`freies_feld`]) – sonst über das ganze Bild (unten links und rechts).
+    pub fn zeichnen(&self, l: &mut Leinwand, t: f64, feld: Option<Rechteck>) {
+        let (h_bild, s) = (l.hoehe() as f32, l.hoehe() as f32 / 720.0);
+        let f = feld.unwrap_or(Rechteck::neu(0.0, 0.0, l.breite() as f32, h_bild));
+        let (fx, fy, w, h) = (f.x, f.y, f.x + f.breite, f.y + f.hoehe);
         let rand = 18.0 * s;
+        let seite = 210.0 * s;
         let weiss = [255, 255, 255, 255];
 
         // unten links: Tempo und Uhrzeit
@@ -243,7 +261,11 @@ impl Einblendung {
             if let Some(z) = &zeit {
                 breite += Leinwand::text_breite(z, mittel) + if tempo.is_some() { 22.0 * s } else { 0.0 };
             }
-            let (x0, y0) = (rand, h - rand - kh);
+            let (x0, mut y0) = (fx + rand, h - rand - kh);
+            // passt es im freien Feld nicht neben die Strecke: darüber
+            if self.strecke && self.welt.len() >= 2 && x0 + breite > w - rand - seite - rand {
+                y0 = (h - rand - seite - rand - kh).max(fy + rand);
+            }
             l.rechteck_rund(Rechteck::neu(x0, y0, breite, kh), 12.0 * s, [0, 0, 0, 170]);
             let mitte = y0 + kh / 2.0;
             let mut x = x0 + innen;
@@ -258,7 +280,6 @@ impl Einblendung {
 
         // unten rechts: Strecke mit Tempo-Farben und Position
         if self.strecke && self.welt.len() >= 2 {
-            let seite = 210.0 * s;
             let (bx, by) = (w - rand - seite, h - rand - seite);
             l.rechteck_rund(Rechteck::neu(bx, by, seite, seite), 12.0 * s, [0, 0, 0, 150]);
             let innen = 16.0 * s;
@@ -542,7 +563,8 @@ impl Dialog {
                 }
             }
         }
-        self.einblendung.zeichnen(&mut l, t);
+        let feld = freies_feld(self.wahl.anordnung, g.len(), l.breite(), l.hoehe());
+        self.einblendung.zeichnen(&mut l, t, feld);
         let bild = egui::ColorImage::from_rgba_premultiplied([l.breite() as usize, l.hoehe() as usize], l.rgba());
         match &mut self.vorschau {
             Some(tex) => tex.set(bild, egui::TextureOptions::LINEAR),
@@ -583,6 +605,7 @@ impl Dialog {
         let g: Vec<Spur> = self.gewaehlt().into_iter().cloned().collect();
         let bilder_je_s = g.first().map_or(30.0, |s| s.bilder_je_s).clamp(5.0, 60.0);
         let plaetze = plaetze(self.wahl.anordnung, g.len(), b, h);
+        let feld = freies_feld(self.wahl.anordnung, g.len(), b, h);
         let (start_s, verpixeln) = (self.start_s, self.wahl.verpixeln);
         let quellen =
             g.into_iter().zip(plaetze).map(|(s, platz)| quellen_auftrag(s, platz, start_s, verpixeln, true)).collect();
@@ -600,7 +623,7 @@ impl Dialog {
             bis_s: self.bis_s,
             qualitaet: self.wahl.qualitaet,
             quellen,
-            einblendung: Some(Box::new(move |l, t| einblendung.zeichnen(l, t))),
+            einblendung: Some(Box::new(move |l, t| einblendung.zeichnen(l, t, feld))),
             ton,
         };
         self.ergebnis = None;
@@ -793,6 +816,15 @@ impl Dialog {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn freies_feld_im_raster() {
+        // drei Perspektiven: das vierte Feld (unten rechts) ist frei
+        assert_eq!(freies_feld(Anordnung::Raster, 3, 1280, 720), Some(Rechteck::neu(640.0, 360.0, 640.0, 360.0)));
+        assert_eq!(freies_feld(Anordnung::Raster, 4, 1280, 720), None);
+        assert_eq!(freies_feld(Anordnung::Raster, 1, 1280, 720), None);
+        assert_eq!(freies_feld(Anordnung::Hauptbild, 3, 1280, 720), None);
+    }
     use super::*;
 
     #[test]
