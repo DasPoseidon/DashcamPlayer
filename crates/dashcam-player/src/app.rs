@@ -2373,7 +2373,7 @@ impl App {
                     });
                     match &self.schriften.tesseract {
                         Some(t) => ui.label(RichText::new(tr.tf("Gefunden: {pfad}", &[("pfad", t.pfad().display().to_string())])).weak().small()),
-                        None => ui.label(RichText::new(tr.t("Nicht gefunden – unter Linux z. B. „sudo apt install tesseract-ocr“, unter Windows das Installationsprogramm der UB Mannheim; oder den Pfad angeben.")).color(crate::farben::fb(ui, crate::zeitleiste::ORANGE)).small()),
+                        None => ui.label(RichText::new(tr.t("Nicht gefunden – unter Linux z. B. „sudo apt install tesseract-ocr“, unter macOS „brew install tesseract“, unter Windows das Installationsprogramm der UB Mannheim; oder den Pfad angeben.")).color(crate::farben::fb(ui, crate::zeitleiste::ORANGE)).small()),
                     };
                 }
                 ui.add_space(8.0);
