@@ -745,6 +745,7 @@ pub struct OcrQuelle {
 /// gelegentlich „1“ als „7“ – gelernt, würde die Schrift das danach überall so lesen (Desktop-Test D-15). Lässt sich
 /// nicht Zeichen für Zeichen vergleichen (andere Zahl der Zeichen) und kennt die Schrift schon etwas: lieber nicht
 /// lernen.
+#[cfg_attr(not(feature = "ffmpeg"), allow(dead_code))]
 fn widerspricht(schrift: &Schrift, zeile: &Zeile, text: &str) -> bool {
     if schrift.muster.is_empty() {
         return false;
@@ -816,7 +817,6 @@ fn treppe_glaetten(punkte: &mut [dc_begleit::Punkt], zeiten: &[f64]) {
 
 #[cfg_attr(not(feature = "ffmpeg"), allow(dead_code))]
 /// Größte Lücke zwischen zwei Stufen, über die [`treppe_glaetten`] verschiebt.
-#[cfg_attr(not(feature = "ffmpeg"), allow(dead_code))]
 const TREPPE_LUECKE_BIS: f64 = 15.0;
 
 /// Text einer anderen Erkennung Wort für Wort den Wörtern der Zeile zuordnen (Wörter durch Leerzeichen getrennt):
