@@ -549,7 +549,10 @@ impl Leser {
                     if self.dazugelernt >= TESS_LERNEN_BIS {
                         break;
                     }
-                    if z.stimmigkeit(t).is_some_and(|(_, nein)| nein == 0) && self.schrift.lernen(z, t).is_ok() {
+                    if z.stimmigkeit(t).is_some_and(|(_, nein)| nein == 0)
+                        && !widerspricht(&self.schrift, z, t)
+                        && self.schrift.lernen(z, t).is_ok()
+                    {
                         self.dazugelernt += 1;
                         continue;
                     }
@@ -557,6 +560,7 @@ impl Leser {
                     for (von, bis, wort) in wortweise(z, t) {
                         if let Some(teil) = z.teil(von, bis)
                             && teil.stimmigkeit(&wort).is_some_and(|(_, nein)| nein == 0)
+                            && !widerspricht(&self.schrift, &teil, &wort)
                             && self.schrift.lernen(&teil, &wort).is_ok()
                         {
                             self.dazugelernt += 1;
@@ -737,33 +741,64 @@ pub struct OcrQuelle {
     pub erwartet_s: Option<f64>,
 }
 
+/// Widerspricht `text` (von Tesseract) dem, was die gelernte Schrift in der Zeile sicher liest? Tesseract liest
+/// gelegentlich „1“ als „7“ – gelernt, würde die Schrift das danach überall so lesen (Desktop-Test D-15). Lässt sich
+/// nicht Zeichen für Zeichen vergleichen (andere Zahl der Zeichen) und kennt die Schrift schon etwas: lieber nicht
+/// lernen.
+fn widerspricht(schrift: &Schrift, zeile: &Zeile, text: &str) -> bool {
+    if schrift.muster.is_empty() {
+        return false;
+    }
+    let gelesen: Vec<char> = schrift.lesen(zeile).0.chars().filter(|c| !c.is_whitespace()).collect();
+    let soll: Vec<char> = text.chars().filter(|c| !c.is_whitespace()).collect();
+    gelesen.len() != soll.len() || gelesen.iter().zip(&soll).any(|(g, s)| *g != '?' && g != s)
+}
+
 /// Manche Kameras erneuern die Position in der Einblendung nur alle paar Sekunden (die Uhrzeit jede Sekunde): Die
 /// Spur wird eine Treppe mit großen Sprüngen. Bleibt die Position typischerweise 3 Bilder und länger gleich, gilt
 /// jeweils der erste Punkt einer Stufe; die Punkte dazwischen werden linear zum Anfang der nächsten Stufe
 /// verschoben (nicht über Lücken von mehr als [`TREPPE_LUECKE_BIS`] s, die letzte Stufe bleibt).
 #[cfg_attr(not(feature = "ffmpeg"), allow(dead_code))]
 fn treppe_glaetten(punkte: &mut [dc_begleit::Punkt], zeiten: &[f64]) {
-    let mit_pos: Vec<usize> =
-        (0..punkte.len()).filter(|i| punkte[*i].lat.is_some() && punkte[*i].lon.is_some()).collect();
-    let pos = |i: usize| (punkte[i].lat, punkte[i].lon);
-    // Stufen: Anfang (Index in mit_pos) gleicher Positionen in Folge
-    let mut stufen: Vec<usize> = Vec::new();
-    for (k, &i) in mit_pos.iter().enumerate() {
-        if k == 0 || pos(i) != pos(mit_pos[k - 1]) {
-            stufen.push(k);
+    let stufen_von = |punkte: &[dc_begleit::Punkt]| {
+        let mit_pos: Vec<usize> =
+            (0..punkte.len()).filter(|i| punkte[*i].lat.is_some() && punkte[*i].lon.is_some()).collect();
+        // Stufen: Anfang (Index in mit_pos) gleicher Positionen in Folge
+        let mut stufen: Vec<usize> = Vec::new();
+        for (k, &i) in mit_pos.iter().enumerate() {
+            if k == 0 || (punkte[i].lat, punkte[i].lon) != (punkte[mit_pos[k - 1]].lat, punkte[mit_pos[k - 1]].lon) {
+                stufen.push(k);
+            }
         }
-    }
+        (mit_pos, stufen)
+    };
+    let (mit_pos, stufen) = stufen_von(punkte);
     if stufen.len() < 3 {
         return;
     }
     let mut laengen: Vec<usize> = stufen.windows(2).map(|w| w[1] - w[0]).collect();
     laengen.sort_unstable();
-    if laengen[laengen.len() / 2] < 3 {
+    let ueblich = laengen[laengen.len() / 2];
+    if ueblich < 3 {
         return;
     }
-    for w in stufen.windows(2) {
+    // eine einzelne abweichende Sekunde mitten in einer Treppe ist eine Fehllesung („1“ als „7“): verwerfen, statt sie
+    // auf die Nachbarsekunden zu verteilen
+    let mut grenzen = stufen.clone();
+    grenzen.push(mit_pos.len());
+    for w in grenzen.windows(2).skip(1) {
+        if w[1] - w[0] == 1 && w[1] < mit_pos.len() {
+            let i = mit_pos[w[0]];
+            punkte[i].lat = None;
+            punkte[i].lon = None;
+        }
+    }
+    let (mit_pos, stufen) = stufen_von(punkte);
+    for (n, w) in stufen.windows(2).enumerate() {
         let (a, b) = (mit_pos[w[0]], mit_pos[w[1]]);
-        let (ta, tb) = (zeiten[a], zeiten[b]);
+        let tb = zeiten[b];
+        // die erste Stufe ist am Dateianfang meist angeschnitten: mit der üblichen Länge rechnen
+        let ta = if n == 0 { zeiten[a].min(tb - ueblich as f64) } else { zeiten[a] };
         if tb - ta > TREPPE_LUECKE_BIS || tb <= ta {
             continue;
         }
@@ -771,7 +806,7 @@ fn treppe_glaetten(punkte: &mut [dc_begleit::Punkt], zeiten: &[f64]) {
         else {
             continue;
         };
-        for &i in &mit_pos[w[0] + 1..w[1]] {
+        for &i in &mit_pos[w[0]..w[1]] {
             let f = (zeiten[i] - ta) / (tb - ta);
             punkte[i].lat = Some(((la0 + (la1 - la0) * f) * 1e6).round() / 1e6);
             punkte[i].lon = Some(((lo0 + (lo1 - lo0) * f) * 1e6).round() / 1e6);
@@ -779,6 +814,7 @@ fn treppe_glaetten(punkte: &mut [dc_begleit::Punkt], zeiten: &[f64]) {
     }
 }
 
+#[cfg_attr(not(feature = "ffmpeg"), allow(dead_code))]
 /// Größte Lücke zwischen zwei Stufen, über die [`treppe_glaetten`] verschiebt.
 #[cfg_attr(not(feature = "ffmpeg"), allow(dead_code))]
 const TREPPE_LUECKE_BIS: f64 = 15.0;
@@ -2149,6 +2185,16 @@ mod tests {
         let lat: Vec<f64> = punkte.iter().map(|p| p.lat.unwrap()).collect();
         assert_eq!(lat[0..6], [50.0, 50.002, 50.004, 50.006, 50.008, 50.01]);
         assert_eq!(lat[10..15], [50.02; 5], "letzte Stufe bleibt");
+        // angeschnittene erste Stufe (2 s) und eine einzelne Fehllesung in der zweiten Stufe
+        let roh: Vec<f64> = (3..33).map(|i| if i == 7 { 57.0 } else { 50.0 + (i / 5) as f64 * 0.01 }).collect();
+        let zeiten: Vec<f64> = (0..30).map(f64::from).collect();
+        let mut punkte: Vec<_> = roh.iter().map(|l| p(*l)).collect();
+        treppe_glaetten(&mut punkte, &zeiten);
+        let lat: Vec<Option<f64>> = punkte.iter().map(|p| p.lat).collect();
+        assert_eq!(lat[0..3], [Some(50.006), Some(50.008), Some(50.01)], "Anfang mit üblicher Stufenlänge");
+        assert_eq!(lat[4], None, "Fehllesung verworfen");
+        let werte: Vec<f64> = lat.iter().flatten().copied().collect();
+        assert!(werte.windows(2).all(|w| w[1] >= w[0]) && werte.iter().all(|l| *l < 50.1), "{werte:?}");
         // Position jede Sekunde neu: unverändert
         let mut fein: Vec<_> = (0..15).map(|i| p(50.0 + f64::from(i) * 0.001)).collect();
         let vorher = fein.clone();
