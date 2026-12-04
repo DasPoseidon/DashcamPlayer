@@ -805,6 +805,29 @@ impl Eingabe {
         self.zellen = zellen;
     }
 
+    /// Nach neuem Lesen: Was der Nutzer getippt oder markiert hat, bleibt (gleiche Zeile vorausgesetzt); nur noch
+    /// unbekannte Zeichen übernehmen die neuen Vorschläge. Ohne Getipptes gilt die neue Eingabe.
+    fn mischen(&self, neu: Eingabe) -> Eingabe {
+        if neu.zellen.len() != self.zellen.len() {
+            return neu;
+        }
+        if !self.zellen.iter().any(|z| matches!(z, Zelle::Getippt(_) | Zelle::Weg)) {
+            return Eingabe { auswahl: self.auswahl, ..neu };
+        }
+        let mut zellen = self.zellen.clone();
+        for i in 0..zellen.len() {
+            let einzeln = |zs: &[Zelle]| zs.get(i + 1) != Some(&Zelle::Dazu);
+            if matches!(zellen[i], Zelle::Offen | Zelle::Geraten(_))
+                && matches!(neu.zellen[i], Zelle::Vorschlag(_) | Zelle::Geraten(_))
+                && einzeln(&zellen)
+                && einzeln(&neu.zellen)
+            {
+                zellen[i] = neu.zellen[i];
+            }
+        }
+        Eingabe { zellen, auswahl: self.auswahl }
+    }
+
     /// Je Zeichen: erste Zelle und Zahl der Zellen.
     fn laeufe(&self) -> Vec<(usize, usize)> {
         let mut aus: Vec<(usize, usize)> = Vec::new();
@@ -999,11 +1022,8 @@ impl Dialog {
             self.texturen = vec![None; g.zeilen.len()];
             self.eingaben = neu;
         } else {
-            for (e, mut n) in self.eingaben.iter_mut().zip(neu) {
-                if n.zellen.len() == e.zellen.len() {
-                    n.auswahl = e.auswahl;
-                }
-                *e = n;
+            for (e, n) in self.eingaben.iter_mut().zip(neu) {
+                *e = e.mischen(n);
             }
         }
         self.gelesen = Some(g);
@@ -1187,6 +1207,7 @@ impl Dialog {
         #[cfg_attr(not(feature = "ffmpeg"), allow(unused_mut))]
         let mut wunsch = None;
         let mut lernen: Option<usize> = None;
+        let mut alle_lernen = false;
         let mut neuer_bereich: Option<Option<Bereich>> = None;
         if self.bild.is_none() && !quellen.is_empty() {
             self.neu_lesen(quellen, schriften, region);
@@ -1303,6 +1324,9 @@ impl Dialog {
                         lernen = Some(i);
                     }
                 }
+                if self.eingaben.len() > 1 && ui.button(tr.t("Alle Zeilen lernen")).on_hover_text(tr.t("Lernt alle Zeilen mit dem, was getippt, grün oder orange darunter steht.")).clicked() {
+                    alle_lernen = true;
+                }
                 if let Some((m, fehler)) = &self.meldung {
                     let farbe = if *fehler { crate::zeitleiste::ROT } else { crate::zeitleiste::GRUEN };
                     ui.label(RichText::new(m).color(crate::farben::fb(ui, farbe)));
@@ -1409,7 +1433,11 @@ impl Dialog {
             });
         self.offen = offen;
         if let Some(i) = lernen {
-            self.lernen(i, tr, schriften, region);
+            self.lernen(&[i], tr, schriften, region);
+        }
+        if alle_lernen {
+            let alle: Vec<usize> = (0..self.eingaben.len()).collect();
+            self.lernen(&alle, tr, schriften, region);
         }
         if let (Some(neu), Some((_, b, h))) = (neuer_bereich, &self.bild) {
             schriften.bereich_setzen(*b, *h, neu);
@@ -1422,25 +1450,31 @@ impl Dialog {
     }
 
     /// Zeile `i` mit der Eingabe lernen, speichern und das Bild neu lesen.
-    fn lernen(&mut self, i: usize, tr: &Uebersetzer, schriften: &mut Schriften, region: &Region) {
-        let (Some(g), Some((_, b, h)), Some(eingabe)) = (&self.gelesen, &self.bild, self.eingaben.get(i)) else {
-            return;
-        };
-        let Some((zeile, _)) = g.zeilen.get(i) else { return };
-        let Some((v, text)) = eingabe.zum_lernen(zeile) else { return };
-        if text.chars().all(|c| c == '?') {
+    fn lernen(&mut self, zeilen: &[usize], tr: &Uebersetzer, schriften: &mut Schriften, region: &Region) {
+        let (Some(g), Some((_, b, h))) = (&self.gelesen, &self.bild) else { return };
+        let (b, h) = (*b, *h);
+        let mut s = schriften.fuer(b, h);
+        let mut neu = 0;
+        let mut etwas = false;
+        for &i in zeilen {
+            let (Some(eingabe), Some((zeile, _))) = (self.eingaben.get(i), g.zeilen.get(i)) else { continue };
+            let Some((v, text)) = eingabe.zum_lernen(zeile) else { continue };
+            if text.chars().all(|c| c == '?') {
+                continue;
+            }
+            etwas = true;
+            match s.lernen(&v, &text) {
+                Ok(n) => neu += n,
+                Err(e) => {
+                    self.meldung = Some((e, true));
+                    return;
+                }
+            }
+        }
+        if !etwas {
             self.meldung = Some((tr.t("Noch nichts eingetippt – erst die Zeichen der Zeile eintippen.").into(), true));
             return;
         }
-        let (b, h) = (*b, *h);
-        let mut s = schriften.fuer(b, h);
-        let neu = match s.lernen(&v, &text) {
-            Ok(n) => n,
-            Err(e) => {
-                self.meldung = Some((e, true));
-                return;
-            }
-        };
         schriften.setzen(b, h, s);
         self.meldung = Some(match schriften.speichern() {
             Ok(()) => (tr.tn("{n} Muster gelernt", "{n} Muster gelernt", neu), false),
@@ -1835,6 +1869,23 @@ mod tests {
             e.uebernehmen(&leer, z, text);
             assert!(e.zellen.iter().any(|c| matches!(c, Zelle::Geraten(_))));
         }
+    }
+
+    #[test]
+    fn getipptes_bleibt_beim_neuen_lesen() {
+        use Zelle::*;
+        let alt = Eingabe { zellen: vec![Getippt('1'), Offen, Offen, Dazu, Weg], auswahl: 2 };
+        let neu =
+            Eingabe { zellen: vec![Vorschlag('7'), Vorschlag('2'), Vorschlag('3'), Vorschlag('4'), Offen], auswahl: 0 };
+        let m = alt.mischen(neu.clone());
+        // Getipptes und Markiertes bleibt; „?“ übernimmt den Vorschlag, außer das Zeichen besteht aus mehreren Teilen
+        assert_eq!(m.zellen, vec![Getippt('1'), Vorschlag('2'), Offen, Dazu, Weg]);
+        assert_eq!(m.auswahl, 2);
+        // ohne Getipptes gilt das Neue
+        let m = Eingabe { zellen: vec![Offen; 5], auswahl: 3 }.mischen(neu.clone());
+        assert_eq!((m.zellen, m.auswahl), (neu.zellen.clone(), 3));
+        // andere Zeile (andere Länge): das Neue
+        assert_eq!(Eingabe { zellen: vec![Getippt('1')], auswahl: 0 }.mischen(neu.clone()), neu);
     }
 
     #[test]

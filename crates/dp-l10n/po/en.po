@@ -1957,3 +1957,9 @@ msgstr "Found: {pfad}"
 
 msgid "Nicht gefunden – unter Linux z. B. „sudo apt install tesseract-ocr“, unter Windows das Installationsprogramm der UB Mannheim; oder den Pfad angeben."
 msgstr "Not found – on Linux e.g. “sudo apt install tesseract-ocr”, on Windows the installer from UB Mannheim; or enter the path."
+
+msgid "Alle Zeilen lernen"
+msgstr "Learn all lines"
+
+msgid "Lernt alle Zeilen mit dem, was getippt, grün oder orange darunter steht."
+msgstr "Learns all lines with what is typed, green or orange below them."
