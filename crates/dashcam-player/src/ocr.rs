@@ -432,14 +432,22 @@ struct Leser {
     bilder: usize,
     /// Bildgröße beim Lesen.
     masse: (u32, u32),
-    /// Zeilen, die der Lauf aus stimmigen Tesseract-Lesungen in die Schrift übernommen hat ([`TESS_LERNEN_BIS`]).
+    /// Zeilen, die der Lauf aus stimmigen Tesseract-Lesungen oder der Uhrzeit in die Schrift übernommen hat
+    /// ([`TESS_LERNEN_BIS`]).
     dazugelernt: usize,
+    /// Beginn der Datei laut Bibliothek: Uhrzeit, die die Einblendung ungefähr zeigt ([`Leser::zeit_lernen`]).
+    bezug_s: Option<f64>,
 }
 
 /// So viele Zeilen übernimmt ein Lauf aus Tesseract in die (nicht gespeicherte) Schrift: Danach liest er die
 /// meisten Bilder ohne Tesseract – viel schneller.
 #[cfg(feature = "ffmpeg")]
 const TESS_LERNEN_BIS: usize = 20;
+
+/// So viele Zeichen von Datum und Uhrzeit muss die Schrift schon richtig lesen, bevor der Lauf die übrigen aus der
+/// Zeit der Datei dazulernt.
+#[cfg(feature = "ffmpeg")]
+const ZEIT_LERNEN_AB: usize = 6;
 
 /// Findet Tesseract in so vielen Bildern einer Datei in Folge nichts, versucht der Lauf es nur noch in jedem
 /// [`TESS_SELTEN`]-ten Bild (Perspektive ohne Einblendung, Nachtbild) – spart den Großteil der Rechenzeit.
@@ -469,8 +477,51 @@ impl Leser {
             bilder: 0,
             masse: (i.breite, i.hoehe),
             dazugelernt: 0,
+            bezug_s: None,
             dekoder: d,
         })
+    }
+
+    /// Fehlen der gelernten Schrift noch Ziffern, Datum und Uhrzeit am Zeilenanfang aus der Zeit der Datei
+    /// dazulernen ([`zeit_vorschlag`]) – die Sekunden laufen in einer Minute alle Ziffern durch. Nur, wenn alle
+    /// Zeichen, die die Schrift schon kennt (mindestens [`ZEIT_LERNEN_AB`]), richtig gelesen sind; sonst zeigt die
+    /// Kamera eine andere Zeit (Zeitzone). Unbekannte Ziffern liest die Schrift als „?“ oder als ähnliche bekannte
+    /// („3“ als „8“) – das ist dort kein Widerspruch. `true`, wenn etwas gelernt wurde.
+    fn zeit_lernen(&mut self, g: &Gelesen, zeit_s: f64) -> bool {
+        let Some(bezug) = self.bezug_s else { return false };
+        if self.schrift.muster.is_empty() || self.dazugelernt >= TESS_LERNEN_BIS {
+            return false;
+        }
+        // schnell: kennt die Schrift schon alle Zeichen der erwarteten Zeit, gibt es nichts zu lernen
+        let kennt = |c: char| c.is_whitespace() || self.schrift.muster.contains_key(&c);
+        if zeit_texte(bezug + zeit_s).iter().all(|t| t.chars().all(kennt)) {
+            return false;
+        }
+        let mut gelernt = false;
+        for (z, _) in &g.zeilen {
+            let Some((n, vorschlag)) = zeit_vorschlag(z, bezug + zeit_s) else { continue };
+            let Some(teil) = z.teil(0, n) else { continue };
+            let gelesen: Vec<char> = self.schrift.lesen(&teil).0.chars().filter(|c| !c.is_whitespace()).collect();
+            let soll: Vec<char> = vorschlag.chars().filter(|c| !c.is_whitespace()).collect();
+            let richtig = gelesen.iter().zip(&soll).filter(|(g, s)| g == s).count();
+            let neu = soll.iter().filter(|c| !self.schrift.muster.contains_key(c)).count();
+            if gelesen.len() != soll.len()
+                || richtig < ZEIT_LERNEN_AB
+                || neu == 0
+                || gelesen.iter().zip(&soll).any(|(g, s)| g != s && self.schrift.muster.contains_key(s))
+            {
+                continue;
+            }
+            // die Stunde nie: eine andere Zeitzone verschiebt nur sie (Minuten und Sekunden passen trotzdem)
+            let stunde = vorschlag.len() - 8;
+            let lern: String =
+                vorschlag.char_indices().map(|(i, c)| if i == stunde || i == stunde + 1 { '?' } else { c }).collect();
+            if self.schrift.lernen(&teil, &lern).is_ok() {
+                self.dazugelernt += 1;
+                gelernt = true;
+            }
+        }
+        gelernt
     }
 
     /// Bild bei `t` lesen: (Zeit des Bildes, Ergebnis).
@@ -483,7 +534,10 @@ impl Leser {
         let tess = self.tesseract.as_ref().filter(|_| !selten).map(|t| (t, self.variante));
         let (b, h) = (bild.breite as usize, bild.hoehe as usize);
         let versucht = tess.is_some();
-        let g = bild_lesen(&bild.rgba, b, h, &self.schrift, art, region, self.bereich, tess);
+        let mut g = bild_lesen(&bild.rgba, b, h, &self.schrift, art, region, self.bereich, tess);
+        if self.zeit_lernen(&g, bild.zeit_s) {
+            g = bild_lesen(&bild.rgba, b, h, &self.schrift, art, region, self.bereich, None);
+        }
         if g.tess_variante.is_some() {
             self.variante = g.tess_variante;
             self.leer_in_folge = 0;
@@ -558,6 +612,7 @@ impl Lauf {
                 let mut zeiten = Vec::new();
                 match Leser::oeffnen(&pfad, &schriften) {
                     Ok(mut haupt) => {
+                        haupt.bezug_s = bezug_s;
                         // andere Perspektiven erst bei Bedarf öffnen (None = noch nicht versucht)
                         let mut weitere: Vec<Option<Option<Leser>>> = andere.iter().map(|_| None).collect();
                         let mut t = 0.0;
@@ -572,6 +627,7 @@ impl Lauf {
                                         Leser::oeffnen(p, &schriften)
                                             .ok()
                                             .filter(|l| !l.schrift.muster.is_empty() || l.tesseract.is_some())
+                                            .map(|l| Leser { bezug_s, ..l })
                                     });
                                     if let Some(l) = l
                                         && let Some(g2) = l.lesen(t, None, &region).filter(|(_, g)| werte(g))
@@ -1817,6 +1873,40 @@ mod tests {
             k.bild(&l).unwrap();
         }
         k.abschliessen().unwrap();
+    }
+
+    #[cfg(feature = "ffmpeg")]
+    #[test]
+    fn fehlende_ziffern_aus_der_uhrzeit_dazulernen() {
+        let d = std::env::temp_dir().join(format!("dp-ocr-zeit-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let (b, h) = (1280u32, 720u32);
+        // die „6“ kommt auch in den Minuten vor (die Stunde lernt der Lauf nicht)
+        let rgba = beispiel::bild(&["08/01/2022 16:36:13", "N51300000E007300000 043KM/H"], b as usize, h as usize, 5);
+        // gelernt ohne „3“ und „6“: Position und Tempo bleiben unvollständig
+        let g = bild_lesen(&rgba, b as usize, h as usize, &Schrift::default(), None, &dc_ocr::OCR_REGION, None, None);
+        let mut sch = Schrift::default();
+        for ((z, _), t) in g.zeilen.iter().zip(["08/01/2022 1?:??:1?", "N51?00000E007?00000 04?KM/H"]) {
+            sch.lernen(z, t).unwrap();
+        }
+        let video = d.join("clip.mp4");
+        standvideo(&video, rgba, b, h, 5);
+        let mut schriften = Schriften::default();
+        schriften.setzen(b, h, sch);
+        let mut l = Leser::oeffnen(&video, &schriften).unwrap();
+        let (_, g) = l.lesen(0.0, None, &dc_ocr::OCR_REGION).unwrap();
+        assert_eq!((g.lesung.lat, l.dazugelernt), (None, 0), "ohne Zeit der Datei nichts dazugelernt");
+        // eine andere Uhrzeit (Zeitzone): die bekannten Zeichen passen nicht – nichts lernen
+        l.bezug_s = Some(1_641_659_773.0 + 3600.0);
+        let (_, g) = l.lesen(0.0, None, &dc_ocr::OCR_REGION).unwrap();
+        assert_eq!((g.lesung.lat, l.dazugelernt), (None, 0));
+        // die Einblendung zeigt die Zeit der Datei: „3“ und „6“ aus der Uhrzeit, danach ist alles lesbar
+        l.bezug_s = Some(1_641_659_773.0);
+        let (_, g) = l.lesen(0.0, None, &dc_ocr::OCR_REGION).unwrap();
+        assert_eq!(l.dazugelernt, 1);
+        assert_eq!(l.schrift.muster.len(), 16, "„3“ und „6“ dazu");
+        assert_eq!((g.lesung.lat, g.lesung.lon, g.lesung.kmh), (Some(51.5), Some(7.5), Some(43.0)));
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[cfg(feature = "ffmpeg")]
