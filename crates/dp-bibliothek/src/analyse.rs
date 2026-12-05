@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 /// Steigt, wenn sich die Auswertung verbessert – ältere Einträge im Zwischenspeicher werden dann neu gerechnet.
-pub const AUSWERTER_VERSION: u32 = 8;
+pub const AUSWERTER_VERSION: u32 = 9;
 
 /// Werte für die Einblendung über dem Video (HUD), höchstens 5 je Sekunde.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

@@ -144,6 +144,11 @@ Bericht wie D-13.
     Karte ansehen (Lücke, Sprünge?) und im Bericht ohne Koordinaten beschreiben.
 14. **Klick ins Video:** Ein Klick in eine Perspektive (und in eine Kachel im Vergleich) hält an bzw. spielt weiter;
     Doppelklick maximiert weiterhin, Ziehen im gezoomten Bild verschiebt, ohne anzuhalten.
+15. **Vantrue E2 (GPS eingebettet):** Die E2 speichert GPS und G-Sensor in der Datei (eigener freeGPS-Aufbau mit
+    NMEA-Satz), bisher galt sie als „ohne GPS“. Einen Ordner mit E2-Aufnahmen einlesen: „GPS: eingebettet (Novatek)“,
+    Spur, Tempo und lila G-Kurve ohne OCR? Stimmt das Tempo mit der Einblendung überein? Aufnahmen ohne GPS-Fix
+    (Tiefgarage, Kaltstart) und Parkmodus-Aufnahmen ansehen. Die GPS-Zeit ist UTC – passt die Uhrzeit der Fahrten
+    zur Kamerauhr bzw. zur Zeitzone im Profil?
 
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 
