@@ -64,7 +64,14 @@ pub fn planen(bib: &Bibliothek, fahrt: &Fahrt, von_s: f64, bis_s: f64) -> Vec<Pl
 pub fn dateiname(fahrt: &Fahrt, von_s: f64, rolle: Rolle) -> String {
     dateiname_aus(
         VORLAGE,
-        &Namensfelder { beginn_s: fahrt.start_s + von_s, rolle, ort: None, grund: None, text: None, original: None },
+        &Namensfelder {
+            beginn_s: fahrt.start_s + von_s,
+            rolle,
+            ort: None,
+            ort_unbekannt: None,
+            text: None,
+            original: None,
+        },
     )
 }
 
@@ -72,7 +79,10 @@ pub fn dateiname(fahrt: &Fahrt, von_s: f64, rolle: Rolle) -> String {
 pub const VORLAGE: &str = "{datum}_{zeit}_{perspektive}";
 
 /// Platzhalter der Vorlage.
-pub const PLATZHALTER: [&str; 7] = ["{datum}", "{zeit}", "{perspektive}", "{ort}", "{grund}", "{text}", "{original}"];
+pub const PLATZHALTER: [&str; 6] = ["{datum}", "{zeit}", "{perspektive}", "{ort}", "{text}", "{original}"];
+
+/// Standard für einen unbekannten Ort.
+pub const ORT_UNBEKANNT: &str = "?";
 
 /// Andere Schreibweisen von `{original}`.
 const ORIGINAL_AUCH: [&str; 2] = ["{Original Dateiname}", "{original dateiname}"];
@@ -84,8 +94,8 @@ pub struct Namensfelder<'a> {
     pub rolle: Rolle,
     /// Ort am Beginn (aus der Offline-Karte), falls bekannt.
     pub ort: Option<&'a str>,
-    /// Grund der Nachsicherung, falls angegeben.
-    pub grund: Option<&'a str>,
+    /// Statt eines unbekannten Orts (z. B. „?“); `None`: der Platzhalter fällt weg.
+    pub ort_unbekannt: Option<&'a str>,
     /// Freier Text (z. B. was im Clip passiert); behält Leerzeichen.
     pub text: Option<&'a str>,
     /// Name der ersten Originaldatei der Perspektive im Ausschnitt, ohne Endung.
@@ -93,8 +103,9 @@ pub struct Namensfelder<'a> {
 }
 
 /// Dateiname aus einer Vorlage (L-13.4). Platzhalter: `{datum}` (JJJJ-MM-TT), `{zeit}` (hh-mm-ss),
-/// `{perspektive}`, `{ort}`, `{grund}`, `{text}` (freier Text, behält Leerzeichen), `{original}` (Name der ersten
-/// Originaldatei ohne Endung, auch `{Original Dateiname}`). Werte bestehen nur aus Buchstaben, Ziffern und „-“; was in Dateinamen stört
+/// `{perspektive}`, `{ort}`, `{text}` (freier Text, behält Leerzeichen), `{original}` (Name der ersten
+/// Originaldatei ohne Endung, auch `{Original Dateiname}`). Ist der Ort unbekannt, steht dort `ort_unbekannt`
+/// (Standard „?“; unter Windows als „？“, weil „?“ dort nicht erlaubt ist). Werte bestehen nur aus Buchstaben, Ziffern und „-“; was in Dateinamen stört
 /// (`/ \ : * ? " < > |`, Steuerzeichen), wird zu „-“. Fehlt ein Wert, fällt der Platzhalter samt doppeltem Trenner
 /// weg. Immer mit Endung `.mp4`.
 pub fn dateiname_aus(vorlage: &str, f: &Namensfelder) -> String {
@@ -118,16 +129,25 @@ pub fn dateiname_aus(vorlage: &str, f: &Namensfelder) -> String {
         ("{datum}", datum),
         ("{zeit}", uhr),
         ("{perspektive}", wert(f.rolle.name())),
-        ("{ort}", f.ort.map(wert).unwrap_or_default()),
-        ("{grund}", f.grund.map(wert).unwrap_or_default()),
+        ("{ort}", f.ort.map(wert).or_else(|| f.ort_unbekannt.map(|t| t.trim().to_owned())).unwrap_or_default()),
+        // aus älteren Vorlagen (Nachsichern gibt es nicht mehr)
+        ("{grund}", String::new()),
         ("{text}", f.text.map(|t| t.trim().to_owned()).unwrap_or_default()),
         ("{original}", f.original.map(|t| t.trim().to_owned()).unwrap_or_default()),
     ] {
         name = name.replace(p, &w);
     }
     // störende Zeichen, dann doppelte Trenner und Trenner am Rand weg
-    let name: String =
-        name.chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '-' } else { c }).collect();
+    let name: String = name
+        .chars()
+        .map(|c| match c {
+            // „?“ ist nur unter Windows verboten – dort das gleich aussehende breite Fragezeichen
+            '?' if cfg!(windows) => '？',
+            '?' => '?',
+            c if c.is_control() || "/\\:*\"<>|".contains(c) => '-',
+            c => c,
+        })
+        .collect();
     let mut sauber = String::new();
     for c in name.chars() {
         let trenner = |c: char| c == '_' || c == '-' || c == ' ';
@@ -297,38 +317,45 @@ mod tests {
         let (_, f) = fahrt();
         assert_eq!(dateiname(&f, 10.0, Rolle::SaeuleLinks), "2026-11-28_17-41-13_Säule-links.mp4");
         // Vorlagen
-        let felder = |ort, grund| Namensfelder {
+        let felder = |ort| Namensfelder {
             beginn_s: f.start_s + 10.0,
             rolle: Rolle::Front,
             ort,
-            grund,
+            ort_unbekannt: None,
             text: None,
             original: None,
         };
         assert_eq!(
-            dateiname_aus("{datum}_{ort}_{perspektive}", &felder(Some("Söflingen, Ulm"), None)),
+            dateiname_aus("{datum}_{ort}_{perspektive}", &felder(Some("Söflingen, Ulm"))),
             "2026-11-28_Söflingen-Ulm_Front.mp4"
         );
         // fehlender Ort: kein doppelter Trenner, kein Trenner am Ende
-        assert_eq!(dateiname_aus("{datum}_{ort}_{perspektive}", &felder(None, None)), "2026-11-28_Front.mp4");
-        assert_eq!(
-            dateiname_aus("{grund} {zeit}_{ort}", &felder(None, Some("Beinahe-Unfall!"))),
-            "Beinahe-Unfall 17-41-13.mp4"
-        );
+        assert_eq!(dateiname_aus("{datum}_{ort}_{perspektive}", &felder(None)), "2026-11-28_Front.mp4");
+        // {grund} aus älteren Vorlagen fällt weg
+        assert_eq!(dateiname_aus("{grund} {zeit}_{ort}", &felder(None)), "17-41-13.mp4");
         // störende Zeichen, Endung schon in der Vorlage, leer
-        assert_eq!(dateiname_aus("a/b:c?{zeit}.mp4", &felder(None, None)), "a-b-c-17-41-13.mp4");
-        assert_eq!(dateiname_aus("{ort}", &felder(None, None)), "Zuschnitt.mp4");
-        let mit_text = Namensfelder { text: Some(" Rot über Kreuzung: A7 "), ..felder(None, None) };
+        let frage = if cfg!(windows) { "？" } else { "?" };
+        assert_eq!(dateiname_aus("a/b:c*{zeit}.mp4", &felder(None)), "a-b-c-17-41-13.mp4");
+        assert_eq!(dateiname_aus("a?{zeit}", &felder(None)), format!("a{frage}17-41-13.mp4"));
+        // unbekannter Ort: Ersatz (Standard „?“) statt Weglassen; ein bekannter Ort bleibt
+        let unbekannt = Namensfelder { ort_unbekannt: Some(ORT_UNBEKANNT), ..felder(None) };
+        assert_eq!(dateiname_aus("{datum}_{ort}_{perspektive}", &unbekannt), format!("2026-11-28_{frage}_Front.mp4"));
+        let eigener = Namensfelder { ort_unbekannt: Some("Ort unbekannt"), ..felder(None) };
+        assert_eq!(dateiname_aus("{ort}_{zeit}", &eigener), "Ort unbekannt_17-41-13.mp4");
+        let bekannt = Namensfelder { ort: Some("Ulm"), ..unbekannt };
+        assert_eq!(dateiname_aus("{ort}", &bekannt), "Ulm.mp4");
+        assert_eq!(dateiname_aus("{ort}", &felder(None)), "Zuschnitt.mp4");
+        let mit_text = Namensfelder { text: Some(" Rot über Kreuzung: A7 "), ..felder(None) };
         assert_eq!(
             dateiname_aus("{datum}_{text}_{perspektive}", &mit_text),
             "2026-11-28_Rot über Kreuzung-A7_Front.mp4"
         );
-        assert_eq!(dateiname_aus(VORLAGE, &felder(None, None)), dateiname(&f, 10.0, Rolle::Front));
+        assert_eq!(dateiname_aus(VORLAGE, &felder(None)), dateiname(&f, 10.0, Rolle::Front));
         // Name der Originaldatei, auch in der langen Schreibweise; fehlt er, fällt er weg
-        let mit_original = Namensfelder { original: Some("20261128174103_000123A"), ..felder(None, None) };
+        let mit_original = Namensfelder { original: Some("20261128174103_000123A"), ..felder(None) };
         assert_eq!(dateiname_aus("{original}_{perspektive}", &mit_original), "20261128174103_000123A_Front.mp4");
         assert_eq!(dateiname_aus("{Original Dateiname}", &mit_original), "20261128174103_000123A.mp4");
-        assert_eq!(dateiname_aus("{datum}_{original}", &felder(None, None)), "2026-11-28.mp4");
+        assert_eq!(dateiname_aus("{datum}_{original}", &felder(None)), "2026-11-28.mp4");
         let b = begleitdatei(&f, 10.0, 5.0, "x.mp4").unwrap();
         assert_eq!(b.points.len(), 6);
         assert_eq!(b.points[0].time.as_deref(), Some("2000-01-01T00:00:00.000"));

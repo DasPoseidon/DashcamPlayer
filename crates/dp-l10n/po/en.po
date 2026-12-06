@@ -1560,12 +1560,12 @@ msgstr "mirrored"
 msgid "eingelesen: {a}"
 msgstr "in library: {a}"
 
-# Vorschläge zum Nachsichern (L-2.6)
-msgid "Beim Durchsehen einer Speicherkarte Stellen zum Nachsichern vorschlagen"
-msgstr "Suggest moments to save when browsing a memory card"
+# Vorschläge auffälliger Stellen (L-2.6)
+msgid "Beim Durchsehen einer Speicherkarte auffällige Stellen vorschlagen"
+msgstr "Suggest notable moments when browsing a memory card"
 
-msgid "Vorschläge zum Nachsichern"
-msgstr "Suggestions to save"
+msgid "Auffällige Stellen"
+msgstr "Notable moments"
 
 msgid "Auffällige Stellen der Telemetrie in ungesicherten Aufnahmen – die überschreibt die Kamera irgendwann."
 msgstr "Notable moments in the telemetry of unsaved recordings – the camera will overwrite these eventually."
@@ -1579,8 +1579,8 @@ msgstr "No notable moments in unsaved recordings."
 msgid "Ansehen"
 msgstr "View"
 
-msgid "Karte durchsehen, an die Stelle springen und In/Out setzen – dann „Zuschnitt …“ zum Nachsichern."
-msgstr "Browse the card, jump to the moment and set In/Out – then “Cut …” to save it."
+msgid "Karte durchsehen, an die Stelle springen und In/Out setzen – dann „Zuschnitt …“."
+msgstr "Browse the card, jump to the moment and set In/Out – then “Trim …”."
 
 msgid "… und {n} weiterer"
 msgstr "… and {n} more"
@@ -2348,8 +2348,8 @@ msgstr "Destination"
 msgid "Nur gesicherte Aufnahmen kopieren"
 msgstr "Copy saved recordings only"
 
-msgid "Ungesichertes bleibt auf der Karte und lässt sich dort durchsehen und nachsichern."
-msgstr "Unsaved footage stays on the card and can be browsed and saved there."
+msgid "Ungesichertes bleibt auf der Karte und lässt sich dort durchsehen und schneiden."
+msgstr "Unsaved recordings stay on the card and can be browsed and trimmed there."
 
 msgid "Telemetrie ungesicherter Aufnahmen übernehmen"
 msgstr "Import telemetry of unsaved recordings"
@@ -2401,3 +2401,9 @@ msgstr "at most {b} pixels wide"
 
 msgid "Kleiner entlastet schwache Rechner bei mehreren hochauflösenden Perspektiven; Proxies bleiben davon unberührt."
 msgstr "Smaller eases the load on slow computers with several high-resolution views; proxies are not affected."
+
+msgid "Unbekannter Ort"
+msgstr "Unknown place"
+
+msgid "Steht für {ort}, wenn der Ort nicht bekannt ist (ohne GPS oder Offline-Karte); leer: der Platzhalter fällt weg."
+msgstr "Used for {ort} when the place is not known (no GPS or offline map); empty: the placeholder is dropped."

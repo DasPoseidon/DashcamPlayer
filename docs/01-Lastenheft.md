@@ -95,7 +95,8 @@ gesichert hat, lässt sich auf der Karte durchsehen und **nachsichern**.*
   Video in der Bibliothek liegt.
 - L-2.4 **Karte durchsehen:** ungesicherte Aufnahmen lassen sich **direkt von der Karte** abspielen – mit allen
   Perspektiven, Telemetrie und Karte –, ohne sie vorher zu kopieren.
-- L-2.5 **Nachsichern:** einen Bereich (In/Out) oder ganze Dateien für alle oder ausgewählte Perspektiven in die
+- L-2.5 *(Grund und Notiz beim Zuschnitt gestrichen, 2026-12-06 – geschnitten wird über den Zuschnitt, L-13)*
+  **Nachsichern:** einen Bereich (In/Out) oder ganze Dateien für alle oder ausgewählte Perspektiven in die
   Bibliothek übernehmen – **verlustfrei**, mit **Grund** (Auswahlliste + Freitext) und Notiz. Mehrere Bereiche
   lassen sich vormerken und gemeinsam nachsichern. Überlappt ein Bereich eine gesicherte Aufnahme, wird nur der
   fehlende Teil kopiert.
@@ -241,14 +242,14 @@ gesichert hat, lässt sich auf der Karte durchsehen und **nachsichern**.*
 - L-14.6 Angaben (Name, E-Mail, anonym, Ort, Wünsche, Gewinnspiel) werden **je Kanal gemerkt** und vorbelegt.
 - L-14.7 **Einsendehistorie:** was wann wohin, mit Status/Quittung.
 - L-14.8 Nichts wird ohne ausdrücklichen Klick gesendet. Abbrüche sind wiederaufnehmbar.
-- L-14.9 Optional vor dem Senden **anonymisieren** (Kennzeichen/Gesichter): die Markierungen (L-15.2) werden
+- L-14.9 *(Gestrichen, 2026-12-06.)* Optional vor dem Senden **anonymisieren** (Kennzeichen/Gesichter): die Markierungen (L-15.2) werden
   lokal verpixelt, ohne fremden Dienst; dafür wird neu kodiert, der Nutzer wird darauf hingewiesen.
   *(Letzte Priorität: Markierungen eines Objekts zwischen zwei Zeitpunkten mitführen, damit sich bewegende
   Kennzeichen mit wenigen Markierungen abgedeckt sind – siehe Projektplan §6.)*
 
 ### L-15 Lesezeichen, Notizen, Tags
 - L-15.1 Lesezeichen an Zeitpunkten, Notizen und Tags an Fahrten, Gruppen und Zeitpunkten.
-- L-15.2 Markierungen im Bild (Kreis um Kennzeichen/Gefahr) an einem Zeitpunkt.
+- L-15.2 *(Gestrichen, 2026-12-06.)* Markierungen im Bild (Kreis um Kennzeichen/Gefahr) an einem Zeitpunkt.
 - L-15.3 Alles durchsuchbar (L-8.5) und exportierbar.
 
 ### L-16 Export
@@ -387,6 +388,7 @@ Zweite Stufe (Vorschlag): BlackVue (NMEA-Begleitdatei), GoPro (GPMF), 70mai, Thi
 | 2026-12-03 | YouTube-Upload gestrichen. |
 | 2026-12-03 | Auf die Speicherkarte schreiben nur als ausdrückliches Opt-in: Karte leeren (L-2.12) und Begleitdateien (L-1.6). |
 | 2026-12-03 | Anonymisieren lokal über Markierungen (L-14.9) statt über einen Blur-Dienst; Mitführen der Markierungen als letzte Priorität. |
+| 2026-12-06 | Nachsichern mit Grund (L-2.5), Markierungen im Bild (L-15.2) und das Verpixeln darüber (L-14.9) gestrichen – in dieser Form nicht sinnvoll. |
 | 2026-12-03 | Katalog: kein SQLite – der Analyse-Zwischenspeicher je Datei (JSON nach Inhalt) bleibt, siehe Projektplan §3. |
 
 ## 10. Offen

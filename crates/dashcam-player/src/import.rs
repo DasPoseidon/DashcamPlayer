@@ -438,7 +438,7 @@ impl Dialog {
         self.suche.as_ref()?;
         let mut wunsch = None;
         ui.add_space(4.0);
-        ui.label(RichText::new(tr.t("Vorschläge zum Nachsichern")).strong()).on_hover_text(tr.t(
+        ui.label(RichText::new(tr.t("Auffällige Stellen")).strong()).on_hover_text(tr.t(
             "Auffällige Stellen der Telemetrie in ungesicherten Aufnahmen – die überschreibt die Kamera irgendwann.",
         ));
         let Some(liste) = &self.vorschlaege else {
@@ -455,13 +455,16 @@ impl Dialog {
             ui.horizontal(|ui| {
                 if ui
                     .small_button(tr.t("Ansehen"))
-                    .on_hover_text(tr.t("Karte durchsehen, an die Stelle springen und In/Out setzen – dann „Zuschnitt …“ zum Nachsichern."))
+                    .on_hover_text(
+                        tr.t("Karte durchsehen, an die Stelle springen und In/Out setzen – dann „Zuschnitt …“."),
+                    )
                     .clicked()
                 {
                     wunsch = Some(Wunsch::Ansehen(self.karte.pfad.clone(), v.zeit_s));
                 }
                 let text = format!("{}  {}", crate::texte::uhrzeit(v.zeit_s), crate::texte::ereignis(tr, &v.art));
-                if ui.add(egui::Button::new(text).frame(false)).on_hover_text(tr.t("An die Stelle springen")).clicked() {
+                if ui.add(egui::Button::new(text).frame(false)).on_hover_text(tr.t("An die Stelle springen")).clicked()
+                {
                     wunsch = Some(Wunsch::Ansehen(self.karte.pfad.clone(), v.zeit_s));
                 }
             });

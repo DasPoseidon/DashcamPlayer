@@ -3,7 +3,7 @@
 
 use crate::texte;
 use dc_heuristik::Rolle;
-use dp_bibliothek::zuschnitt::{self, Nachsicherung, PlanSpur};
+use dp_bibliothek::zuschnitt::{self, PlanSpur};
 use dp_bibliothek::{Bibliothek, Fahrt};
 use dp_l10n::Uebersetzer;
 use egui::{Color32, RichText};
@@ -39,14 +39,14 @@ pub struct Dialog {
     auswahl: Vec<bool>,
     ziel: Option<PathBuf>,
     begleitdatei: bool,
-    /// Nachsichern (L-2.5): Grund und Notiz; leer = einfacher Zuschnitt.
-    nachsicherung: Nachsicherung,
     lauf: Option<Receiver<Meldung>>,
     fortschritt: f64,
     zeilen: Vec<Zeile>,
     /// Vorlage für die Dateinamen (L-13.4) und Offline-Karte für `{ort}`.
     pub vorlage: String,
     karte: Option<PathBuf>,
+    /// Statt eines unbekannten Orts (leer: der Platzhalter fällt weg).
+    ort_unbekannt: String,
     /// Ort am Beginn des Ausschnitts – erst gesucht, wenn die Vorlage ihn braucht.
     ort: Option<Option<String>>,
     /// Eigene Namen der Perspektiven (nur zur Anzeige; Dateinamen nehmen die Rolle).
@@ -72,6 +72,8 @@ pub struct Vorgaben {
     pub vorlage: String,
     /// Offline-Karte für `{ort}`.
     pub karte: Option<PathBuf>,
+    /// Statt eines unbekannten Orts.
+    pub ort_unbekannt: String,
     pub perspektiven: BTreeMap<String, String>,
 }
 
@@ -80,7 +82,6 @@ pub struct Vorgaben {
 struct Ablage {
     ordner: PathBuf,
     begleit: bool,
-    nachsicherung: Nachsicherung,
     benennung: Benennung,
 }
 
@@ -88,13 +89,13 @@ struct Ablage {
 struct Benennung {
     vorlage: String,
     ort: Option<String>,
+    ort_unbekannt: String,
     text: String,
 }
 
 impl Benennung {
     /// Name des Ergebnisses für eine Perspektive; `{original}` ist ihre erste Datei im Ausschnitt.
-    fn name(&self, fahrt: &Fahrt, von_s: f64, spur: &PlanSpur, n: &Nachsicherung) -> String {
-        let grund = n.grund.trim();
+    fn name(&self, fahrt: &Fahrt, von_s: f64, spur: &PlanSpur) -> String {
         let original = spur.teile.first().and_then(|t| t.pfad.file_stem()).map(|s| s.to_string_lossy());
         zuschnitt::dateiname_aus(
             &self.vorlage,
@@ -102,7 +103,7 @@ impl Benennung {
                 beginn_s: fahrt.start_s + von_s,
                 rolle: spur.rolle,
                 ort: self.ort.as_deref(),
-                grund: (!grund.is_empty()).then_some(grund),
+                ort_unbekannt: (!self.ort_unbekannt.trim().is_empty()).then_some(self.ort_unbekannt.as_str()),
                 text: (!self.text.trim().is_empty()).then_some(self.text.as_str()),
                 original: original.as_deref(),
             },
@@ -120,7 +121,7 @@ fn ort_bei(karte: Option<&Path>, fahrt: &Fahrt, t_s: f64) -> Option<String> {
 
 impl Dialog {
     pub fn neu(bib: &Bibliothek, fahrt: &Fahrt, von_s: f64, bis_s: f64, vorgaben: Vorgaben) -> Self {
-        let Vorgaben { ziel, begleitdatei, vorlage, karte, perspektiven } = vorgaben;
+        let Vorgaben { ziel, begleitdatei, vorlage, karte, ort_unbekannt, perspektiven } = vorgaben;
         let plan = zuschnitt::planen(bib, fahrt, von_s, bis_s);
         Self {
             offen: true,
@@ -130,12 +131,12 @@ impl Dialog {
             plan,
             ziel,
             begleitdatei,
-            nachsicherung: Nachsicherung::default(),
             lauf: None,
             fortschritt: 0.0,
             zeilen: Vec::new(),
             vorlage,
             karte,
+            ort_unbekannt,
             ort: None,
             perspektiven,
             text: String::new(),
@@ -151,7 +152,12 @@ impl Dialog {
         if self.vorlage.contains("{ort}") && self.ort.is_none() {
             self.ort = Some(ort_bei(self.karte.as_deref(), fahrt, self.von_s));
         }
-        Benennung { vorlage: self.vorlage.clone(), ort: self.ort.clone().flatten(), text: self.text.clone() }
+        Benennung {
+            vorlage: self.vorlage.clone(),
+            ort: self.ort.clone().flatten(),
+            ort_unbekannt: self.ort_unbekannt.clone(),
+            text: self.text.clone(),
+        }
     }
 
     pub fn laeuft(&self) -> bool {
@@ -305,7 +311,7 @@ impl Dialog {
                 });
                 if let Some(s) = self.plan.iter().zip(&self.auswahl).find(|(_, a)| **a).map(|(s, _)| s.clone()) {
                     let b = self.benennung(fahrt);
-                    let mut text = format!("{}: {}", tr.t("z. B."), b.name(fahrt, self.von_s, &s, &self.nachsicherung));
+                    let mut text = format!("{}: {}", tr.t("z. B."), b.name(fahrt, self.von_s, &s));
                     if self.vorlage.contains("{ort}") && b.ort.is_none() {
                         text.push_str(&format!(" ({})", tr.t("Ort unbekannt – braucht GPS und die Offline-Karte")));
                     }
@@ -315,39 +321,6 @@ impl Dialog {
                     self.lauf.is_none(),
                     egui::Checkbox::new(&mut self.begleitdatei, tr.t("GPS-Begleitdatei mitschreiben (.gps.json)")),
                 );
-                ui.add_space(6.0);
-                ui.label(RichText::new(tr.t("Nachsichern (optional)")).strong());
-                ui.label(
-                    RichText::new(tr.t("Mit Grund gilt das Ergebnis in der Bibliothek als gesichert.")).weak().small(),
-                );
-                ui.add_enabled_ui(self.lauf.is_none(), |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(tr.t("Grund"));
-                        egui::ComboBox::from_id_salt("grund_vorschlag").selected_text("…").show_ui(ui, |ui| {
-                            for v in [
-                                "Beinahe-Unfall",
-                                "Unfall",
-                                "Verkehrsverstoß",
-                                "Gefährliche Situation",
-                                "Hupen",
-                                "Sehenswert",
-                            ] {
-                                if ui.selectable_label(false, tr.t(v)).clicked() {
-                                    self.nachsicherung.grund = tr.t(v).to_owned();
-                                }
-                            }
-                        });
-                        ui.add(egui::TextEdit::singleline(&mut self.nachsicherung.grund).desired_width(220.0));
-                    });
-                    ui.horizontal(|ui| {
-                        ui.label(tr.t("Notiz"));
-                        ui.add(
-                            egui::TextEdit::multiline(&mut self.nachsicherung.notiz)
-                                .desired_rows(2)
-                                .desired_width(300.0),
-                        );
-                    });
-                });
                 ui.add_space(6.0);
                 let bereit = self.ziel.is_some() && self.auswahl.iter().any(|a| *a) && self.lauf.is_none();
                 ui.horizontal(|ui| {
@@ -460,12 +433,7 @@ impl Dialog {
             self.plan.iter().zip(&self.auswahl).filter(|(_, a)| **a).map(|(s, _)| s.clone()).collect();
         let (tx, rx) = channel();
         let fahrt = fahrt.clone();
-        let ablage = Ablage {
-            ordner,
-            begleit: self.begleitdatei,
-            nachsicherung: self.nachsicherung.clone(),
-            benennung: self.benennung(&fahrt),
-        };
+        let ablage = Ablage { ordner, begleit: self.begleitdatei, benennung: self.benennung(&fahrt) };
         let von = self.von_s;
         self.zeilen.clear();
         self.fortschritt = 0.0;
@@ -490,7 +458,7 @@ fn frei(ordner: &Path, name: &str) -> PathBuf {
 
 #[cfg(feature = "ffmpeg")]
 fn ausfuehren(auftraege: &[PlanSpur], fahrt: &Fahrt, von: f64, ablage: &Ablage, tx: &Sender<Meldung>) {
-    let Ablage { ordner, begleit, nachsicherung, benennung } = ablage;
+    let Ablage { ordner, begleit, benennung } = ablage;
     let begleit = *begleit;
     if let Err(e) = std::fs::create_dir_all(ordner) {
         for s in auftraege {
@@ -500,7 +468,7 @@ fn ausfuehren(auftraege: &[PlanSpur], fahrt: &Fahrt, von: f64, ablage: &Ablage, 
     }
     let n = auftraege.len() as f64;
     for (k, s) in auftraege.iter().enumerate() {
-        let ziel = frei(ordner, &benennung.name(fahrt, von, s, nachsicherung));
+        let ziel = frei(ordner, &benennung.name(fahrt, von, s));
         let teile: Vec<dp_schnitt::Teil> = s
             .teile
             .iter()
@@ -517,11 +485,7 @@ fn ausfuehren(auftraege: &[PlanSpur], fahrt: &Fahrt, von: f64, ablage: &Ablage, 
             Ok(e) => {
                 let beginn = s.teile[0].datei_start_s + e.start_s;
                 let name = ziel.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                let mut b = if begleit { zuschnitt::begleitdatei(fahrt, beginn, e.laenge_s, &name) } else { None };
-                if !nachsicherung.leer() {
-                    let b = b.get_or_insert_with(|| zuschnitt::begleitdatei_leer(&name));
-                    nachsicherung.eintragen(b);
-                }
+                let b = if begleit { zuschnitt::begleitdatei(fahrt, beginn, e.laenge_s, &name) } else { None };
                 let geschrieben =
                     b.is_some_and(|b| std::fs::write(dc_begleit::pfad_fuer(&ziel), b.schreiben()).is_ok());
                 let _ = tx.send(Meldung::Fertig {
@@ -573,15 +537,14 @@ mod tests {
         assert_eq!(plan[0].teile.len(), 2, "über die Dateigrenze");
 
         let (tx, rx) = channel();
-        let n = Nachsicherung { grund: "Beinahe-Unfall".into(), notiz: String::new() };
-        let standard = || Benennung { vorlage: zuschnitt::VORLAGE.into(), ort: None, text: String::new() };
-        let ablage = |begleit, nachsicherung: &Nachsicherung, benennung| Ablage {
-            ordner: ziel.clone(),
-            begleit,
-            nachsicherung: nachsicherung.clone(),
-            benennung,
+        let standard = || Benennung {
+            vorlage: zuschnitt::VORLAGE.into(),
+            ort: None,
+            ort_unbekannt: zuschnitt::ORT_UNBEKANNT.into(),
+            text: String::new(),
         };
-        ausfuehren(&plan, fahrt, 1.5, &ablage(true, &n, standard()), &tx);
+        let ablage = |begleit, benennung| Ablage { ordner: ziel.clone(), begleit, benennung };
+        ausfuehren(&plan, fahrt, 1.5, &ablage(true, standard()), &tx);
         drop(tx);
         let fertig: Vec<_> = rx
             .iter()
@@ -602,30 +565,25 @@ mod tests {
             dc_begleit::Begleitdatei::lesen(&std::fs::read_to_string(dc_begleit::pfad_fuer(datei)).unwrap()).unwrap();
         assert!(!b.points.is_empty());
         assert_eq!(b.zeitbezug.as_deref(), Some("clip"));
-        assert_eq!(Nachsicherung::aus(&b).unwrap().grund, "Beinahe-Unfall");
-        // Die Bibliothek erkennt das Ergebnis als nachgesichert
-        let lib = dp_bibliothek::einlesen(&ziel, None, &dp_bibliothek::Optionen::default(), &mut |_, _| {});
-        let c = &lib.clips[0];
-        assert_eq!(c.einordnung.sicherung, dc_format::ereignis::Sicherung::Gesichert);
-        assert_eq!(c.einordnung.grund, Some(dc_format::ereignis::Grund::Nachgesichert("Beinahe-Unfall".into())));
         // Quelle unverändert, nichts in den Quellordner geschrieben
         assert_eq!(std::fs::read_dir(&ordner).unwrap().count(), 2);
         // zweiter Lauf: freier Name statt Überschreiben
         let (tx, rx) = channel();
-        ausfuehren(&plan, fahrt, 1.5, &ablage(false, &Nachsicherung::default(), standard()), &tx);
+        ausfuehren(&plan, fahrt, 1.5, &ablage(false, standard()), &tx);
         drop(tx);
         assert!(rx.iter().any(|m| matches!(m, Meldung::Fertig { ref datei, .. } if datei.file_name().unwrap() == "2026-11-28_17-42-07_Front_2.mp4")));
-        // eigene Vorlage mit Ort und Grund
+        // eigene Vorlage mit Ort
         let (tx, rx) = channel();
-        let eigene =
-            Benennung { vorlage: "{grund}_{ort}_{zeit}".into(), ort: Some("Am See".into()), text: String::new() };
-        ausfuehren(&plan, fahrt, 1.5, &ablage(false, &n, eigene), &tx);
+        let eigene = Benennung { vorlage: "{ort}_{zeit}".into(), ort: Some("Am See".into()), ..standard() };
+        ausfuehren(&plan, fahrt, 1.5, &ablage(false, eigene), &tx);
         drop(tx);
-        assert!(rx.iter().any(|m| matches!(m, Meldung::Fertig { ref datei, .. } if datei.file_name().unwrap() == "Beinahe-Unfall_Am-See_17-42-07.mp4")));
+        assert!(rx.iter().any(
+            |m| matches!(m, Meldung::Fertig { ref datei, .. } if datei.file_name().unwrap() == "Am-See_17-42-07.mp4")
+        ));
         // Name der ersten Originaldatei im Ausschnitt
         let (tx, rx) = channel();
-        let original = Benennung { vorlage: "{original}_{perspektive}".into(), ort: None, text: String::new() };
-        ausfuehren(&plan, fahrt, 1.5, &ablage(false, &n, original), &tx);
+        let original = Benennung { vorlage: "{original}_{perspektive}".into(), ..standard() };
+        ausfuehren(&plan, fahrt, 1.5, &ablage(false, original), &tx);
         drop(tx);
         let erste = plan[0].teile[0].pfad.file_stem().unwrap().to_string_lossy().into_owned();
         assert!(rx.iter().any(|m| matches!(m, Meldung::Fertig { ref datei, .. } if datei.file_name().unwrap().to_string_lossy() == format!("{erste}_Front.mp4"))));

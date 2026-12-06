@@ -197,6 +197,10 @@ Bericht wie D-13.
 30. **Platzhalter `{original}` (neu):** Zuschnitt mit Vorlage `{original}_{perspektive}` bzw.
     `{Original Dateiname}`: Tragen die Ergebnisse den Namen der ersten Originaldatei der jeweiligen Perspektive?
     Bei einem Ausschnitt über eine Dateigrenze: der Name der ersten Datei?
+31. **Unbekannter Ort (neu):** Zuschnitt mit `{datum}_{ort}_{perspektive}` an einer Fahrt ohne GPS bzw. ohne
+    Offline-Karte: Heißt die Datei `…_?_Front.mp4` (unter Windows mit breitem Fragezeichen „？“)? Ersatz in den
+    Einstellungen (Bibliothek → Zuschnitt → „Unbekannter Ort“) ändern bzw. leeren – wirkt das im nächsten Dialog?
+    Lässt sich eine solche Datei unter Windows normal öffnen, kopieren und einsenden?
 
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 
@@ -344,7 +348,7 @@ Ohne echte Clips mit der Demo möglich (Zuschnitt braucht echte Clips).
 2. Notiz zur Fahrt mit „#wort“: erscheint die erste Zeile in der Fahrtenliste, Knopf „#wort“ filtert, Suche findet die
    Notiz, „Alle Notizen und Lesezeichen als CSV …“ öffnet sich in einer Tabellenkalkulation sauber?
 3. Zuschnitt-Fenster: Dateiname-Vorlage `{datum}_{ort}_{perspektive}` mit geladener Offline-Karte – stimmt der Ort?
-   Mit Grund (Nachsichern) und `{grund}`. Sonderzeichen in der Vorlage (`/`, `:`) – Name trotzdem gültig?
+   Ohne Offline-Karte: steht „?“ (bzw. der Ersatz aus den Einstellungen) für den Ort? Sonderzeichen in der Vorlage (`/`, `:`) – Name trotzdem gültig?
 4. Duplikate: einen Ordner mit Clips zusätzlich als Kopie (z. B. auf einem zweiten Laufwerk) als Bibliotheksordner
    eintragen. Steht unter der Fahrtenzahl „n Duplikate“ mit den Pfaden, und gibt es jede Fahrt nur einmal?
 5. Einlesen abbrechen: großen Ordner einlesen, in der Statusleiste „Abbrechen“. Bleibt das Programm bedienbar? Danach
@@ -371,14 +375,14 @@ Ohne echte Clips mit der Demo möglich (Zuschnitt braucht echte Clips).
     herschalten: wechseln Namen, Spiegeln, Versatz, Einheit und Layout mit? Karte einstecken: wählt das
     Import-Fenster das richtige Profil (und mit „Karte … künftig an diesem Profil erkennen“ beim nächsten Mal von
     selbst)? Ordner der Karte öffnen: Meldung „Profil … gewählt (erkannt)“? Nach Neustart alles noch da?
-12. Vorschläge zum Nachsichern (echte Karte mit einer Vollbremsung o. ä. in einer ungesicherten Aufnahme): Steht die
-    Stelle im Karten-Fenster unter „Vorschläge zum Nachsichern“? Wie lange dauert die Suche bei einer vollen Karte
+12. Vorschläge auffälliger Stellen (echte Karte mit einer Vollbremsung o. ä. in einer ungesicherten Aufnahme): Steht die
+    Stelle im Karten-Fenster unter „Auffällige Stellen“? Wie lange dauert die Suche bei einer vollen Karte
     (beim zweiten Einstecken schneller, Zwischenspeicher)? „Ansehen“: springt der Player an die Stelle, stehen In/Out
-    davor und danach? Mit „Zuschnitt …“ und einem Grund nachsichern.
+    davor und danach? Mit „Zuschnitt …“ schneiden.
 13. Diagramme unter der Zeitleiste an einer echten Tesla-Fahrt: „Diagramme“ G-Kraft, Gaspedal, Lenkung, Tempo
     zuschalten. Passen die Kurven zum Video (Anfahren, Kurve, Bremsen)? Ist die G-Kraft im Stand nahe 0? Mit
     Tempolimits: liegt die rote Linie beim erlaubten Tempo? Bleibt die Wiedergabe flüssig?
-14. Markierungen im Bild an einem echten Clip: Rechtsklick auf eine Perspektive „Markierung zeichnen“, einen Kreis um
+14. *(Entfällt – Markierungen gestrichen.)* Markierungen im Bild an einem echten Clip: Rechtsklick auf eine Perspektive „Markierung zeichnen“, einen Kreis um
     ein Kennzeichen ziehen, Notiz eingeben, „Speichern“. Ist der Kreis etwa zwei Sekunden vor und nach der Stelle zu
     sehen, auch nach Zoomen, Verschieben und anderer Fenstergröße an derselben Stelle im Bild? Nach Neustart noch
     da? Erscheint sie in „Alle Notizen und Lesezeichen als CSV …“? „Markierungen hier entfernen“.
@@ -402,8 +406,7 @@ Ohne echte Clips mit der Demo möglich (Zuschnitt braucht echte Clips).
 20. Videoexport mit echten Clips (mehrere Perspektiven): In/Out setzen, „Video exportieren …“. Passt die Vorschau zum
     Ergebnis? Je einmal „nebeneinander“ und „Hauptbild“, 720p und 1080p: Welcher Kodierer steht in der Meldung
     (unter Windows vermutlich `h264_mf` oder `mpeg4`)? Läuft die Datei in VLC und im Browser, ist sie synchron, wie
-    lange dauert eine Minute? Gedrehte/gespiegelte Perspektive richtig? Eine Markierung auf ein Kennzeichen setzen,
-    „Markierungen verpixeln“ an: ist es im Video unkenntlich, solange die Markierung sichtbar ist? Abbrechen während
+    lange dauert eine Minute? Gedrehte/gespiegelte Perspektive richtig? Abbrechen während
     des Laufs: bleibt keine halbe Datei liegen? Ton an: passt er lippensynchron zum Bild, auch über die Grenze zweier
     Clips hinweg?
 21. Proxies mit echten Clips (mehrere hochauflösende Perspektiven, möglichst schwacher Rechner): Einstellungen →
@@ -411,7 +414,7 @@ Ohne echte Clips mit der Demo möglich (Zuschnitt braucht echte Clips).
     abspielen: steht „· Proxy“ im Titel, läuft es flüssiger (Hänger), stimmen Bild und Ton zeitlich überein? Mit
     „Auto“: wechseln die Ansichten erst bei Last auf Proxy, zeigt Anhalten bzw. Maximieren sofort das Original? Sieht
     man beim Umschalten einen Sprung oder ein schwarzes Bild?
-22. Einsenden mit Verpixeln (echter Zuschnitt, Testkanal z. B. gegen einen lokalen Empfänger): Markierung auf ein
+22. *(Entfällt – Verpixeln gestrichen.)* Einsenden mit Verpixeln (echter Zuschnitt, Testkanal z. B. gegen einen lokalen Empfänger): Markierung auf ein
     Kennzeichen setzen, Zuschnitt anlegen, „Einsenden …“ → „Markierungen verpixeln“ → „Verpixelte Fassung
     erstellen“. Ist das Kennzeichen in der Datei unter `~/.cache/dashcam-player/einsenden/` unkenntlich, solange die
     Markierung gilt? Stimmen Größe, Drehung und Ton? Wird beim Senden diese Datei übertragen (Dateiname

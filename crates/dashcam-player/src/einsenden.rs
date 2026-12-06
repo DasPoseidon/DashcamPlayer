@@ -1,8 +1,6 @@
 //! Einsenden eines Zuschnitts an einen Kanal (Lastenheft L-14). Kanäle sind JSON-Dateien im Ordner
 //! `kanaele/` der Einstellungen (siehe `docs/08-Einsendung.md`); nichts wird ohne Klick auf „Senden“ übertragen.
 
-use crate::ansicht::Ausrichtung;
-use crate::markierungen::Markierung;
 use dc_heuristik::Rolle;
 use dp_bibliothek::{Bibliothek, Fahrt, zeit};
 use dp_einsendung::gemerkt::{Gemerkt, JeKanal, jetzt};
@@ -57,7 +55,7 @@ struct Senden {
     stand: std::sync::Arc<std::sync::Mutex<Sendestand>>,
     abbrechen: std::sync::Arc<std::sync::atomic::AtomicBool>,
     kanal: String,
-    /// Original (für die Historie) und tatsächlich gesendete Datei (ggf. die verpixelte Fassung).
+    /// Original (für die Historie) und tatsächlich gesendete Datei.
     datei: PathBuf,
     gesendet: PathBuf,
     /// Adresse eines neu angelegten wiederaufnehmbaren Uploads, noch nicht gemerkt.
@@ -77,51 +75,6 @@ pub struct Dialog {
     pub profilwerte: BTreeMap<String, String>,
     #[cfg(feature = "online-karte")]
     senden: Option<Senden>,
-    /// Markierungen der Fahrt und Ausrichtung der Perspektiven (vom Aufrufer gesetzt) – für das Verpixeln.
-    pub markierungen: Vec<Markierung>,
-    pub ausrichtung: BTreeMap<String, Ausrichtung>,
-    /// Markierungen vor dem Senden verpixeln (L-14.9).
-    verpixeln: bool,
-    #[cfg(feature = "ffmpeg")]
-    anonym: Option<Anonym>,
-}
-
-/// Ordner der verpixelten Fassungen im Zwischenspeicher.
-#[cfg(feature = "ffmpeg")]
-fn anonym_ordner() -> Option<PathBuf> {
-    crate::pfade::cache().map(|c| c.join("einsenden"))
-}
-
-/// Ziel der verpixelten Fassung: ein Unterordner je Video, Markierungen und Ausrichtung (ändert sich etwas, gibt es
-/// eine neue Fassung), darin die Datei unter dem Namen des Originals.
-#[cfg(feature = "ffmpeg")]
-fn anonym_ziel(
-    ordner: &Path,
-    video: &Path,
-    markierungen: &[&Markierung],
-    ausrichtung: Option<&Ausrichtung>,
-) -> PathBuf {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    video.hash(&mut h);
-    serde_json::to_string(&(markierungen, ausrichtung)).unwrap_or_default().hash(&mut h);
-    let name = video.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "video".into());
-    ordner.join(format!("{:016x}", h.finish())).join(format!("{name}_anonym.mp4"))
-}
-
-/// Erstellen der verpixelten Fassung.
-#[cfg(feature = "ffmpeg")]
-struct Anonym {
-    ziel: PathBuf,
-    lauf: dp_export::Lauf,
-}
-
-/// Dialog zu oder Ziel gewechselt: nicht im Hintergrund weiterrechnen (halbe Dateien räumt der Export weg).
-#[cfg(feature = "ffmpeg")]
-impl Drop for Anonym {
-    fn drop(&mut self) {
-        self.lauf.abbrechen();
-    }
 }
 
 /// Problem für die Oberfläche.
@@ -184,11 +137,6 @@ impl Dialog {
             profilwerte: BTreeMap::new(),
             #[cfg(feature = "online-karte")]
             senden: None,
-            markierungen: Vec::new(),
-            ausrichtung: BTreeMap::new(),
-            verpixeln: true,
-            #[cfg(feature = "ffmpeg")]
-            anonym: None,
         }
     }
 
@@ -358,25 +306,8 @@ impl Dialog {
         werte.insert("kanal".into(), k.name.clone());
         ui.separator();
         ui.label(RichText::new(video.display().to_string()).monospace().small());
-        // Verpixeln (L-14.9): Markierungen dieser Perspektive im Clip
-        let (von_s, bis_s) = (teil.start_s, teil.start_s + teil.dauer_s);
-        let n = crate::videoexport::markierungen_im_ausschnitt(fahrt, rolle, von_s, bis_s, &self.markierungen);
-        let mut bereit = true;
-        let mut gesendet_wird = video.clone();
-        if n > 0 {
-            ui.checkbox(
-                &mut self.verpixeln,
-                tr.tn("{n} Markierung verpixeln (neu kodiert)", "{n} Markierungen verpixeln (neu kodiert)", n),
-            )
-            .on_hover_text(
-                tr.t("Die Perspektive wird dafür im Zwischenspeicher neu kodiert und diese Fassung gesendet. Eingebettete Telemetrie geht dabei verloren."),
-            );
-            if self.verpixeln {
-                (bereit, gesendet_wird) = self.anonym_zeigen(ui, tr, bib, fahrt, rolle, (von_s, bis_s), video);
-            }
-        }
         let e = Einsendung {
-            video: gesendet_wird.clone(),
+            video: video.clone(),
             begleitdatei: begleit.is_file().then_some(begleit),
             dauer_s: teil.dauer_s,
             werte: werte.clone(),
@@ -384,14 +315,9 @@ impl Dialog {
         if e.begleitdatei.is_some() && k.telemetrie {
             ui.label(RichText::new(tr.t("Telemetrie (Begleitdatei) wird mitgesendet.")).weak().small());
         }
-        let mut probleme =
-            if bereit { pruefen(&k, &e, je.bestaetigt.as_ref().map(|(v, _)| v.as_str())) } else { Vec::new() };
+        let probleme = pruefen(&k, &e, je.bestaetigt.as_ref().map(|(v, _)| v.as_str()));
         for p in &probleme {
             ui.label(RichText::new(problem_text(tr, p)).color(fb(ui, crate::zeitleiste::ORANGE)));
-        }
-        if !bereit {
-            // Senden erst mit der verpixelten Fassung
-            probleme.push(Problem::DateiFehlt(gesendet_wird.clone()));
         }
         if historie.schon_gesendet(&k.name, video) {
             ui.label(
@@ -447,109 +373,6 @@ impl Dialog {
                 }
             }
         });
-    }
-
-    /// Verpixelte Fassung zeigen bzw. erstellen. Liefert, ob sie fertig ist, und die zu sendende Datei.
-    #[cfg(feature = "ffmpeg")]
-    #[allow(clippy::too_many_arguments)]
-    fn anonym_zeigen(
-        &mut self,
-        ui: &mut egui::Ui,
-        tr: &Uebersetzer,
-        bib: &Bibliothek,
-        fahrt: &Fahrt,
-        rolle: Rolle,
-        ausschnitt: (f64, f64),
-        video: &Path,
-    ) -> (bool, PathBuf) {
-        let Some(ordner) = anonym_ordner() else {
-            ui.label(
-                RichText::new(tr.t("Kein Zwischenspeicher gefunden."))
-                    .color(crate::farben::fb(ui, crate::zeitleiste::ROT)),
-            );
-            return (false, video.to_owned());
-        };
-        let eigene: Vec<&Markierung> = self.markierungen.iter().filter(|m| m.rolle == rolle.name()).collect();
-        let ziel = anonym_ziel(&ordner, video, &eigene, self.ausrichtung.get(rolle.name()));
-        // Lauf für ein anderes Ziel (Perspektive oder Markierungen geändert): abbrechen
-        if self.anonym.as_ref().is_some_and(|a| a.ziel != ziel) {
-            self.anonym = None;
-        }
-        if let Some(a) = &self.anonym {
-            let (anteil, stand) = a.lauf.stand();
-            match stand {
-                dp_export::Stand::Laeuft => {
-                    ui.horizontal(|ui| {
-                        ui.add(
-                            egui::ProgressBar::new(anteil)
-                                .desired_width(300.0)
-                                .text(tr.t("Verpixelte Fassung wird erstellt …")),
-                        );
-                        if ui.button(tr.t("Abbrechen")).clicked() {
-                            a.lauf.abbrechen();
-                        }
-                    });
-                    ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
-                    return (false, ziel);
-                }
-                dp_export::Stand::Fertig(_) => self.anonym = None,
-                dp_export::Stand::Fehler(f) => {
-                    self.meldung = Some((f, true));
-                    self.anonym = None;
-                }
-                dp_export::Stand::Abgebrochen => self.anonym = None,
-            }
-        }
-        if ziel.is_file() {
-            ui.label(RichText::new(tr.t("Gesendet wird die verpixelte Fassung:")).weak().small());
-            ui.label(RichText::new(ziel.display().to_string()).monospace().small());
-            return (true, ziel);
-        }
-        if ui.button(tr.t("Verpixelte Fassung erstellen")).clicked() {
-            // nur die jeweils letzte Fassung behalten
-            if let Ok(rd) = std::fs::read_dir(&ordner) {
-                for e in rd.flatten() {
-                    if ziel.parent() != Some(e.path().as_path()) {
-                        let _ = std::fs::remove_dir_all(e.path());
-                    }
-                }
-            }
-            let auftrag = ziel.parent().map(std::fs::create_dir_all).transpose().ok().and_then(|_| {
-                crate::videoexport::anonym_auftrag(
-                    bib,
-                    fahrt,
-                    rolle,
-                    ausschnitt,
-                    &self.ausrichtung,
-                    &self.markierungen,
-                    ziel.clone(),
-                )
-            });
-            match auftrag {
-                Some(a) => {
-                    self.meldung = None;
-                    self.anonym = Some(Anonym { ziel: ziel.clone(), lauf: dp_export::Lauf::starten(a) });
-                }
-                None => self.meldung = Some((tr.t("Verpixeln ist hier nicht möglich.").to_owned(), true)),
-            }
-        }
-        (false, ziel)
-    }
-
-    #[cfg(not(feature = "ffmpeg"))]
-    #[allow(clippy::too_many_arguments)]
-    fn anonym_zeigen(
-        &mut self,
-        ui: &mut egui::Ui,
-        tr: &Uebersetzer,
-        _: &Bibliothek,
-        _: &Fahrt,
-        _: Rolle,
-        _: (f64, f64),
-        video: &Path,
-    ) -> (bool, PathBuf) {
-        ui.label(RichText::new(tr.t("Verpixeln ist in dieser Ausgabe nicht enthalten.")).weak());
-        (false, video.to_owned())
     }
 
     fn meldung_zeigen(&self, ui: &mut egui::Ui) {

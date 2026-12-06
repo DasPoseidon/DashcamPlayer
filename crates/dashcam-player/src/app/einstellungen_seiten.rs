@@ -483,7 +483,7 @@ impl App {
             schalter(
                 ui,
                 &mut a.nachsichern_vorschlagen,
-                tr.t("Beim Durchsehen einer Speicherkarte Stellen zum Nachsichern vorschlagen"),
+                tr.t("Beim Durchsehen einer Speicherkarte auffällige Stellen vorschlagen"),
                 tr.t("Sucht in der Telemetrie der Karte nach starkem Bremsen, Ausweichen und G-Spitzen."),
             );
             schalter(
@@ -750,6 +750,15 @@ impl App {
                 ui.add(egui::TextEdit::singleline(&mut e.zuschnitt_vorlage).desired_width(260.0));
             });
             hinweis(ui, &format!("{}: {}", tr.t("Platzhalter"), dp_bibliothek::zuschnitt::PLATZHALTER.join(" ")));
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.label(tr.t("Unbekannter Ort"));
+                ui.add(egui::TextEdit::singleline(&mut e.ort_unbekannt).desired_width(120.0));
+            });
+            hinweis(
+                ui,
+                tr.t("Steht für {ort}, wenn der Ort nicht bekannt ist (ohne GPS oder Offline-Karte); leer: der Platzhalter fällt weg."),
+            );
         });
     }
 
@@ -774,7 +783,7 @@ impl App {
                 ui,
                 &mut e.import_nur_gesicherte,
                 tr.t("Nur gesicherte Aufnahmen kopieren"),
-                tr.t("Ungesichertes bleibt auf der Karte und lässt sich dort durchsehen und nachsichern."),
+                tr.t("Ungesichertes bleibt auf der Karte und lässt sich dort durchsehen und schneiden."),
             );
             schalter(
                 ui,

@@ -21,6 +21,8 @@ pub struct Einstellungen {
     pub zuschnitt_begleitdatei: bool,
     /// Vorlage für die Dateinamen von Zuschnitten (L-13.4), z. B. `{datum}_{ort}_{perspektive}`.
     pub zuschnitt_vorlage: String,
+    /// Steht im Dateinamen statt eines unbekannten Orts (`{ort}`); leer: der Platzhalter fällt weg.
+    pub ort_unbekannt: String,
     /// Ziel des Imports von der Speicherkarte.
     pub bibliothek_ordner: Option<PathBuf>,
     /// Beim Import nur gesicherte Aufnahmen kopieren (L-2.2).
@@ -170,6 +172,7 @@ impl Default for Einstellungen {
             zuschnitt_ziel: dirs::video_dir().map(|d| d.join("DashcamPlayer")),
             zuschnitt_begleitdatei: true,
             zuschnitt_vorlage: dp_bibliothek::zuschnitt::VORLAGE.to_owned(),
+            ort_unbekannt: dp_bibliothek::zuschnitt::ORT_UNBEKANNT.to_owned(),
             zuschnitte_zeigen: true,
             bibliothek_ordner: dirs::video_dir().map(|d| d.join("Dashcam")),
             import_nur_gesicherte: true,
