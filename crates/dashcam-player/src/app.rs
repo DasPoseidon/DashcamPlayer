@@ -700,7 +700,13 @@ impl App {
 
     fn fahrt_waehlen(&mut self, i: usize) {
         let Some(b) = &self.bibliothek else { return };
-        let mut w = Wiedergabe::neu(b, i, self.einstellungen.hardware_dekodierung, crate::proxies::ordner().as_deref());
+        let mut w = Wiedergabe::neu(
+            b,
+            i,
+            self.einstellungen.hardware_dekodierung,
+            crate::proxies::ordner().as_deref(),
+            self.einstellungen.aufloesung,
+        );
         w.tempo(self.tempo);
         if let Some(z) = self.start.zeit {
             w.suchen(z);
@@ -1242,6 +1248,7 @@ impl App {
                     f,
                     self.einstellungen.hardware_dekodierung,
                     crate::proxies::ordner().as_deref(),
+                    self.einstellungen.aufloesung,
                 );
                 w.suchen(t);
                 // B über der Strecke von A (ortsgleich) – getrennte Wege bleiben Lücken
@@ -2973,6 +2980,7 @@ impl eframe::App for App {
         self.tasten(&ctx);
         if let Some(w) = &mut self.wiedergabe {
             w.zeitversatz_setzen(&self.einstellungen.ausrichtung);
+            w.aufloesung_setzen(self.einstellungen.aufloesung);
             w.proxies_waehlen(self.einstellungen.proxy_modus, self.maximiert);
             w.aktualisieren(&ctx);
             // im Vergleich je Fahrt schaltbar

@@ -189,6 +189,14 @@ Bericht wie D-13.
 28. **Tempolimits schneller (neu):** Tempolimits für eine längere Fahrt (Stadt und Land) abrufen: Wie lange dauert es
     jetzt (vorher „absurd langsam“)? Stimmen die Limits weiterhin, auch an Zellgrenzen? Zwischenspeicher liegt jetzt
     unter `~/.cache/dashcam-player/tempolimits/zellen-0.01/`.
+29. **Volle Auflösung (neu):** Bisher wurde jede Perspektive auf 1280 Pixel Breite verkleinert. Fahrt mit 4K- bzw.
+    1440p-Front abspielen: Ist die Front jetzt scharf (maximieren, im Bild zoomen)? Läuft die Wiedergabe mit allen
+    Perspektiven flüssig (CPU-Last, Hänger)? Einstellungen → Wiedergabe → Auflösung auf „höchstens 1920“ bzw.
+    „höchstens 1280“ stellen – wirkt das sofort, ohne dass die Stelle springt? Flimmert das verkleinert gezeigte
+    Bild in kleinen Fenstern (Mipmaps)?
+30. **Platzhalter `{original}` (neu):** Zuschnitt mit Vorlage `{original}_{perspektive}` bzw.
+    `{Original Dateiname}`: Tragen die Ergebnisse den Namen der ersten Originaldatei der jeweiligen Perspektive?
+    Bei einem Ausschnitt über eine Dateigrenze: der Name der ersten Datei?
 
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 

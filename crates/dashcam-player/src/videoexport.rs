@@ -377,7 +377,7 @@ fn quellen_auftrag(
             let k = dp_wiedergabe::Kette::neu(
                 &teile,
                 (breite, hoehe, bilder_je_s),
-                Box::new(move |i| crate::wiedergabe::oeffnen(&quellen[i], false, max)),
+                Box::new(move |i| crate::wiedergabe::oeffnen(&quellen[i], false, Some(max))),
             );
             Ok(Box::new(k) as Box<dyn dp_wiedergabe::Dekoder>)
         }),

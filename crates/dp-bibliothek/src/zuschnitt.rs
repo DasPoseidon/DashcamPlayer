@@ -62,14 +62,20 @@ pub fn planen(bib: &Bibliothek, fahrt: &Fahrt, von_s: f64, bis_s: f64) -> Vec<Pl
 /// Dateiname des Ergebnisses mit der Standard-Vorlage: `JJJJ-MM-TT_hh-mm-ss_Rolle.mp4` (Beginn des Ausschnitts,
 /// Kamerazeit).
 pub fn dateiname(fahrt: &Fahrt, von_s: f64, rolle: Rolle) -> String {
-    dateiname_aus(VORLAGE, &Namensfelder { beginn_s: fahrt.start_s + von_s, rolle, ort: None, grund: None, text: None })
+    dateiname_aus(
+        VORLAGE,
+        &Namensfelder { beginn_s: fahrt.start_s + von_s, rolle, ort: None, grund: None, text: None, original: None },
+    )
 }
 
 /// Standard-Vorlage für Dateinamen von Zuschnitten (L-13.4).
 pub const VORLAGE: &str = "{datum}_{zeit}_{perspektive}";
 
 /// Platzhalter der Vorlage.
-pub const PLATZHALTER: [&str; 6] = ["{datum}", "{zeit}", "{perspektive}", "{ort}", "{grund}", "{text}"];
+pub const PLATZHALTER: [&str; 7] = ["{datum}", "{zeit}", "{perspektive}", "{ort}", "{grund}", "{text}", "{original}"];
+
+/// Andere Schreibweisen von `{original}`.
+const ORIGINAL_AUCH: [&str; 2] = ["{Original Dateiname}", "{original dateiname}"];
 
 /// Werte für die Platzhalter.
 pub struct Namensfelder<'a> {
@@ -82,10 +88,13 @@ pub struct Namensfelder<'a> {
     pub grund: Option<&'a str>,
     /// Freier Text (z. B. was im Clip passiert); behält Leerzeichen.
     pub text: Option<&'a str>,
+    /// Name der ersten Originaldatei der Perspektive im Ausschnitt, ohne Endung.
+    pub original: Option<&'a str>,
 }
 
 /// Dateiname aus einer Vorlage (L-13.4). Platzhalter: `{datum}` (JJJJ-MM-TT), `{zeit}` (hh-mm-ss),
-/// `{perspektive}`, `{ort}`, `{grund}`, `{text}` (freier Text, behält Leerzeichen). Werte bestehen nur aus Buchstaben, Ziffern und „-“; was in Dateinamen stört
+/// `{perspektive}`, `{ort}`, `{grund}`, `{text}` (freier Text, behält Leerzeichen), `{original}` (Name der ersten
+/// Originaldatei ohne Endung, auch `{Original Dateiname}`). Werte bestehen nur aus Buchstaben, Ziffern und „-“; was in Dateinamen stört
 /// (`/ \ : * ? " < > |`, Steuerzeichen), wird zu „-“. Fehlt ein Wert, fällt der Platzhalter samt doppeltem Trenner
 /// weg. Immer mit Endung `.mp4`.
 pub fn dateiname_aus(vorlage: &str, f: &Namensfelder) -> String {
@@ -102,6 +111,9 @@ pub fn dateiname_aus(vorlage: &str, f: &Namensfelder) -> String {
     let (datum, uhr) =
         zeit::dateiname(f.beginn_s).split_once('_').map(|(a, b)| (a.to_owned(), b.to_owned())).unwrap_or_default();
     let mut name = vorlage.trim().to_owned();
+    for p in ORIGINAL_AUCH {
+        name = name.replace(p, "{original}");
+    }
     for (p, w) in [
         ("{datum}", datum),
         ("{zeit}", uhr),
@@ -109,6 +121,7 @@ pub fn dateiname_aus(vorlage: &str, f: &Namensfelder) -> String {
         ("{ort}", f.ort.map(wert).unwrap_or_default()),
         ("{grund}", f.grund.map(wert).unwrap_or_default()),
         ("{text}", f.text.map(|t| t.trim().to_owned()).unwrap_or_default()),
+        ("{original}", f.original.map(|t| t.trim().to_owned()).unwrap_or_default()),
     ] {
         name = name.replace(p, &w);
     }
@@ -284,8 +297,14 @@ mod tests {
         let (_, f) = fahrt();
         assert_eq!(dateiname(&f, 10.0, Rolle::SaeuleLinks), "2026-11-28_17-41-13_Säule-links.mp4");
         // Vorlagen
-        let felder =
-            |ort, grund| Namensfelder { beginn_s: f.start_s + 10.0, rolle: Rolle::Front, ort, grund, text: None };
+        let felder = |ort, grund| Namensfelder {
+            beginn_s: f.start_s + 10.0,
+            rolle: Rolle::Front,
+            ort,
+            grund,
+            text: None,
+            original: None,
+        };
         assert_eq!(
             dateiname_aus("{datum}_{ort}_{perspektive}", &felder(Some("Söflingen, Ulm"), None)),
             "2026-11-28_Söflingen-Ulm_Front.mp4"
@@ -305,6 +324,11 @@ mod tests {
             "2026-11-28_Rot über Kreuzung-A7_Front.mp4"
         );
         assert_eq!(dateiname_aus(VORLAGE, &felder(None, None)), dateiname(&f, 10.0, Rolle::Front));
+        // Name der Originaldatei, auch in der langen Schreibweise; fehlt er, fällt er weg
+        let mit_original = Namensfelder { original: Some("20261128174103_000123A"), ..felder(None, None) };
+        assert_eq!(dateiname_aus("{original}_{perspektive}", &mit_original), "20261128174103_000123A_Front.mp4");
+        assert_eq!(dateiname_aus("{Original Dateiname}", &mit_original), "20261128174103_000123A.mp4");
+        assert_eq!(dateiname_aus("{datum}_{original}", &felder(None, None)), "2026-11-28.mp4");
         let b = begleitdatei(&f, 10.0, 5.0, "x.mp4").unwrap();
         assert_eq!(b.points.len(), 6);
         assert_eq!(b.points[0].time.as_deref(), Some("2000-01-01T00:00:00.000"));

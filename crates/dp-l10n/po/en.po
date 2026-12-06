@@ -2389,3 +2389,15 @@ msgstr "Play whole trips across memory card and library"
 
 msgid "Beim Durchsehen der Karte kommen Aufnahmen aus Bibliothek und „Ungesichtet“ dazu, die nicht mehr auf der Karte liegen; in der Bibliothek die Aufnahmen, die noch auf einer eingesteckten Karte liegen. Es wird nur gelesen."
 msgstr "When browsing the card, recordings from the library and “Unreviewed” that are no longer on the card are added; in the library, recordings still on an inserted card. Read only."
+
+msgid "Auflösung"
+msgstr "Resolution"
+
+msgid "wie aufgenommen"
+msgstr "as recorded"
+
+msgid "höchstens {b} Pixel breit"
+msgstr "at most {b} pixels wide"
+
+msgid "Kleiner entlastet schwache Rechner bei mehreren hochauflösenden Perspektiven; Proxies bleiben davon unberührt."
+msgstr "Smaller eases the load on slow computers with several high-resolution views; proxies are not affected."

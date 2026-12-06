@@ -6,7 +6,7 @@ use super::*;
 
 /// Stand der Einstellungen für den Assistenten: erhöhen, wenn neue Einstellungen dazukommen, und bei den
 /// betroffenen Bereichen in [`Bereich::seit`] eintragen.
-pub const ASSISTENT_STAND: u32 = 3;
+pub const ASSISTENT_STAND: u32 = 4;
 
 /// Bereiche des Einstellungsfensters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,8 +94,8 @@ impl Bereich {
     /// Beispiel für Stand 2: `Bereich::Wiedergabe => 2, _ => 1`.
     fn seit(self) -> u32 {
         match self {
-            // Ton bei anderem Tempo
-            Bereich::Wiedergabe => 2,
+            // Ton bei anderem Tempo (2), Auflösung der Wiedergabe (4)
+            Bereich::Wiedergabe => 4,
             // Fahrten mit Aufnahmen von Karte bzw. Bibliothek ergänzen
             Bereich::Automatiken => 3,
             _ => 1,
@@ -587,6 +587,22 @@ impl App {
                 tr.t("Hardware-Dekodierung (Grafikkarte)"),
                 tr.t("Wirkt beim nächsten Öffnen einer Fahrt. Bei Bildfehlern abschalten."),
             );
+            ui.horizontal_wrapped(|ui| {
+                use crate::wiedergabe::Aufloesung;
+                ui.label(tr.t("Auflösung"));
+                for a in Aufloesung::ALLE {
+                    let name = match a.max_breite() {
+                        None => tr.t("wie aufgenommen").to_owned(),
+                        Some(b) => tr.tf("höchstens {b} Pixel breit", &[("b", b.to_string())]),
+                    };
+                    ui.selectable_value(&mut e.aufloesung, a, name);
+                }
+            });
+            hinweis(
+                ui,
+                tr.t("Kleiner entlastet schwache Rechner bei mehreren hochauflösenden Perspektiven; Proxies bleiben davon unberührt."),
+            );
+            ui.add_space(6.0);
             schalter(
                 ui,
                 &mut e.einrasten,

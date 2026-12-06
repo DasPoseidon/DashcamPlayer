@@ -47,6 +47,8 @@ pub struct Einstellungen {
     pub signale: crate::vorschlaege::Signale,
     /// Videos über die Grafikhardware dekodieren (Rückfall auf Software).
     pub hardware_dekodierung: bool,
+    /// Auflösung der Wiedergabe (Standard: wie aufgenommen).
+    pub aufloesung: crate::wiedergabe::Aufloesung,
     /// Proxies statt der Originale zeigen: Auto (bei großer Last), immer oder nie (L-3.6).
     pub proxy_modus: crate::proxies::Modus,
     /// Ton der Hauptperspektive abspielen (L-3) und Lautstärke 0–1.
@@ -182,6 +184,7 @@ impl Default for Einstellungen {
             toleranz_kmh: 5.0,
             signale: crate::vorschlaege::Signale::default(),
             hardware_dekodierung: true,
+            aufloesung: crate::wiedergabe::Aufloesung::Original,
             proxy_modus: crate::proxies::Modus::Auto,
             ton: true,
             lautstaerke: 0.8,

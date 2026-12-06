@@ -92,16 +92,19 @@ struct Benennung {
 }
 
 impl Benennung {
-    fn name(&self, fahrt: &Fahrt, von_s: f64, rolle: Rolle, n: &Nachsicherung) -> String {
+    /// Name des Ergebnisses für eine Perspektive; `{original}` ist ihre erste Datei im Ausschnitt.
+    fn name(&self, fahrt: &Fahrt, von_s: f64, spur: &PlanSpur, n: &Nachsicherung) -> String {
         let grund = n.grund.trim();
+        let original = spur.teile.first().and_then(|t| t.pfad.file_stem()).map(|s| s.to_string_lossy());
         zuschnitt::dateiname_aus(
             &self.vorlage,
             &zuschnitt::Namensfelder {
                 beginn_s: fahrt.start_s + von_s,
-                rolle,
+                rolle: spur.rolle,
                 ort: self.ort.as_deref(),
                 grund: (!grund.is_empty()).then_some(grund),
                 text: (!self.text.trim().is_empty()).then_some(self.text.as_str()),
+                original: original.as_deref(),
             },
         )
     }
@@ -300,9 +303,9 @@ impl Dialog {
                         self.vorlage = format!("{}_{{text}}", self.vorlage.trim_end_matches(['_', ' ']));
                     }
                 });
-                if let Some(s) = self.plan.iter().zip(&self.auswahl).find(|(_, a)| **a).map(|(s, _)| s.rolle) {
+                if let Some(s) = self.plan.iter().zip(&self.auswahl).find(|(_, a)| **a).map(|(s, _)| s.clone()) {
                     let b = self.benennung(fahrt);
-                    let mut text = format!("{}: {}", tr.t("z. B."), b.name(fahrt, self.von_s, s, &self.nachsicherung));
+                    let mut text = format!("{}: {}", tr.t("z. B."), b.name(fahrt, self.von_s, &s, &self.nachsicherung));
                     if self.vorlage.contains("{ort}") && b.ort.is_none() {
                         text.push_str(&format!(" ({})", tr.t("Ort unbekannt – braucht GPS und die Offline-Karte")));
                     }
@@ -497,7 +500,7 @@ fn ausfuehren(auftraege: &[PlanSpur], fahrt: &Fahrt, von: f64, ablage: &Ablage, 
     }
     let n = auftraege.len() as f64;
     for (k, s) in auftraege.iter().enumerate() {
-        let ziel = frei(ordner, &benennung.name(fahrt, von, s.rolle, nachsicherung));
+        let ziel = frei(ordner, &benennung.name(fahrt, von, s, nachsicherung));
         let teile: Vec<dp_schnitt::Teil> = s
             .teile
             .iter()
@@ -619,6 +622,13 @@ mod tests {
         ausfuehren(&plan, fahrt, 1.5, &ablage(false, &n, eigene), &tx);
         drop(tx);
         assert!(rx.iter().any(|m| matches!(m, Meldung::Fertig { ref datei, .. } if datei.file_name().unwrap() == "Beinahe-Unfall_Am-See_17-42-07.mp4")));
+        // Name der ersten Originaldatei im Ausschnitt
+        let (tx, rx) = channel();
+        let original = Benennung { vorlage: "{original}_{perspektive}".into(), ort: None, text: String::new() };
+        ausfuehren(&plan, fahrt, 1.5, &ablage(false, &n, original), &tx);
+        drop(tx);
+        let erste = plan[0].teile[0].pfad.file_stem().unwrap().to_string_lossy().into_owned();
+        assert!(rx.iter().any(|m| matches!(m, Meldung::Fertig { ref datei, .. } if datei.file_name().unwrap().to_string_lossy() == format!("{erste}_Front.mp4"))));
         std::fs::remove_dir_all(d).unwrap();
     }
 }

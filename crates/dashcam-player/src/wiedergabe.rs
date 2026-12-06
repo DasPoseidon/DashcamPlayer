@@ -6,8 +6,30 @@ use dp_wiedergabe::{Dekoder, Fehler, Kette, Strom, Testbild, Uhr};
 use std::path::PathBuf;
 use std::time::Instant;
 
-/// Größte Bildbreite für die Wiedergabe (Proxy-Gedanke: mehrere Perspektiven gleichzeitig flüssig).
-pub const MAX_BREITE: u32 = 1280;
+/// Auflösung der Wiedergabe: Original oder verkleinert (weniger Last bei vielen hochauflösenden Perspektiven).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum Aufloesung {
+    #[default]
+    Original,
+    Hoechstens1920,
+    Hoechstens1280,
+}
+
+impl Aufloesung {
+    pub const ALLE: [Aufloesung; 3] = [Aufloesung::Original, Aufloesung::Hoechstens1920, Aufloesung::Hoechstens1280];
+
+    /// Größte Bildbreite; `None` = wie aufgenommen.
+    pub fn max_breite(self) -> Option<u32> {
+        match self {
+            Aufloesung::Original => None,
+            Aufloesung::Hoechstens1920 => Some(1920),
+            Aufloesung::Hoechstens1280 => Some(1280),
+        }
+    }
+}
+
+/// Darstellung der Videobilder: linear und mit Mipmaps, damit verkleinert gezeigte hohe Auflösungen nicht flimmern.
+const TEXTUR: egui::TextureOptions = egui::TextureOptions::LINEAR.with_mipmap_mode(Some(egui::TextureFilter::Linear));
 
 pub struct Perspektive {
     pub rolle: Rolle,
@@ -36,13 +58,13 @@ struct Quellen {
     proxy: Option<Vec<Quelle>>,
 }
 
-fn strom_starten(q: &Quellen, proxy: bool, hardware: bool) -> Result<Strom, Fehler> {
+fn strom_starten(q: &Quellen, proxy: bool, hardware: bool, max_breite: Option<u32>) -> Result<Strom, Fehler> {
     let quellen = if proxy { q.proxy.clone().unwrap_or_else(|| q.original.clone()) } else { q.original.clone() };
     let (teile, bild) = (q.teile.clone(), q.bild);
     // Proxies sind klein – Hardware-Dekodierung lohnt dort nicht
     let hw = hardware && !proxy;
     Strom::starten(move || {
-        let k = Kette::neu(&teile, bild, Box::new(move |i| oeffnen(&quellen[i], hw, MAX_BREITE)));
+        let k = Kette::neu(&teile, bild, Box::new(move |i| oeffnen(&quellen[i], hw, max_breite)));
         Ok(Box::new(k) as Box<dyn Dekoder>)
     })
 }
@@ -65,6 +87,8 @@ pub struct Wiedergabe {
     ton_wahl: usize,
     ton: Ton,
     hardware: bool,
+    /// Größte Bildbreite (`None`: Original).
+    max_breite: Option<u32>,
     /// Lastmessung für die Proxy-Automatik: Zeitpunkt und Summe aus Hängern und verworfenen Bildern.
     messung: Option<(Instant, u64)>,
     /// Große Last gemessen (gilt bis zur nächsten Pause).
@@ -84,17 +108,15 @@ enum Ton {
     Fehler(String),
 }
 
-/// Dekoder für eine Quelle; Bilder höchstens `max_breite` breit (ohne FFmpeg ungenutzt).
-pub fn oeffnen(q: &Quelle, hardware: bool, max_breite: u32) -> Result<Box<dyn Dekoder>, Fehler> {
+/// Dekoder für eine Quelle; Bilder höchstens `max_breite` breit, `None`: wie aufgenommen (ohne FFmpeg ungenutzt).
+pub fn oeffnen(q: &Quelle, hardware: bool, max_breite: Option<u32>) -> Result<Box<dyn Dekoder>, Fehler> {
     match q {
         Quelle::Testbild { farbe, breite, hoehe, bilder_je_s } => {
             Ok(Box::new(Testbild::neu(*breite, *hoehe, *bilder_je_s, 1e9, *farbe)))
         }
         Quelle::NurTelemetrie(p) => Err(Fehler(format!("{}: nur Telemetrie", p.display()))),
         #[cfg(feature = "ffmpeg")]
-        Quelle::Datei(p) => {
-            Ok(Box::new(dp_wiedergabe::ffmpeg::FfmpegDekoder::oeffnen_mit(p, Some(max_breite), hardware)?))
-        }
+        Quelle::Datei(p) => Ok(Box::new(dp_wiedergabe::ffmpeg::FfmpegDekoder::oeffnen_mit(p, max_breite, hardware)?)),
         #[cfg(not(feature = "ffmpeg"))]
         Quelle::Datei(p) => {
             let _ = (hardware, max_breite);
@@ -106,7 +128,15 @@ pub fn oeffnen(q: &Quelle, hardware: bool, max_breite: u32) -> Result<Box<dyn De
 impl Wiedergabe {
     /// `hardware`: Hardware-Dekodierung versuchen (Rückfall auf Software ohne passendes Gerät).
     /// `proxies`: Ordner der Proxies (L-3.6); vorhandene werden je nach Modus statt der Originale gezeigt.
-    pub fn neu(bib: &Bibliothek, fahrt: usize, hardware: bool, proxies: Option<&std::path::Path>) -> Self {
+    /// `aufloesung`: Größte Bildbreite der Originale.
+    pub fn neu(
+        bib: &Bibliothek,
+        fahrt: usize,
+        hardware: bool,
+        proxies: Option<&std::path::Path>,
+        aufloesung: Aufloesung,
+    ) -> Self {
+        let max_breite = aufloesung.max_breite();
         let f = &bib.fahrten[fahrt];
         let mut ton_quellen: Vec<(Rolle, TonDateien)> = Vec::new();
         let perspektiven = f
@@ -135,7 +165,7 @@ impl Wiedergabe {
                     original: clips.iter().map(|&c| bib.clips[c].quelle.clone()).collect(),
                     proxy: proxy_quellen(bib, &clips, proxies),
                 };
-                let strom = strom_starten(&quellen, false, hardware);
+                let strom = strom_starten(&quellen, false, hardware, max_breite);
                 Some(Perspektive {
                     rolle: s.rolle,
                     strom,
@@ -162,6 +192,7 @@ impl Wiedergabe {
             ton_wahl,
             ton: Ton::Aus,
             hardware,
+            max_breite,
             messung: None,
             last_hoch: false,
         }
@@ -223,7 +254,27 @@ impl Wiedergabe {
                 continue;
             }
             p.proxy = soll;
-            p.strom = strom_starten(&p.quellen, soll, self.hardware);
+            p.strom = strom_starten(&p.quellen, soll, self.hardware, self.max_breite);
+            if let Ok(s) = &mut p.strom {
+                s.suchen((t - p.zeitversatz).max(0.0));
+            }
+            p.gezeigt = -1.0;
+        }
+    }
+
+    /// Andere Auflösung: die Ströme der Originale neu starten (an derselben Stelle).
+    pub fn aufloesung_setzen(&mut self, a: Aufloesung) {
+        let max = a.max_breite();
+        if max == self.max_breite {
+            return;
+        }
+        self.max_breite = max;
+        let t = self.zeit();
+        for p in &mut self.perspektiven {
+            if p.proxy {
+                continue;
+            }
+            p.strom = strom_starten(&p.quellen, false, self.hardware, max);
             if let Ok(s) = &mut p.strom {
                 s.suchen((t - p.zeitversatz).max(0.0));
             }
@@ -389,11 +440,8 @@ impl Wiedergabe {
             p.seitenverhaeltnis = b.breite as f32 / b.hoehe as f32;
             let bild = egui::ColorImage::from_rgba_unmultiplied([b.breite as usize, b.hoehe as usize], &b.rgba);
             match &mut p.textur {
-                Some(tx) => tx.set(bild, egui::TextureOptions::LINEAR),
-                None => {
-                    p.textur =
-                        Some(ctx.load_texture(format!("perspektive-{:?}", p.rolle), bild, egui::TextureOptions::LINEAR))
-                }
+                Some(tx) => tx.set(bild, TEXTUR),
+                None => p.textur = Some(ctx.load_texture(format!("perspektive-{:?}", p.rolle), bild, TEXTUR)),
             }
         }
     }
@@ -423,7 +471,7 @@ mod tests {
         let bib = dp_bibliothek::demo();
         let fahrt =
             (0..bib.fahrten.len()).find(|i| bib.fahrten[*i].spuren.len() > 1).expect("Demo mit mehreren Perspektiven");
-        let mut w = Wiedergabe::neu(&bib, fahrt, false, None);
+        let mut w = Wiedergabe::neu(&bib, fahrt, false, None, Aufloesung::Original);
         let ctx = egui::Context::default();
         let rolle = w.perspektiven[0].rolle;
         let mut a = BTreeMap::new();
@@ -450,7 +498,7 @@ mod tests {
     fn proxy_oder_original() {
         use crate::proxies::Modus;
         let bib = dp_bibliothek::demo();
-        let mut w = Wiedergabe::neu(&bib, 0, false, None);
+        let mut w = Wiedergabe::neu(&bib, 0, false, None, Aufloesung::Original);
         assert!(w.perspektiven.iter().all(|p| !p.proxy && p.quellen.proxy.is_none()));
         // ohne Proxy ändert kein Modus etwas
         w.proxies_waehlen(Modus::Proxy, None);
@@ -477,5 +525,32 @@ mod tests {
         w.umschalten();
         w.proxies_waehlen(Modus::Auto, None);
         assert!(!w.perspektiven[0].proxy && !w.last_hoch);
+    }
+
+    /// Die Wiedergabe zeigt eine Full-HD-Aufnahme in voller Breite; verkleinert nur, wenn eingestellt.
+    #[cfg(feature = "ffmpeg")]
+    #[test]
+    fn aufloesung_wie_aufgenommen() {
+        use dp_export::{Kodierer, Leinwand};
+        let ordner = std::env::temp_dir().join(format!("dp-aufloesung-test-{}", std::process::id()));
+        std::fs::create_dir_all(&ordner).unwrap();
+        let datei = ordner.join("voll.mp4");
+        let mut k = Kodierer::neu(&datei, 1920, 1080, 25.0, 30).unwrap();
+        let mut l = Leinwand::neu(1920, 1080);
+        for i in 0..10u8 {
+            l.fuellen([i * 20, 80, 160, 255]);
+            k.bild(&l).unwrap();
+        }
+        k.abschliessen().unwrap();
+        let q = Quelle::Datei(datei);
+        for (a, breite) in
+            [(Aufloesung::Original, 1920), (Aufloesung::Hoechstens1920, 1920), (Aufloesung::Hoechstens1280, 1280)]
+        {
+            let mut d = oeffnen(&q, false, a.max_breite()).unwrap();
+            assert_eq!(d.info().breite, breite);
+            let b = d.naechstes().unwrap().unwrap();
+            assert_eq!((b.breite, b.hoehe), (breite, breite * 9 / 16));
+        }
+        let _ = std::fs::remove_dir_all(&ordner);
     }
 }
