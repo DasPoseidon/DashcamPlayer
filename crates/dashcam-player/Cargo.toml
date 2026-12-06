@@ -64,3 +64,16 @@ winresource = "0.1"
 # nicht mit NativeActivity
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "wayland", "x11"] }
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal", "pollster"] }
+# Papierkorb des Systems (Ordner-Ablauf: Originale und verworfene Aufnahmen)
+trash = "5"
+
+# Dateien aus dem Fenster ziehen: Linux über ein eigenes XDND-Fenster (X11/XWayland)
+[target.'cfg(all(unix, not(target_os = "macos"), not(target_os = "android")))'.dependencies]
+x11rb = "0.13"
+
+# Dateien aus dem Fenster ziehen: Windows und macOS über die Systemfunktion
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+drag = "2.1"
+
+[target.'cfg(all(unix, not(target_os = "macos"), not(target_os = "android")))'.dev-dependencies]
+x11rb = { version = "0.13", features = ["xtest"] }

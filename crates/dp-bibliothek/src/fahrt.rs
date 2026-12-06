@@ -109,24 +109,33 @@ fn foto_in(fotos: &[i64], von: f64, bis: f64) -> Option<f64> {
     fotos.get(i).map(|&f| f as f64).filter(|f| *f <= bis)
 }
 
+/// Liegt der Clip in einem Ordner mit einzelnen Aufnahmen ([`crate::Optionen::einzeln`])?
+fn ist_einzeln(c: &Clip, einzeln: &[std::path::PathBuf]) -> bool {
+    match &c.quelle {
+        crate::Quelle::Datei(p) | crate::Quelle::NurTelemetrie(p) => einzeln.iter().any(|o| p.starts_with(o)),
+        crate::Quelle::Testbild { .. } => false,
+    }
+}
+
 pub(crate) fn bilden(
     clips: &[Clip],
     fotos: &[i64],
-    max_luecke_s: f64,
-    eingriffe: &fahrten::Eingriffe,
-    schwellen: &crate::Schwellen,
+    optionen: &crate::Optionen,
     tesla_event: impl Fn(&Clip) -> Option<TeslaEreignis>,
 ) -> Vec<Fahrt> {
-    let eingabe: Vec<fahrten::Clip<usize>> = clips
-        .iter()
-        .enumerate()
+    let (schwellen, eingriffe) = (&optionen.schwellen, &optionen.eingriffe);
+    let (mut einzeln, mut verbunden): (Vec<fahrten::Clip<usize>>, Vec<fahrten::Clip<usize>>) = (Vec::new(), Vec::new());
+    for (i, c) in clips.iter().enumerate() {
         // Duplikate (dieselbe Aufnahme an anderem Ort) nicht doppelt in die Fahrten
-        .filter(|(_, c)| c.duplikat_von.is_none())
-        .filter_map(|(i, c)| {
-            Some(fahrten::Clip { id: i, start_s: c.start_s?, dauer_s: c.analyse.dauer_s.unwrap_or(0.0) })
-        })
-        .collect();
-    fahrten::bilden_mit(&eingabe, max_luecke_s, eingriffe)
+        let Some(start_s) = c.start_s.filter(|_| c.duplikat_von.is_none()) else { continue };
+        let clip = fahrten::Clip { id: i, start_s, dauer_s: c.analyse.dauer_s.unwrap_or(0.0) };
+        if ist_einzeln(c, &optionen.einzeln) { einzeln.push(clip) } else { verbunden.push(clip) }
+    }
+    let mut gruppen = fahrten::bilden_mit(&verbunden, optionen.max_luecke_s, eingriffe);
+    // Einzelne Aufnahmen: nur was lückenlos folgt (eine Sicherung über mehrere Dateien), nicht über Pausen
+    gruppen.extend(fahrten::bilden_mit(&einzeln, LAUF_LUECKE_S, eingriffe));
+    gruppen.sort_by(|a, b| a.start_s.total_cmp(&b.start_s));
+    gruppen
         .into_iter()
         .map(|f| {
             let mut spuren: Vec<PerspektivenSpur> = Vec::new();

@@ -73,11 +73,11 @@ xvfb-run -a -s "-screen 0 1600x1000x24" ./target/debug/dashcam-player --demo --a
 ```
 
 Weitere Schalter für Bildschirmfotos: `--layout NAME` (auch ein eigenes Layout aus den Einstellungen), `--marken IN,OUT`, `--zeitleiste VON,BIS` (gezoomte Zeitleiste), `--thema hell|dunkel|system`, `--fenstergroesse 400x800 --bereich fahrten|video|karte`
-(schmale Ansicht unter 720 Punkten Breite), `--fenster einstellungen|zuschnitt|import|hier|ereignisse|vergleich|vorgemerkt|kalender|ocr|einsenden|gps|profile|markierung|videoexport|karte` (bei
+(schmale Ansicht unter 720 Punkten Breite), `--fenster einstellungen|zuschnitt|import|hier|ereignisse|vergleich|vorgemerkt|kalender|ocr|einsenden|gps|profile|markierung|videoexport|karte|ablage` (bei
 `import` ist ORDNER die Karte); `DP_KARTEN=/pfad` lässt die Kartensuche einen Ordner wie eine eingesteckte Karte behandeln. `--diagramme tempo,g,gaspedal,lenkung` schaltet Diagramme unter der Zeitleiste zu. `--ziehen X,Y,DX,DY` spielt eine Sekunde nach dem Start ein Ziehen mit der Maus ein (z. B. ein Fenster an der Titelleiste). Neue Fenster
 `.order(egui::Order::Foreground)` geben – sonst liegen sie hinter den Perspektiven-Fenstern. `ui.put` verschiebt in
 egui 0.38 den Layout-Cursor – für Überlagerungen eine Kind-Ebene (`ui.new_child`) nehmen. Die Standardschrift
 hat keine Zeichen wie ●, ▶, ◀, ⚠ – Text oder gezeichnete Formen verwenden. Farben nie fest für dunklen Grund
 wählen: `crate::farben` (`fb`, `je`, `passend`) bzw. `ui.visuals()` nutzen und beide Themen ansehen. `--online-karte` lädt echte Kacheln
 (nicht in der CI); `--offline-karte DATEI.pmtiles` nimmt eine bestimmte Offline-Karte. Echte Netztests (Protomaps)
-laufen nur mit `DP_NETZTEST=1`; `DP_GEBIET_ZIEL=/pfad.pmtiles` legt dabei den Streifen um die Demo-Runde ab.
+laufen nur mit `DP_NETZTEST=1`; das Herausziehen (XDND) prüft `xvfb-run -a cargo test -p dashcam-player ziehfenster -- --ignored`; `DP_GEBIET_ZIEL=/pfad.pmtiles` legt dabei den Streifen um die Demo-Runde ab.

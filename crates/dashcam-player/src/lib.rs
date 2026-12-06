@@ -1,6 +1,7 @@
 //! DashcamPlayer als Bibliothek: Oberfläche und Start – genutzt vom Desktop-Programm (`main.rs`) und von der
 //! Android-Hülle (`dashcam-player-android`).
 
+mod ablauf;
 mod ansicht;
 mod app;
 mod benannte_orte;
@@ -12,6 +13,7 @@ mod einsenden;
 mod einstellungen;
 mod farben;
 mod gps_korrektur;
+mod herausziehen;
 mod import;
 mod karte;
 mod lesezeichen;

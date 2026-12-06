@@ -422,6 +422,9 @@ msgstr "Dangerous situation"
 msgid "Sehenswert"
 msgstr "Worth watching"
 
+msgid "Hupen"
+msgstr "Honking"
+
 msgid "links"
 msgstr "left"
 
@@ -2014,3 +2017,183 @@ msgstr "Drag to move the visible range"
 
 msgid "Mausrad oder zwei Finger: zoomen · Umschalt+Mausrad: verschieben"
 msgstr "Mouse wheel or two fingers: zoom · Shift+wheel: scroll"
+
+msgid "Ton dieser Fahrt hören"
+msgstr "Hear this drive's audio"
+
+msgid "Ablage"
+msgstr "Workflow"
+
+msgid "Ungesichert, Clips und Eingesendet: sichten, herausziehen, ablegen"
+msgstr "Unsorted, Clips and Submitted: review, drag out, file away"
+
+msgid "Ordner-Ablauf"
+msgstr "Folder workflow"
+
+msgid "Ungesichert"
+msgstr "Unsorted"
+
+msgid "Clips"
+msgstr "Clips"
+
+msgid "Eingesendet"
+msgstr "Submitted"
+
+msgid "Unterordner einbeziehen"
+msgstr "Include subfolders"
+
+msgid "„Clips“ ist zugleich das Ziel der Zuschnitte; in „Eingesendet“ je Kanal ein Unterordner."
+msgstr "“Clips” is also where cuts are saved; “Submitted” has one subfolder per channel."
+
+msgid "Verschieben und Papierkorb in diesen Ordnern erlauben"
+msgstr "Allow moving files and using the trash in these folders"
+
+msgid "Freier Text"
+msgstr "Free text"
+
+msgid "Für den Platzhalter {text} der Vorlage"
+msgstr "For the {text} placeholder of the template"
+
+msgid "{text} anhängen"
+msgstr "Append {text}"
+
+msgid "Den freien Text in den Dateinamen aufnehmen"
+msgstr "Include the free text in the file name"
+
+msgid "Originale im Papierkorb."
+msgstr "Originals moved to the trash."
+
+msgid "Original in den Papierkorb"
+msgstr "Move original to the trash"
+
+msgid "Die Aufnahme liegt in „Ungesichert“. Was nicht mehr gebraucht wird:"
+msgstr "The recording is in “Unsorted”. What is no longer needed:"
+
+msgid "In den Papierkorb …"
+msgstr "Move to trash …"
+
+msgid "In den Papierkorb"
+msgstr "Move to trash"
+
+msgid "Abgelegt. Nach dem Hochladen als eingesendet ablegen:"
+msgstr "Dropped. After uploading, file them as submitted:"
+
+msgid "Herausziehen nicht möglich – den Clip im Dateimanager zeigen"
+msgstr "Dragging out is not possible – show the clip in the file manager"
+
+msgid "Kein Ordner „Ungesichert“ gewählt (Einstellungen, Ordner-Ablauf)."
+msgstr "No “Unsorted” folder chosen (Settings, Folder workflow)."
+
+msgid "Keine Aufnahmen – alles gesichtet."
+msgstr "No recordings – everything reviewed."
+
+msgid "Öffnen"
+msgstr "Open"
+
+msgid "Verwerfen …"
+msgstr "Discard …"
+
+msgid "Ungeschnitten in den Papierkorb"
+msgstr "Move to the trash without cutting"
+
+msgid "Kein Ordner für Clips gewählt (Ziel der Zuschnitte)."
+msgstr "No folder for clips chosen (where cuts are saved)."
+
+msgid "Keine Clips."
+msgstr "No clips."
+
+msgid "Clips wählen, dann:"
+msgstr "Select clips, then:"
+
+msgid "Herausziehen"
+msgstr "Drag out"
+
+msgid "Mit gedrückter Maustaste in ein anderes Programm ziehen, z. B. in ein Upload-Feld im Browser"
+msgstr "Hold the mouse button and drag into another program, e.g. an upload field in the browser"
+
+msgid "Öffnet ein kleines Fenster, aus dem die Clips in ein anderes Programm gezogen werden, z. B. in ein Upload-Feld im Browser"
+msgstr "Opens a small window to drag the clips from into another program, e.g. an upload field in the browser"
+
+msgid "Clips herausziehen"
+msgstr "Drag out clips"
+
+msgid "Von hier in das Ziel ziehen:"
+msgstr "Drag from here to the target:"
+
+msgid "Das Fenster „Clips herausziehen“ ist offen – die Clips von dort ziehen."
+msgstr "The “Drag out clips” window is open – drag the clips from there."
+
+msgid "Eingesendet an"
+msgstr "Submitted to"
+
+msgid "Verschieben …"
+msgstr "Move …"
+
+msgid "Erst den Ordner „Eingesendet“ wählen (Einstellungen, Ordner-Ablauf)."
+msgstr "Choose the “Submitted” folder first (Settings, Folder workflow)."
+
+msgid "Clips wählen und einen Kanal angeben."
+msgstr "Select clips and enter a channel."
+
+msgid "Kanal wählen und „Verschieben …“ – erst nach dem Hochladen."
+msgstr "Choose the channel and “Move …” – only after uploading."
+
+msgid "Alle"
+msgstr "All"
+
+msgid "Kein Ordner „Eingesendet“ gewählt (Einstellungen, Ordner-Ablauf)."
+msgstr "No “Submitted” folder chosen (Settings, Folder workflow)."
+
+msgid "Noch nichts eingesendet."
+msgstr "Nothing submitted yet."
+
+msgid "Zurück zu den Clips …"
+msgstr "Back to clips …"
+
+msgid "Zurück bei den Clips."
+msgstr "Back with the clips."
+
+msgid "Diese Dateien in den Papierkorb legen?"
+msgstr "Move these files to the trash?"
+
+msgid "Begleitdateien (.gps.json) gehen mit. Aus dem Papierkorb lassen sie sich zurückholen."
+msgstr "Companion files (.gps.json) go along. They can be restored from the trash."
+
+msgid "Begleitdateien (.gps.json) gehen mit."
+msgstr "Companion files (.gps.json) go along."
+
+msgid "Verschieben"
+msgstr "Move"
+
+msgid "Zurück zu den Clips verschieben?"
+msgstr "Move back to clips?"
+
+msgid "{n} nach „{k}“ verschoben."
+msgstr "{n} moved to “{k}”."
+
+msgid "Nach „Eingesendet/{k}“ verschieben?"
+msgstr "Move to “Submitted/{k}”?"
+
+msgid "{n} Aufnahme"
+msgstr "{n} recording"
+
+msgid "{n} Aufnahmen"
+msgstr "{n} recordings"
+
+msgid "{n} Clip gewählt:"
+msgstr "{n} clip selected:"
+
+msgid "{n} Clips gewählt:"
+msgstr "{n} clips selected:"
+
+msgid "{n} Datei im Papierkorb."
+msgstr "{n} file moved to the trash."
+
+msgid "{n} Dateien im Papierkorb."
+msgstr "{n} files moved to the trash."
+
+msgid "{n} Datei wirklich in den Papierkorb legen?"
+msgstr "Really move {n} file to the trash?"
+
+msgid "{n} Dateien wirklich in den Papierkorb legen?"
+msgstr "Really move {n} files to the trash?"

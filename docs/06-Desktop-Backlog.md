@@ -161,6 +161,17 @@ Bericht wie D-13.
 20. **Eine Sicherung = ein Ereignis (Vantrue):** Ordner mit Vantrue-Aufnahmen, einmal manuell gesichert: Steht in der
     Fahrt nur noch **ein** „Gesichert: manuell“ (zur Zeit des Fotos) statt „G-Sensor“ und 30 s später „manuell“?
     Eine echte G-Sensor-Sicherung (Klopfen) ohne Foto: „Grund unbekannt“ (der Ordner `Event` verrät ihn nicht).
+21. **Ordner-Ablauf (neu):** Einstellungen → „Ordner-Ablauf“: „Ungesichert“, „Clips“ und „Eingesendet“ wählen,
+    „Verschieben und Papierkorb … erlauben“ einschalten. Liegen die Aufnahmen in „Ungesichert“ jetzt einzeln (nicht mehr
+    über Pausen zu einer Fahrt verbunden)? Eine schneiden (Feld „Freier Text“, ggf. „{text} anhängen“), danach im
+    Zuschnitt-Dialog „Original in den Papierkorb“ – landen die Dateien im Papierkorb des Systems und lassen sich
+    zurückholen? Eine andere über „Ablage“ → „Ungesichert“ → „Verwerfen …“.
+22. **Herausziehen (neu):** „Ablage“ → „Clips“ → Clips wählen → „Herausziehen“. Linux: Es öffnet sich ein kleines
+    Fenster „Clips herausziehen“ – von dort in ein Upload-Feld im Browser (Firefox und Chromium) und in den Dateimanager
+    ziehen. Klappt das unter Wayland und unter X11? Windows: direkt mit gedrückter Maus vom Knopf „Herausziehen“ ins
+    Browserfenster. Danach Kanal wählen und „Verschieben …“: liegen Clip und `.gps.json` in „Eingesendet/<Kanal>“?
+23. **Vergleich an Kreuzungen (neu):** Zwei Durchfahrten mit Halt an einer Ampel bzw. Stau vergleichen: Spult die zweite
+    dort noch hin und her? Wartet sie, wenn nur die erste hält? Ton je Kachel ein-/ausschalten.
 
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 
@@ -236,7 +247,7 @@ Erst `git pull` – alle Punkte brauchen mindestens den Stand mit „Zuschnitte 
    Tempolimits an: RSS alle 30 s notieren (`ps -o rss= -p PID`). Erwartung: stabil (≲ 1–2 GB bei 4K).
 2. **D-1 neu messen** (die alten Werte sind durch den Fehler verfälscht – auch die je Lauf gleichen
    Verwurfsraten): dieselben Zeilen wie im Bericht, dazu maxRSS.
-3. **D-3 Bremsen:** Mit Schwelle 0,30 g (neuer Standard) und dem GPS-Fehlerfilter im Kern dieselbe Karte:
+3. **D-3 Bremsen:** Mit Schwelle 0,30 g (damals Standard, jetzt 0,35 g) und dem GPS-Fehlerfilter im Kern dieselbe Karte:
    gemeldet / echt / Fehlalarm. Erwartung: die 7 GPS-Fehlalarme sind weg, die 4 echten bleiben.
 4. **D-2 Import:** Karte direkt unter `/mnt` wird ohne `DP_KARTEN` erkannt; Aufnahmen mit Schreibschutz-Attribut
    stehen in der Bibliothek als gesichert; die 6 Aufnahmen ohne GPS werden nach dem ersten Import nicht mehr

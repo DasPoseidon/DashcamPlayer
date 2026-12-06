@@ -56,8 +56,7 @@ fn zeigen_jetzt(pfad: &Path) -> std::io::Result<()> {
 }
 
 /// `file://`-Adresse mit Prozent-Kodierung (Leerzeichen, Umlaute …).
-#[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
-fn datei_uri(pfad: &Path) -> String {
+pub(crate) fn datei_uri(pfad: &Path) -> String {
     let mut aus = String::from("file://");
     for b in pfad.to_string_lossy().bytes() {
         if b.is_ascii_alphanumeric() || b"/-_.~".contains(&b) {

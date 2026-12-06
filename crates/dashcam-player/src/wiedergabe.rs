@@ -267,6 +267,12 @@ impl Wiedergabe {
 
     /// Jedes Bild aufrufen: Ton ein/aus, Lautstärke 0–1. Aus gibt das Ausgabegerät frei.
     pub fn ton_aktualisieren(&mut self, an: bool, lautstaerke: f32) {
+        let (t, laeuft, tempo) = (self.zeit(), self.uhr.laeuft(), self.uhr.tempo());
+        self.ton_aktualisieren_bei(an, lautstaerke, t, laeuft, tempo);
+    }
+
+    /// Wie [`Self::ton_aktualisieren`], aber zur Fahrtzeit `t` von außen (z. B. ortsgleich im Vergleich).
+    pub fn ton_aktualisieren_bei(&mut self, an: bool, lautstaerke: f32, t: f64, laeuft: bool, tempo: f64) {
         if !an || !self.ton_moeglich() {
             self.ton = Ton::Aus;
             return;
@@ -282,14 +288,13 @@ impl Wiedergabe {
             // Zeitversatz der Perspektive, deren Ton läuft
             let rolle = self.ton_quellen[self.ton_wahl].0;
             let zv = self.perspektiven.iter().find(|p| p.rolle == rolle).map_or(0.0, |p| p.zeitversatz);
-            let (t, laeuft, tempo) = (self.zeit() - zv, self.uhr.laeuft(), self.uhr.tempo());
             if let Ton::An(ton) = &mut self.ton {
                 ton.lautstaerke_setzen(lautstaerke, false);
-                ton.aktualisieren(t, laeuft, tempo);
+                ton.aktualisieren(t - zv, laeuft, tempo);
             }
         }
         #[cfg(not(feature = "ton"))]
-        let _ = lautstaerke;
+        let _ = (lautstaerke, t, laeuft, tempo);
     }
 
     pub fn wand(&self) -> f64 {

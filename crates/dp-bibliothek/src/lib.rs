@@ -126,14 +126,17 @@ fn ist_video(p: &Path) -> bool {
     })
 }
 
-fn dateien_finden(ordner: &Path, aus: &mut Vec<PathBuf>, begleit: &mut Vec<PathBuf>, fotos: &mut Vec<i64>) {
+/// Dateien eines Ordners; `tief`: auch in Unterordnern.
+fn dateien_finden(ordner: &Path, tief: bool, aus: &mut Vec<PathBuf>, begleit: &mut Vec<PathBuf>, fotos: &mut Vec<i64>) {
     let Ok(lesen) = std::fs::read_dir(ordner) else { return };
     let mut eintraege: Vec<PathBuf> = lesen.filter_map(Result::ok).map(|e| e.path()).collect();
     eintraege.sort();
     for p in eintraege {
         let versteckt = p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.'));
-        if p.is_dir() && !versteckt {
-            dateien_finden(&p, aus, begleit, fotos);
+        if p.is_dir() {
+            if tief && !versteckt {
+                dateien_finden(&p, tief, aus, begleit, fotos);
+            }
         } else if ist_video(&p) && !versteckt {
             aus.push(p);
         } else if !versteckt
@@ -162,6 +165,11 @@ pub struct Optionen {
     pub korrekturen: BTreeMap<String, dc_spur::spur::Korrektur>,
     /// Fahrten von Hand getrennt oder zusammengeführt (L-8.1).
     pub eingriffe: Eingriffe,
+    /// Ordner, deren Unterordner nicht mit eingelesen werden.
+    pub ohne_unterordner: Vec<PathBuf>,
+    /// Ordner mit einzelnen Aufnahmen (z. B. „Ungesichert“ oder Zuschnitte): Ihre Dateien werden nicht über Pausen zu
+    /// Fahrten verbunden – nur Perspektiven derselben Aufnahme und lückenlos folgende Dateien gehören zusammen.
+    pub einzeln: Vec<PathBuf>,
 }
 
 impl Default for Optionen {
@@ -173,6 +181,8 @@ impl Default for Optionen {
             ocr_ordner: None,
             korrekturen: BTreeMap::new(),
             eingriffe: Eingriffe::default(),
+            ohne_unterordner: Vec::new(),
+            einzeln: Vec::new(),
         }
     }
 }
@@ -190,15 +200,16 @@ pub fn einlesen(
 
 /// Videodateien aller Ordner, ohne doppelte Pfade (ein Ordner kann in einem anderen liegen).
 fn alle_dateien(ordner: &[PathBuf]) -> Vec<PathBuf> {
-    alle_dateien_und_telemetrie(ordner).0
+    alle_dateien_und_telemetrie(ordner, &[]).0
 }
 
 /// Videos und Begleitdateien ohne Video („nur Telemetrie“) aller Ordner, ohne doppelte Pfade, dazu die Zeiten der
-/// Fotos (sortiert, aus dem Dateinamen; [`ereignis::foto_spricht_fuer_manuell`]).
-fn alle_dateien_und_telemetrie(ordner: &[PathBuf]) -> (Vec<PathBuf>, Vec<PathBuf>, Vec<i64>) {
+/// Fotos (sortiert, aus dem Dateinamen; [`ereignis::foto_spricht_fuer_manuell`]). Ordner in `flach` ohne ihre
+/// Unterordner.
+fn alle_dateien_und_telemetrie(ordner: &[PathBuf], flach: &[PathBuf]) -> (Vec<PathBuf>, Vec<PathBuf>, Vec<i64>) {
     let (mut pfade, mut begleit, mut fotos) = (Vec::new(), Vec::new(), Vec::new());
     for o in ordner {
-        dateien_finden(o, &mut pfade, &mut begleit, &mut fotos);
+        dateien_finden(o, !flach.contains(o), &mut pfade, &mut begleit, &mut fotos);
     }
     fotos.sort_unstable();
     fotos.dedup();
@@ -318,7 +329,7 @@ pub fn einlesen_abbrechbar(
     abbrechen: &std::sync::atomic::AtomicBool,
     fortschritt: &mut dyn FnMut(usize, usize),
 ) -> Option<Bibliothek> {
-    let (pfade, nur_telemetrie, fotos) = alle_dateien_und_telemetrie(ordner);
+    let (pfade, nur_telemetrie, fotos) = alle_dateien_und_telemetrie(ordner, &optionen.ohne_unterordner);
     let namen: Vec<String> =
         pfade.iter().map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()).collect();
     // Telemetrie nur aus einer Perspektive je Aufnahme lesen (Front, sonst die erste) – spart Zeit bei Tesla (4–6 Kameras)
@@ -475,14 +486,9 @@ pub fn einlesen_abbrechbar(
     // Foto beim Sichern (meist der Knopf an der Kamera) – gilt für alle Dateien derselben Sicherung
     fahrt::fotos_auswerten(&mut bib.clips, &fotos);
     bib.fotos = fotos;
-    bib.fahrten =
-        fahrt::bilden(&bib.clips, &bib.fotos, optionen.max_luecke_s, &optionen.eingriffe, &optionen.schwellen, |c| {
-            c.einordnung
-                .merkmal
-                .starts_with("tesla:")
-                .then(|| tesla_events.get(&c.ordner()?).cloned().flatten())
-                .flatten()
-        });
+    bib.fahrten = fahrt::bilden(&bib.clips, &bib.fotos, optionen, |c| {
+        c.einordnung.merkmal.starts_with("tesla:").then(|| tesla_events.get(&c.ordner()?).cloned().flatten()).flatten()
+    });
     Some(bib)
 }
 

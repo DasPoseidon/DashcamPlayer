@@ -51,6 +51,17 @@ pub struct Dialog {
     ort: Option<Option<String>>,
     /// Eigene Namen der Perspektiven (nur zur Anzeige; Dateinamen nehmen die Rolle).
     perspektiven: BTreeMap<String, String>,
+    /// Freier Text für `{text}` (z. B. was im Clip passiert).
+    pub text: String,
+    /// Dateien der Fahrt, aus der geschnitten wird (für „Original in den Papierkorb“), je mit Auswahl.
+    pub originale: Vec<(Rolle, PathBuf, bool)>,
+    /// Geschnittene Dateien dieses Dialogs.
+    pub ergebnisse: Vec<PathBuf>,
+    /// Rückfrage zum Papierkorb offen.
+    papierkorb_frage: bool,
+    /// Originale liegen im Papierkorb (die Bibliothek muss neu eingelesen werden).
+    pub weggeworfen: bool,
+    papierkorb_fehler: Option<String>,
 }
 
 /// Was der Dialog aus den Einstellungen übernimmt.
@@ -73,10 +84,11 @@ struct Ablage {
     benennung: Benennung,
 }
 
-/// Wie die Ergebnisse heißen: Vorlage und Ort am Beginn.
+/// Wie die Ergebnisse heißen: Vorlage, Ort am Beginn und freier Text.
 struct Benennung {
     vorlage: String,
     ort: Option<String>,
+    text: String,
 }
 
 impl Benennung {
@@ -89,6 +101,7 @@ impl Benennung {
                 rolle,
                 ort: self.ort.as_deref(),
                 grund: (!grund.is_empty()).then_some(grund),
+                text: (!self.text.trim().is_empty()).then_some(self.text.as_str()),
             },
         )
     }
@@ -122,6 +135,12 @@ impl Dialog {
             karte,
             ort: None,
             perspektiven,
+            text: String::new(),
+            originale: Vec::new(),
+            ergebnisse: Vec::new(),
+            papierkorb_frage: false,
+            weggeworfen: false,
+            papierkorb_fehler: None,
         }
     }
 
@@ -129,7 +148,7 @@ impl Dialog {
         if self.vorlage.contains("{ort}") && self.ort.is_none() {
             self.ort = Some(ort_bei(self.karte.as_deref(), fahrt, self.von_s));
         }
-        Benennung { vorlage: self.vorlage.clone(), ort: self.ort.clone().flatten() }
+        Benennung { vorlage: self.vorlage.clone(), ort: self.ort.clone().flatten(), text: self.text.clone() }
     }
 
     pub fn laeuft(&self) -> bool {
@@ -149,6 +168,7 @@ impl Dialog {
                 Meldung::Fortschritt(f) => self.fortschritt = f,
                 Meldung::Fertig { rolle, datei, laenge_s, luecke, zu_kurz, begleitdatei } => {
                     let name = datei.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    self.ergebnisse.push(datei);
                     self.zeilen.push(Zeile {
                         rolle,
                         text: format!("{name} ({laenge_s:.1} s)"),
@@ -264,6 +284,22 @@ impl Dialog {
                         self.vorlage = zuschnitt::VORLAGE.to_owned();
                     }
                 });
+                ui.horizontal(|ui| {
+                    ui.label(tr.t("Freier Text"));
+                    ui.add_enabled(
+                        self.lauf.is_none(),
+                        egui::TextEdit::singleline(&mut self.text).desired_width(240.0),
+                    )
+                    .on_hover_text(tr.t("Für den Platzhalter {text} der Vorlage"));
+                    if !self.vorlage.contains("{text}")
+                        && ui
+                            .small_button(tr.t("{text} anhängen"))
+                            .on_hover_text(tr.t("Den freien Text in den Dateinamen aufnehmen"))
+                            .clicked()
+                    {
+                        self.vorlage = format!("{}_{{text}}", self.vorlage.trim_end_matches(['_', ' ']));
+                    }
+                });
                 if let Some(s) = self.plan.iter().zip(&self.auswahl).find(|(_, a)| **a).map(|(s, _)| s.rolle) {
                     let b = self.benennung(fahrt);
                     let mut text = format!("{}: {}", tr.t("z. B."), b.name(fahrt, self.von_s, s, &self.nachsicherung));
@@ -285,9 +321,14 @@ impl Dialog {
                     ui.horizontal(|ui| {
                         ui.label(tr.t("Grund"));
                         egui::ComboBox::from_id_salt("grund_vorschlag").selected_text("…").show_ui(ui, |ui| {
-                            for v in
-                                ["Beinahe-Unfall", "Unfall", "Verkehrsverstoß", "Gefährliche Situation", "Sehenswert"]
-                            {
+                            for v in [
+                                "Beinahe-Unfall",
+                                "Unfall",
+                                "Verkehrsverstoß",
+                                "Gefährliche Situation",
+                                "Hupen",
+                                "Sehenswert",
+                            ] {
                                 if ui.selectable_label(false, tr.t(v)).clicked() {
                                     self.nachsicherung.grund = tr.t(v).to_owned();
                                 }
@@ -346,11 +387,68 @@ impl Dialog {
                     };
                     ui.label(RichText::new(text).color(crate::farben::fb(ui, farbe)));
                 }
+                self.originale_zeigen(ui, tr);
             });
         if self.laeuft() {
             offen = true;
         }
         self.offen = offen;
+    }
+
+    /// Nach dem Schneiden: Originale (aus „Ungesichert“) auf Wunsch in den Papierkorb – je Datei wählbar, mit
+    /// Rückfrage.
+    fn originale_zeigen(&mut self, ui: &mut egui::Ui, tr: &Uebersetzer) {
+        if self.originale.is_empty() || self.lauf.is_some() || self.ergebnisse.is_empty() {
+            if self.weggeworfen {
+                ui.label(
+                    RichText::new(tr.t("Originale im Papierkorb."))
+                        .color(crate::farben::fb(ui, Color32::from_rgb(61, 220, 132))),
+                );
+            }
+            return;
+        }
+        ui.separator();
+        ui.label(RichText::new(tr.t("Original in den Papierkorb")).strong());
+        ui.label(
+            RichText::new(tr.t("Die Aufnahme liegt in „Ungesichert“. Was nicht mehr gebraucht wird:")).weak().small(),
+        );
+        for (r, p, g) in &mut self.originale {
+            let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            ui.add_enabled(
+                !self.papierkorb_frage,
+                egui::Checkbox::new(g, format!("{}: {name}", texte::rolle(tr, *r, &self.perspektiven))),
+            );
+        }
+        let gewaehlt: Vec<PathBuf> = self.originale.iter().filter(|(_, _, g)| *g).map(|(_, p, _)| p.clone()).collect();
+        if !self.papierkorb_frage {
+            if ui.add_enabled(!gewaehlt.is_empty(), egui::Button::new(tr.t("In den Papierkorb …"))).clicked() {
+                self.papierkorb_frage = true;
+            }
+        } else {
+            ui.label(tr.tn(
+                "{n} Datei wirklich in den Papierkorb legen?",
+                "{n} Dateien wirklich in den Papierkorb legen?",
+                gewaehlt.len(),
+            ));
+            ui.horizontal(|ui| {
+                if ui.button(RichText::new(tr.t("In den Papierkorb")).strong()).clicked() {
+                    match crate::ablauf::papierkorb(&gewaehlt) {
+                        Ok(()) => {
+                            self.weggeworfen = true;
+                            self.originale.clear();
+                        }
+                        Err(e) => self.papierkorb_fehler = Some(e),
+                    }
+                    self.papierkorb_frage = false;
+                }
+                if ui.button(tr.t("Abbrechen")).clicked() {
+                    self.papierkorb_frage = false;
+                }
+            });
+        }
+        if let Some(e) = &self.papierkorb_fehler {
+            ui.label(RichText::new(e).color(crate::farben::fb(ui, Color32::from_rgb(255, 107, 92))));
+        }
     }
 
     fn starten(&mut self, fahrt: &Fahrt, ctx: egui::Context) {
@@ -473,7 +571,7 @@ mod tests {
 
         let (tx, rx) = channel();
         let n = Nachsicherung { grund: "Beinahe-Unfall".into(), notiz: String::new() };
-        let standard = || Benennung { vorlage: zuschnitt::VORLAGE.into(), ort: None };
+        let standard = || Benennung { vorlage: zuschnitt::VORLAGE.into(), ort: None, text: String::new() };
         let ablage = |begleit, nachsicherung: &Nachsicherung, benennung| Ablage {
             ordner: ziel.clone(),
             begleit,
@@ -516,7 +614,8 @@ mod tests {
         assert!(rx.iter().any(|m| matches!(m, Meldung::Fertig { ref datei, .. } if datei.file_name().unwrap() == "2026-11-28_17-42-07_Front_2.mp4")));
         // eigene Vorlage mit Ort und Grund
         let (tx, rx) = channel();
-        let eigene = Benennung { vorlage: "{grund}_{ort}_{zeit}".into(), ort: Some("Am See".into()) };
+        let eigene =
+            Benennung { vorlage: "{grund}_{ort}_{zeit}".into(), ort: Some("Am See".into()), text: String::new() };
         ausfuehren(&plan, fahrt, 1.5, &ablage(false, &n, eigene), &tx);
         drop(tx);
         assert!(rx.iter().any(|m| matches!(m, Meldung::Fertig { ref datei, .. } if datei.file_name().unwrap() == "Beinahe-Unfall_Am-See_17-42-07.mp4")));

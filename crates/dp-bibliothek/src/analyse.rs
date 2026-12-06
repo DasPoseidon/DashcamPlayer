@@ -255,8 +255,9 @@ pub struct Schwellen {
 
 impl Default for Schwellen {
     fn default() -> Self {
-        // Bremsen 0,30 g: echte Bremsungen lagen im Desktop-Test bei 0,31–0,40 g; GPS-Fehler filtert der Kern
-        Self { g_spitze: 0.4, bremsen: 0.30, ausweichen: 0.35 }
+        // Bremsen 0,35 g: echte Bremsungen lagen im Desktop-Test bei 0,31–0,40 g; darunter meldeten sich zu viele
+        // gewöhnliche Bremsungen. GPS-Fehler filtert der Kern
+        Self { g_spitze: 0.4, bremsen: 0.35, ausweichen: 0.35 }
     }
 }
 
@@ -338,7 +339,7 @@ mod tests {
     fn schwellen_entscheiden_was_gezeigt_wird() {
         let s = Schwellen::default();
         assert!(s.zeigen(&Art::GSpitze, 0.4) && !s.zeigen(&Art::GSpitze, 0.39));
-        assert!(!s.zeigen(&Art::StarkesBremsen, 0.29) && s.zeigen(&Art::StarkesBremsen, 0.31));
+        assert!(!s.zeigen(&Art::StarkesBremsen, 0.34) && s.zeigen(&Art::StarkesBremsen, 0.35));
         let empfindlich = Schwellen { ausweichen: 0.25, ..s };
         assert!(empfindlich.zeigen(&Art::Ausweichen, 0.3) && !s.zeigen(&Art::Ausweichen, 0.3));
         // erfasst wird mindestens so empfindlich wie gezeigt

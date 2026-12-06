@@ -72,8 +72,8 @@ pub struct Vergleich {
     pub a0: f64,
     pub b0: f64,
     sa0: f64,
-    /// Abgeglichene Zeiten (A, B), in beiden steigend.
-    paare: Vec<(f64, f64)>,
+    /// Abgeglichene Zeiten, in A steigend, in B nicht fallend.
+    paare: Vec<Paar>,
 }
 
 /// Punkt `q` auf die Strecke `a`–`b` projizieren: (Abstand m, Anteil 0…1).
@@ -88,45 +88,171 @@ fn projektion(q: &GpsPunkt, a: &GpsPunkt, b: &GpsPunkt) -> (f64, f64) {
     ((ax + u * dx).hypot(ay + u * dy), u)
 }
 
-/// Ortsgleicher Abgleich ab (i0, j0) in eine Richtung (`vor`: vorwärts, sonst rückwärts): Zeitpaare (A, B).
-fn abgleichen(a: &[GpsPunkt], b: &[GpsPunkt], i0: usize, j0: usize, vor: bool) -> Vec<(f64, f64)> {
-    let mut paare = Vec::new();
+/// Unter diesem Tempo (km/h, gemittelt über [`HALT_FENSTER_S`]) gilt ein Punkt als Halt: Dort ist GPS so ungenau,
+/// dass der Ort zittert – einzelne Punkte abzugleichen würde die andere Fahrt hin und her spulen.
+const HALT_KMH: f64 = 6.0;
+/// Halbe Breite des Zeitfensters, über das das Tempo für Halte gemittelt wird (s).
+const HALT_FENSTER_S: f64 = 4.0;
+/// So weit (m) darf GPS im Stand zittern, wenn die Kamera kein Tempo liefert.
+const HALT_ZITTERN_M: f64 = 15.0;
+
+/// Ein Knoten der vereinfachten Spur: ein Punkt in Fahrt oder ein ganzer Halt (gemittelter Ort, Ankunft und
+/// Abfahrt).
+#[derive(Debug, Clone, Copy)]
+struct Knoten {
+    p: GpsPunkt,
+    /// Ankunft (= `p.t_s`) und Abfahrt; in Fahrt gleich.
+    an: f64,
+    ab: f64,
+}
+
+impl Knoten {
+    fn halt(&self) -> bool {
+        self.ab > self.an
+    }
+}
+
+/// Spur ohne Zittern: Halte und sehr langsame Abschnitte (Kreuzung, Stau) werden zu je einem Knoten.
+fn knoten(gps: &[GpsPunkt]) -> Vec<Knoten> {
+    let n = gps.len();
+    let steht: Vec<bool> = (0..n)
+        .map(|i| {
+            // Tempo laut Kamera (meist aus dem Doppler-Effekt, auch im Stand verlässlich)
+            if let Some(v) = gps[i].kmh {
+                return v < HALT_KMH;
+            }
+            // sonst: Bleiben alle Punkte im Zeitfenster nah beieinander? (Zittern summiert sich so nicht auf)
+            let t = gps[i].t_s;
+            let a = gps.partition_point(|p| p.t_s < t - HALT_FENSTER_S);
+            let b = gps.partition_point(|p| p.t_s <= t + HALT_FENSTER_S);
+            if b < a + 2 {
+                return false;
+            }
+            let mittel = |f: fn(&GpsPunkt) -> f64| {
+                let mut w: Vec<f64> = gps[a..b].iter().map(f).collect();
+                w.sort_by(f64::total_cmp);
+                w[w.len() / 2]
+            };
+            let mitte = GpsPunkt { lat: mittel(|p| p.lat), lon: mittel(|p| p.lon), ..gps[i] };
+            let radius = HALT_KMH / 3.6 * HALT_FENSTER_S + HALT_ZITTERN_M;
+            gps[a..b].iter().all(|p| abstand_m(&mitte, p) < radius)
+        })
+        .collect();
+    let mut aus: Vec<Knoten> = Vec::with_capacity(n);
+    let mut i = 0;
+    while i < n {
+        if !steht[i] {
+            aus.push(Knoten { p: gps[i], an: gps[i].t_s, ab: gps[i].t_s });
+            i += 1;
+            continue;
+        }
+        let mut j = i;
+        while j + 1 < n && steht[j + 1] && gps[j + 1].t_s - gps[j].t_s <= LUECKE_S {
+            j += 1;
+        }
+        let teil = &gps[i..=j];
+        let mittel = |f: fn(&GpsPunkt) -> f64| {
+            let mut w: Vec<f64> = teil.iter().map(f).collect();
+            w.sort_by(f64::total_cmp);
+            w[w.len() / 2]
+        };
+        let mitte =
+            GpsPunkt { t_s: gps[i].t_s, lat: mittel(|p| p.lat), lon: mittel(|p| p.lon), kmh: Some(0.0), kurs: None };
+        // Ränder: Punkte, die noch im Zittern um den Halt liegen, gehören dazu
+        let mut an = gps[i].t_s;
+        while let Some(l) = aus.last()
+            && !l.halt()
+            && abstand_m(&l.p, &mitte) < HALT_ZITTERN_M
+        {
+            an = l.an;
+            aus.pop();
+        }
+        while j + 1 < n && abstand_m(&gps[j + 1], &mitte) < HALT_ZITTERN_M && gps[j + 1].t_s - gps[j].t_s <= LUECKE_S {
+            j += 1;
+        }
+        aus.push(Knoten { p: GpsPunkt { t_s: an, ..mitte }, an, ab: gps[j].t_s });
+        i = j + 1;
+    }
+    aus
+}
+
+/// Abgeglichenes Zeitpaar (A, B); `verbunden`: gehört mit dem vorigen zusammen, auch über eine längere Zeit (ein
+/// Halt von A).
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Paar {
+    a: f64,
+    b: f64,
+    verbunden: bool,
+}
+
+/// Ortsgleicher Abgleich ab (i0, j0) in eine Richtung (`vor`: vorwärts, sonst rückwärts).
+fn abgleichen(a: &[Knoten], b: &[Knoten], i0: usize, j0: usize, vor: bool) -> Vec<Paar> {
+    let mut paare: Vec<Paar> = Vec::new();
     let mut j = j0;
     let mut seit_treffer_m = 0.0;
     let schritte: Box<dyn Iterator<Item = usize>> = if vor { Box::new(i0..a.len()) } else { Box::new((0..=i0).rev()) };
     let mut vorher: Option<usize> = None;
+    let pa: Vec<GpsPunkt> = a.iter().map(|k| k.p).collect();
+    let pb: Vec<GpsPunkt> = b.iter().map(|k| k.p).collect();
     for i in schritte {
         if let Some(v) = vorher {
-            seit_treffer_m += abstand_m(&a[v], &a[i]);
+            seit_treffer_m += abstand_m(&pa[v], &pa[i]);
         }
         vorher = Some(i);
-        // Suchfenster in B: Luftlinie vom letzten Treffer, so weit wie A seither gefahren ist, mindestens 300 m (die
-        // aufsummierte Strecke taugt nicht – Zittern im Stand bläht sie auf); höchstens MAX_SUCHE Punkte
+        // Suchfenster in B: Luftlinie vom letzten Treffer, so weit wie A seither gefahren ist, mindestens 300 m;
+        // höchstens MAX_SUCHE Punkte
         let fenster = 300.0 + 2.0 * seit_treffer_m;
-        let start = b[j];
-        let ra = richtung(a, i);
-        let mut beste: Option<(f64, f64)> = None;
+        let start = pb[j];
+        let ra = richtung(&pa, i);
+        // (Abstand, Zeit in B, Halt von B an der Stelle)
+        let mut beste: Option<(f64, f64, Option<Knoten>)> = None;
         let mut k = j;
         for _ in 0..MAX_SUCHE {
             // Strecke k–(k±1) von B
             let n = if vor { k + 1 } else { k.wrapping_sub(1) };
             let Some(q) = b.get(n) else { break };
-            if abstand_m(&start, q) > fenster {
+            if abstand_m(&start, &q.p) > fenster {
                 break;
             }
-            let (d, u) = projektion(&a[i], &b[k], q);
-            if d <= GLEICHE_STELLE_M && gleiche_richtung(ra, richtung(b, k)) && beste.is_none_or(|(bd, _)| d < bd) {
-                let t = b[k].t_s + (q.t_s - b[k].t_s) * u;
-                beste = Some((d, t));
+            let (d, u) = projektion(&pa[i], &pb[k], &q.p);
+            if d <= GLEICHE_STELLE_M && gleiche_richtung(ra, richtung(&pb, k)) && beste.is_none_or(|(bd, ..)| d < bd) {
+                // Zeit auf der Strecke: ab der Abfahrt des einen Knotens bis zur Ankunft am anderen
+                let (von, bis) = if vor { (b[k].ab, q.an) } else { (b[k].an, q.ab) };
+                let t = von + (bis - von) * u;
+                let naechster = if u > 0.5 { q } else { &b[k] };
+                beste = Some((d, t, naechster.halt().then_some(*naechster)));
                 j = if u > 0.5 { n } else { k };
             }
             k = n;
         }
-        if let Some((_, t)) = beste {
-            // B darf nicht zurücklaufen
-            if paare.last().is_none_or(|&(_, tb): &(f64, f64)| if vor { t >= tb } else { t <= tb }) {
-                paare.push((a[i].t_s, t));
+        let Some((_, t, halt_b)) = beste else { continue };
+        let ki = &a[i];
+        let neue: Vec<Paar> = match (ki.halt(), halt_b) {
+            // beide halten an derselben Stelle: beide Halte laufen nebeneinander
+            (true, Some(hb)) => {
+                vec![Paar { a: ki.an, b: hb.an, verbunden: false }, Paar { a: ki.ab, b: hb.ab, verbunden: true }]
+            }
+            // nur A hält: B bleibt an der Stelle stehen
+            (true, None) => {
+                vec![Paar { a: ki.an, b: t, verbunden: false }, Paar { a: ki.ab, b: t, verbunden: true }]
+            }
+            (false, _) => vec![Paar { a: ki.an, b: t, verbunden: false }],
+        };
+        let anzahl = neue.len();
+        let neue: Box<dyn Iterator<Item = Paar>> =
+            if vor { Box::new(neue.into_iter()) } else { Box::new(neue.into_iter().rev()) };
+        let vorher_n = paare.len();
+        for p in neue {
+            // B darf nicht zurücklaufen; rückwärts gesammelt steht „verbunden“ nach dem Umdrehen am späteren Paar
+            if paare.last().is_none_or(|l| if vor { p.b >= l.b && p.a > l.a } else { p.b <= l.b && p.a < l.a }) {
+                paare.push(p);
                 seit_treffer_m = 0.0;
+            }
+        }
+        if paare.len() - vorher_n < anzahl {
+            // fehlt das Gegenstück eines Halts, ist auch nichts verbunden
+            for p in &mut paare[vorher_n..] {
+                p.verbunden = false;
             }
         }
     }
@@ -141,36 +267,37 @@ impl Vergleich {
         let a = Streckenzeit::neu(gps_a);
         let sa0 = a.strecke(a0)?;
         Streckenzeit::neu(gps_b).strecke(b0)?;
-        let i0 = gps_a.partition_point(|p| p.t_s < a0).min(gps_a.len() - 1);
-        let j0 = gps_b.partition_point(|p| p.t_s < b0).min(gps_b.len() - 1);
-        let mut paare = abgleichen(gps_a, gps_b, i0, j0, false);
+        let (ka, kb) = (knoten(gps_a), knoten(gps_b));
+        let i0 = ka.partition_point(|k| k.ab < a0).min(ka.len() - 1);
+        let j0 = kb.partition_point(|k| k.ab < b0).min(kb.len() - 1);
+        let mut paare = abgleichen(&ka, &kb, i0, j0, false);
         // der Bezugspunkt selbst gilt als gleich
-        paare.retain(|p| p.0 < a0);
-        paare.push((a0, b0));
-        paare.extend(abgleichen(gps_a, gps_b, i0, j0, true).into_iter().filter(|p| p.0 > a0 && p.1 > b0));
+        paare.retain(|p| p.a < a0 && p.b <= b0);
+        paare.push(Paar { a: a0, b: b0, verbunden: false });
+        paare.extend(abgleichen(&ka, &kb, i0, j0, true).into_iter().filter(|p| p.a > a0 && p.b >= b0));
         Some(Self { a, a0, b0, sa0, paare })
     }
 
     /// Zeit in B, zu der B dort war, wo A zur Zeit `t_a` ist; `None`, wo die Wege getrennt sind.
     pub fn zeit_b(&self, t_a: f64) -> Option<f64> {
-        let i = self.paare.partition_point(|p| p.0 <= t_a);
+        let i = self.paare.partition_point(|p| p.a <= t_a);
         let x = *self.paare.get(i.checked_sub(1)?)?;
-        if (t_a - x.0).abs() < 1e-9 {
-            return Some(x.1);
+        if (t_a - x.a).abs() < 1e-9 {
+            return Some(x.b);
         }
         let y = *self.paare.get(i)?;
-        (y.0 - x.0 <= LUECKE_S).then(|| x.1 + (y.1 - x.1) * (t_a - x.0) / (y.0 - x.0))
+        (y.verbunden || y.a - x.a <= LUECKE_S).then(|| x.b + (y.b - x.b) * (t_a - x.a) / (y.a - x.a))
     }
 
     /// Zeit in A zur Zeit `t_b` in B (Umkehrung von [`Self::zeit_b`]).
     pub fn zeit_a_zu_b(&self, t_b: f64) -> Option<f64> {
-        let i = self.paare.partition_point(|p| p.1 <= t_b);
+        let i = self.paare.partition_point(|p| p.b <= t_b);
         let x = *self.paare.get(i.checked_sub(1)?)?;
-        if (t_b - x.1).abs() < 1e-9 {
-            return Some(x.0);
+        if (t_b - x.b).abs() < 1e-9 {
+            return Some(x.a);
         }
         let y = *self.paare.get(i)?;
-        (y.0 - x.0 <= LUECKE_S && y.1 > x.1).then(|| x.0 + (y.0 - x.0) * (t_b - x.1) / (y.1 - x.1))
+        ((y.verbunden || y.a - x.a <= LUECKE_S) && y.b > x.b).then(|| x.a + (y.a - x.a) * (t_b - x.b) / (y.b - x.b))
     }
 
     /// Tempo von B über der Strecke von A (m ab dem Bezugspunkt, km/h) – nur wo beide dieselbe Stelle haben.
@@ -447,5 +574,66 @@ mod tests {
         let v = Vergleich::neu(&a, 0.0, &b, 0.0).unwrap();
         assert!((v.zeit_b(20.0).unwrap() - 20.0).abs() < 1.0);
         assert!(v.zeit_b(60.0).is_none(), "nach der Trennung keine Stelle in B");
+    }
+
+    /// Wie [`fahrt`] mit 10 m/s, aber nach `bis_halt` s ein Halt von `halt_s` s mit zitterndem GPS (±8 m, Tempo
+    /// laut Kamera 0–4 km/h).
+    fn mit_halt(bis_halt: usize, halt_s: usize, n: usize, phase: usize) -> Vec<GpsPunkt> {
+        let grad_je_m = 1.0 / (ERDRADIUS_M.to_radians());
+        let mut aus: Vec<GpsPunkt> = fahrt(10.0, bis_halt + 1);
+        let h = *aus.last().unwrap();
+        for k in 1..=halt_s {
+            let z = [8.0, -5.0, 3.0, -8.0, 6.0][(k + phase) % 5];
+            aus.push(GpsPunkt {
+                t_s: h.t_s + k as f64,
+                lat: h.lat + z * grad_je_m,
+                lon: h.lon + z * 0.7 * grad_je_m / 0.63,
+                kmh: Some((k % 4) as f64),
+                kurs: None,
+            });
+        }
+        for p in fahrt(10.0, n).into_iter().skip(bis_halt + 1) {
+            aus.push(GpsPunkt { t_s: p.t_s + halt_s as f64, ..p });
+        }
+        aus
+    }
+
+    #[test]
+    fn halte_spulen_nicht() {
+        // A hält 40 s an einer Ampel (GPS zittert), B fährt durch: B bleibt dort stehen, solange A wartet, und läuft
+        // nie rückwärts oder in Sprüngen
+        let a = mit_halt(30, 40, 100, 0);
+        let b = fahrt(10.0, 100);
+        let v = Vergleich::neu(&a, 0.0, &b, 0.0).unwrap();
+        let mut vorher = v.zeit_b(0.0).unwrap();
+        for k in 1..1300 {
+            let t = k as f64 * 0.1;
+            let tb = v.zeit_b(t).unwrap_or_else(|| panic!("keine Stelle bei {t}"));
+            assert!(tb >= vorher - 1e-9 && tb - vorher < 1.0, "Sprung bei {t}: {vorher} → {tb}");
+            vorher = tb;
+        }
+        assert!((v.zeit_b(50.0).unwrap() - 30.0).abs() < 1.5, "B wartet an der Ampel: {:?}", v.zeit_b(50.0));
+        assert!((v.zeit_b(90.0).unwrap() - 50.0).abs() < 1.5);
+        // beide halten (unterschiedlich lang, anderes Zittern): die Halte laufen nebeneinander
+        let b = mit_halt(30, 20, 100, 2);
+        let v = Vergleich::neu(&a, 0.0, &b, 0.0).unwrap();
+        let mut vorher = 0.0;
+        for k in 1..1300 {
+            let t = k as f64 * 0.1;
+            let tb = v.zeit_b(t).unwrap_or_else(|| panic!("keine Stelle bei {t}"));
+            assert!(tb >= vorher - 1e-9 && tb - vorher < 1.0, "Sprung bei {t}: {vorher} → {tb}");
+            vorher = tb;
+        }
+        assert!((v.zeit_b(90.0).unwrap() - 70.0).abs() < 1.5, "{:?}", v.zeit_b(90.0));
+        // ohne Tempo von der Kamera: Halt am Ort erkannt
+        let ohne: Vec<GpsPunkt> = a.iter().map(|p| GpsPunkt { kmh: None, ..*p }).collect();
+        let v = Vergleich::neu(&ohne, 0.0, &fahrt(10.0, 100), 0.0).unwrap();
+        let mut vorher = 0.0;
+        for k in 1..1300 {
+            let t = k as f64 * 0.1;
+            let tb = v.zeit_b(t).unwrap_or_else(|| panic!("keine Stelle bei {t}"));
+            assert!(tb >= vorher - 1e-9 && tb - vorher < 1.0, "Sprung bei {t}: {vorher} → {tb}");
+            vorher = tb;
+        }
     }
 }

@@ -62,14 +62,14 @@ pub fn planen(bib: &Bibliothek, fahrt: &Fahrt, von_s: f64, bis_s: f64) -> Vec<Pl
 /// Dateiname des Ergebnisses mit der Standard-Vorlage: `JJJJ-MM-TT_hh-mm-ss_Rolle.mp4` (Beginn des Ausschnitts,
 /// Kamerazeit).
 pub fn dateiname(fahrt: &Fahrt, von_s: f64, rolle: Rolle) -> String {
-    dateiname_aus(VORLAGE, &Namensfelder { beginn_s: fahrt.start_s + von_s, rolle, ort: None, grund: None })
+    dateiname_aus(VORLAGE, &Namensfelder { beginn_s: fahrt.start_s + von_s, rolle, ort: None, grund: None, text: None })
 }
 
 /// Standard-Vorlage für Dateinamen von Zuschnitten (L-13.4).
 pub const VORLAGE: &str = "{datum}_{zeit}_{perspektive}";
 
 /// Platzhalter der Vorlage.
-pub const PLATZHALTER: [&str; 5] = ["{datum}", "{zeit}", "{perspektive}", "{ort}", "{grund}"];
+pub const PLATZHALTER: [&str; 6] = ["{datum}", "{zeit}", "{perspektive}", "{ort}", "{grund}", "{text}"];
 
 /// Werte für die Platzhalter.
 pub struct Namensfelder<'a> {
@@ -80,10 +80,12 @@ pub struct Namensfelder<'a> {
     pub ort: Option<&'a str>,
     /// Grund der Nachsicherung, falls angegeben.
     pub grund: Option<&'a str>,
+    /// Freier Text (z. B. was im Clip passiert); behält Leerzeichen.
+    pub text: Option<&'a str>,
 }
 
 /// Dateiname aus einer Vorlage (L-13.4). Platzhalter: `{datum}` (JJJJ-MM-TT), `{zeit}` (hh-mm-ss),
-/// `{perspektive}`, `{ort}`, `{grund}`. Werte bestehen nur aus Buchstaben, Ziffern und „-“; was in Dateinamen stört
+/// `{perspektive}`, `{ort}`, `{grund}`, `{text}` (freier Text, behält Leerzeichen). Werte bestehen nur aus Buchstaben, Ziffern und „-“; was in Dateinamen stört
 /// (`/ \ : * ? " < > |`, Steuerzeichen), wird zu „-“. Fehlt ein Wert, fällt der Platzhalter samt doppeltem Trenner
 /// weg. Immer mit Endung `.mp4`.
 pub fn dateiname_aus(vorlage: &str, f: &Namensfelder) -> String {
@@ -106,6 +108,7 @@ pub fn dateiname_aus(vorlage: &str, f: &Namensfelder) -> String {
         ("{perspektive}", wert(f.rolle.name())),
         ("{ort}", f.ort.map(wert).unwrap_or_default()),
         ("{grund}", f.grund.map(wert).unwrap_or_default()),
+        ("{text}", f.text.map(|t| t.trim().to_owned()).unwrap_or_default()),
     ] {
         name = name.replace(p, &w);
     }
@@ -281,7 +284,8 @@ mod tests {
         let (_, f) = fahrt();
         assert_eq!(dateiname(&f, 10.0, Rolle::SaeuleLinks), "2026-11-28_17-41-13_Säule-links.mp4");
         // Vorlagen
-        let felder = |ort, grund| Namensfelder { beginn_s: f.start_s + 10.0, rolle: Rolle::Front, ort, grund };
+        let felder =
+            |ort, grund| Namensfelder { beginn_s: f.start_s + 10.0, rolle: Rolle::Front, ort, grund, text: None };
         assert_eq!(
             dateiname_aus("{datum}_{ort}_{perspektive}", &felder(Some("Söflingen, Ulm"), None)),
             "2026-11-28_Söflingen-Ulm_Front.mp4"
@@ -295,6 +299,11 @@ mod tests {
         // störende Zeichen, Endung schon in der Vorlage, leer
         assert_eq!(dateiname_aus("a/b:c?{zeit}.mp4", &felder(None, None)), "a-b-c-17-41-13.mp4");
         assert_eq!(dateiname_aus("{ort}", &felder(None, None)), "Zuschnitt.mp4");
+        let mit_text = Namensfelder { text: Some(" Rot über Kreuzung: A7 "), ..felder(None, None) };
+        assert_eq!(
+            dateiname_aus("{datum}_{text}_{perspektive}", &mit_text),
+            "2026-11-28_Rot über Kreuzung-A7_Front.mp4"
+        );
         assert_eq!(dateiname_aus(VORLAGE, &felder(None, None)), dateiname(&f, 10.0, Rolle::Front));
         let b = begleitdatei(&f, 10.0, 5.0, "x.mp4").unwrap();
         assert_eq!(b.points.len(), 6);

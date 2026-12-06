@@ -82,6 +82,40 @@ pub struct Einstellungen {
     pub ocr_tesseract_pfad: String,
     /// ocrs für Einblendungen in gewöhnlicher Schrift nutzen, wenn seine Modelle geladen sind (vor Tesseract).
     pub ocr_ocrs: bool,
+    /// Ordner-Ablauf: gesicherte Aufnahmen → Clips → Eingesendet.
+    pub ablauf: Ablauf,
+}
+
+/// Ordner-Ablauf mit frei wählbaren Pfaden: gesicherte Aufnahmen von der Kamera liegen in „Ungesichert“, daraus
+/// geschnittene Clips im Ziel der Zuschnitte („Clips“), eingesendete Clips in „Eingesendet“ (je Kanal ein
+/// Unterordner). Dateien in diesen Ordnern bleiben für sich (keine Fahrten über Pausen).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Ablauf {
+    /// Gesicherte Aufnahmen, die noch gesichtet und geschnitten werden.
+    pub ungesichert: Option<PathBuf>,
+    pub ungesichert_unterordner: bool,
+    /// Unterordner des Clips-Ordners (Ziel der Zuschnitte) einbeziehen.
+    pub clips_unterordner: bool,
+    /// Eingesendete Clips, je Kanal ein Unterordner.
+    pub eingesendet: Option<PathBuf>,
+    pub eingesendet_unterordner: bool,
+    /// Ausdrücklich erlaubt: Dateien dieser Ordner verschieben und in den Papierkorb legen – nur auf Klick, mit
+    /// Rückfrage.
+    pub dateien_bewegen: bool,
+}
+
+impl Default for Ablauf {
+    fn default() -> Self {
+        Self {
+            ungesichert: None,
+            ungesichert_unterordner: false,
+            clips_unterordner: false,
+            eingesendet: None,
+            eingesendet_unterordner: true,
+            dateien_bewegen: false,
+        }
+    }
 }
 
 /// Was der Player von sich aus tut – jedes einzeln abschaltbar.
@@ -157,6 +191,7 @@ impl Default for Einstellungen {
             ocr_tesseract: true,
             ocr_tesseract_pfad: String::new(),
             ocr_ocrs: true,
+            ablauf: Ablauf::default(),
         }
     }
 }
@@ -181,6 +216,20 @@ impl Default for Automatik {
 }
 
 impl Einstellungen {
+    /// Ordner des Ablaufs, deren Dateien für sich bleiben, und die davon ohne Unterordner (für
+    /// [`dp_bibliothek::Optionen`]).
+    pub fn ablauf_regeln(&self) -> (Vec<PathBuf>, Vec<PathBuf>) {
+        let a = &self.ablauf;
+        let ordner = [
+            (a.ungesichert.as_ref(), a.ungesichert_unterordner),
+            (self.zuschnitt_ziel.as_ref(), a.clips_unterordner),
+            (a.eingesendet.as_ref(), a.eingesendet_unterordner),
+        ];
+        let einzeln = ordner.iter().filter_map(|(o, _)| o.cloned()).collect();
+        let flach = ordner.iter().filter(|(_, u)| !u).filter_map(|(o, _)| o.cloned()).collect();
+        (einzeln, flach)
+    }
+
     pub fn pfad() -> Option<PathBuf> {
         crate::pfade::konfig().map(|d| d.join("einstellungen.json"))
     }

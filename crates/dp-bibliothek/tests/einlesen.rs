@@ -364,3 +364,27 @@ fn eine_sicherung_ueber_zwei_dateien() {
     assert!((gesichert[0].t_s - 7.0).abs() < 1e-6, "{gesichert:?}");
     assert_eq!(gesichert[0].art, FahrtEreignisArt::Gesichert(Some(Grund::Manuell)));
 }
+
+#[test]
+fn ordner_mit_einzelnen_aufnahmen() {
+    // flacher Ordner mit gesicherten Aufnahmen: jede bleibt für sich, auch mit kurzer Pause dazwischen
+    let k = ordner("einzeln");
+    std::fs::create_dir_all(k.join("alt")).unwrap();
+    for name in [
+        "20260314_092655_0001_E_A.MP4",
+        "20260314_092655_0001_E_B.MP4",
+        "20260314_093000_0002_E_A.MP4",
+        "20260314_093100_0003_E_A.MP4",
+        "alt/20260314_080000_0004_E_A.MP4",
+    ] {
+        std::fs::copy(testdatei("novatek_a119s.mp4"), k.join(name)).unwrap();
+    }
+    let verbunden = einlesen(&k, None, &Optionen::default(), &mut |_, _| {});
+    assert_eq!(verbunden.fahrten.len(), 2, "Unterordner mit eigener Fahrt, Rest über Pausen verbunden");
+    let optionen = Optionen { einzeln: vec![k.clone()], ohne_unterordner: vec![k.clone()], ..Optionen::default() };
+    let b = einlesen(&k, None, &optionen, &mut |_, _| {});
+    assert_eq!(b.clips.len(), 4, "ohne Unterordner");
+    assert_eq!(b.fahrten.len(), 3, "{:?}", b.fahrten.iter().map(|f| f.start_s).collect::<Vec<_>>());
+    // Perspektiven derselben Aufnahme bleiben zusammen
+    assert_eq!(b.fahrten[0].spuren.len(), 2);
+}

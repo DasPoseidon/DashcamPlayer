@@ -157,6 +157,8 @@ pub struct App {
     import: Option<import::Dialog>,
     /// Einsendung an Kanäle (L-14): Dialog, gemerkte Angaben, Historie.
     einsenden: Option<crate::einsenden::Dialog>,
+    /// Ordner-Ablauf: Ungesichert → Clips → Eingesendet.
+    ablauf: Option<crate::ablauf::Fenster>,
     gemerkt: dp_einsendung::gemerkt::Gemerkt,
     historie: dp_einsendung::Historie,
     /// OCR-Rückfall (L-6.5): Dialog und gelernte Schriften.
@@ -367,6 +369,7 @@ impl App {
             neu_einlesen: false,
             zur_stelle: None,
             einsenden: (start.fenster.as_deref() == Some("einsenden")).then(crate::einsenden::Dialog::neu),
+            ablauf: (start.fenster.as_deref() == Some("ablage")).then(crate::ablauf::Fenster::neu),
             gemerkt: dp_einsendung::gemerkt::Gemerkt::laden(
                 crate::pfade::daten().filter(|_| !start.ohne_einstellungen).map(|d| d.join("einsendung-angaben.json")),
             ),
@@ -485,7 +488,7 @@ impl App {
         } else if let Some(o) = start.ordner {
             app.ordner_einlesen(o, cc.egui_ctx.clone());
         } else if app.einstellungen.automatik.letzten_ordner_oeffnen {
-            if !app.einstellungen.bibliotheksordner.is_empty() {
+            if !app.bibliotheks_ordner().is_empty() {
                 app.bibliothek_einlesen(cc.egui_ctx.clone(), false);
             } else if let Some(o) = letzter {
                 app.ordner_einlesen(o, cc.egui_ctx.clone());
@@ -743,12 +746,15 @@ impl App {
             self.filter.tag = None;
             self.stand = None;
         }
-        self.lesen(self.einstellungen.bibliotheksordner.clone(), ctx, auffrischen);
+        self.lesen(self.bibliotheks_ordner(), ctx, auffrischen);
     }
 
     /// Wie eingelesen wird (aus Einstellungen, Korrekturen und Eingriffen).
     fn optionen(&self) -> Optionen {
+        let (einzeln, ohne_unterordner) = self.einstellungen.ablauf_regeln();
         Optionen {
+            einzeln,
+            ohne_unterordner,
             max_luecke_s: self.einstellungen.max_luecke_s,
             telemetrie: self.einstellungen.automatik.telemetrie_lesen,
             schwellen: self.einstellungen.schwellen,
@@ -762,7 +768,8 @@ impl App {
         let (tx, rx) = channel();
         let mit_speicher = self.einstellungen.automatik.zwischenspeicher;
         let optionen = self.optionen();
-        let zuschnitte = self.zuschnitt_ordner().filter(|z| !ordner.iter().any(|o| z.starts_with(o)));
+        let zuschnitte: Vec<PathBuf> =
+            self.zuschnitt_ordner().into_iter().filter(|z| !ordner.iter().any(|o| z.starts_with(o))).collect();
         let abbrechen = Arc::new(AtomicBool::new(false));
         let halt = abbrechen.clone();
         std::thread::spawn(move || {
@@ -777,9 +784,9 @@ impl App {
                 })
                 .and_then(|mut b| {
                     // Zuschnitte getrennt einlesen: sonst landen sie (gleiche Kamerazeit) in der Originalfahrt
-                    if let Some(z) = zuschnitte {
+                    if !zuschnitte.is_empty() {
                         let zb = dp_bibliothek::einlesen_abbrechbar(
-                            &[z],
+                            &zuschnitte,
                             speicher.as_ref(),
                             &optionen,
                             &halt,
@@ -812,7 +819,7 @@ impl App {
         }
         if self.stand_lauf.is_none() && self.beobachtet.is_none_or(|t| t.elapsed() >= BEOBACHTEN_ALLE) {
             self.beobachtet = Some(Instant::now());
-            let mut ordner = self.einstellungen.bibliotheksordner.clone();
+            let mut ordner = self.bibliotheks_ordner();
             ordner.extend(self.zuschnitt_ordner());
             let (tx, rx) = channel();
             let ctx2 = ctx.clone();
@@ -1011,6 +1018,7 @@ impl App {
             return;
         }
         let t_a = w.zeit();
+        let (laeuft, tempo, lautstaerke) = (w.uhr.laeuft(), w.uhr.tempo(), self.einstellungen.lautstaerke);
         let mut zeiten: Vec<Option<f64>> = vec![Some(t_a)];
         for b in &mut vz.andere {
             let t = b.v.zeit_b(t_a);
@@ -1019,11 +1027,18 @@ impl App {
                 if (tb - b.letzte_t).abs() > 1.0 || tb < b.letzte_t - 0.05 {
                     b.w.suchen(tb);
                 }
+                // steht B an der Stelle, während A dort wartet, schweigt sein Ton
+                let weiter = tb > b.letzte_t;
                 b.letzte_t = tb;
                 b.w.aktualisieren_bei(ctx, tb);
+                b.w.ton_aktualisieren_bei(b.ton, lautstaerke, tb, laeuft && weiter, tempo);
+            } else {
+                b.w.ton_aktualisieren_bei(false, lautstaerke, 0.0, false, tempo);
             }
             zeiten.push(t);
         }
+        let mut ton_schalten: Option<usize> = None;
+        let toene: Vec<bool> = std::iter::once(vz.ton_a).chain(vz.andere.iter().map(|b| b.ton)).collect();
         let meilen = self.einstellungen.meilen;
         let mut sprung = None;
         let mut umschalten = false;
@@ -1067,6 +1082,18 @@ impl App {
                                     let (punkt, _) = ui.allocate_exact_size(vec2(12.0, 12.0), egui::Sense::hover());
                                     ui.painter().circle_filled(punkt.center(), 6.0, farbe);
                                     ui.label(RichText::new(kopf).strong());
+                                    if w2.ton_moeglich() {
+                                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                            let mut an = toene[nr];
+                                            if ui
+                                                .checkbox(&mut an, tr.t("Ton"))
+                                                .on_hover_text(tr.t("Ton dieser Fahrt hören"))
+                                                .changed()
+                                            {
+                                                ton_schalten = Some(nr);
+                                            }
+                                        });
+                                    }
                                 });
                                 let (platz, klick) = ui.allocate_exact_size(vec2(breite, hoehe), egui::Sense::click());
                                 umschalten |= klick.clicked();
@@ -1126,6 +1153,16 @@ impl App {
         if let (true, Some(w)) = (umschalten, &mut self.wiedergabe) {
             w.umschalten();
         }
+        if let (Some(nr), Some(vz)) = (ton_schalten, &mut self.vergleich) {
+            match nr.checked_sub(1) {
+                None => vz.ton_a = !vz.ton_a,
+                Some(i) => {
+                    if let Some(b) = vz.andere.get_mut(i) {
+                        b.ton = !b.ton;
+                    }
+                }
+            }
+        }
         if !offen {
             self.vergleich = None;
         }
@@ -1149,14 +1186,14 @@ impl App {
                 w.suchen(t);
                 // B über der Strecke von A (ortsgleich) – getrennte Wege bleiben Lücken
                 let kurve = v.kurve_b(&bib.fahrten[f].gps);
-                Some(VergleichAndere { v, fahrt: f, w, letzte_t: t, t: Some(t), kurve })
+                Some(VergleichAndere { v, fahrt: f, w, letzte_t: t, t: Some(t), kurve, ton: false })
             })
             .collect();
         if andere.is_empty() {
             return None;
         }
         let kurve_a = dp_bibliothek::vergleich::tempo_ueber_strecke(&bib.fahrten[a].gps, a0);
-        self.vergleich = Some(VergleichZustand { a_fahrt: a, andere, kurve_a });
+        self.vergleich = Some(VergleichZustand { a_fahrt: a, andere, kurve_a, ton_a: self.einstellungen.ton });
         Some((a, (a0 - 5.0).max(0.0)))
     }
 
@@ -1275,7 +1312,7 @@ impl App {
     /// Knöpfe der oberen Leiste (in der schmalen Ansicht im Menü).
     fn aktionen_oben(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let tr = self.tr.clone();
-        let hat_bibliothek = !self.einstellungen.bibliotheksordner.is_empty();
+        let hat_bibliothek = !self.bibliotheks_ordner().is_empty();
         let knopf = egui::Button::new(tr.t("Bibliothek")).selected(self.ist_bibliothek);
         if ui
             .add(knopf)
@@ -1307,6 +1344,13 @@ impl App {
         }
         if ui.add(egui::Button::new(tr.t("Ereignisse")).selected(self.ereignisse_offen)).clicked() {
             self.ereignisse_offen = !self.ereignisse_offen;
+        }
+        if ui
+            .add(egui::Button::new(tr.t("Ablage")).selected(self.ablauf.is_some()))
+            .on_hover_text(tr.t("Ungesichert, Clips und Eingesendet: sichten, herausziehen, ablegen"))
+            .clicked()
+        {
+            self.ablauf = if self.ablauf.is_some() { None } else { Some(crate::ablauf::Fenster::neu()) };
         }
         if ui.button(tr.t("Importieren …")).on_hover_text(tr.t("Ordner einer Speicherkarte wählen")).clicked()
             && let Some(o) = crate::dialog::ordner()
@@ -1359,6 +1403,35 @@ impl App {
                 self.profile_offen = !self.profile_offen;
             }
         });
+    }
+
+    /// Fenster „Ablage“ (Ordner-Ablauf) und seine Wünsche.
+    fn fenster_ablauf(&mut self, ctx: &egui::Context, fenster: &eframe::Frame) {
+        let Some(a) = &mut self.ablauf else { return };
+        let tr = self.tr.clone();
+        let aktionen = a.zeigen(ctx, &tr, &self.einstellungen, self.bibliothek.as_ref());
+        let offen = a.offen;
+        for x in aktionen {
+            match x {
+                crate::ablauf::Aktion::Oeffnen(i) => {
+                    if self.wiedergabe.as_ref().is_none_or(|w| w.fahrt != i) {
+                        self.fahrt_waehlen(i);
+                    }
+                }
+                crate::ablauf::Aktion::Einlesen => self.neu_einlesen = true,
+                crate::ablauf::Aktion::Ziehen(d) => {
+                    #[cfg(any(windows, target_os = "macos"))]
+                    if let Some(a) = &mut self.ablauf {
+                        a.direkt = Some(crate::herausziehen::direkt(fenster, &d, ctx));
+                    }
+                    #[cfg(not(any(windows, target_os = "macos")))]
+                    let _ = (d, fenster);
+                }
+            }
+        }
+        if !offen {
+            self.ablauf = None;
+        }
     }
 
     /// Fahrtenliste mit Filtern; `gewaehlt` bekommt die angeklickte Fahrt.
@@ -1727,10 +1800,25 @@ impl App {
         }
     }
 
-    /// Zielordner der Zuschnitte, wenn sie in der Fahrtenliste erscheinen sollen und es ihn gibt.
-    fn zuschnitt_ordner(&self) -> Option<PathBuf> {
+    /// Ordner, die als Zuschnitte eingelesen werden (eigene Einträge, nie mit Fahrten derselben Zeit zusammengelegt):
+    /// das Ziel der Zuschnitte („Clips“) und der Ordner „Eingesendet“, wenn sie erscheinen sollen und es sie gibt.
+    fn zuschnitt_ordner(&self) -> Vec<PathBuf> {
         let e = &self.einstellungen;
-        e.zuschnitt_ziel.clone().filter(|z| e.zuschnitte_zeigen && z.is_dir())
+        [e.zuschnitt_ziel.clone(), e.ablauf.eingesendet.clone()]
+            .into_iter()
+            .flatten()
+            .filter(|z| e.zuschnitte_zeigen && z.is_dir())
+            .collect()
+    }
+
+    /// Ordner der Bibliothek samt dem Ordner „Ungesichert“ des Ablaufs.
+    fn bibliotheks_ordner(&self) -> Vec<PathBuf> {
+        let e = &self.einstellungen;
+        let mut o = e.bibliotheksordner.clone();
+        if let Some(u) = e.ablauf.ungesichert.clone().filter(|u| u.is_dir() && !o.iter().any(|b| u.starts_with(b))) {
+            o.push(u);
+        }
+        o
     }
 
     /// Nach einem Zuschnitt: Liste auffrischen (Fahrt und Stelle bleiben), damit der neue Eintrag erscheint.
@@ -2395,6 +2483,53 @@ impl App {
                 );
                 ui.checkbox(&mut e.zuschnitte_zeigen, tr.t("Zuschnitte (Zielordner) als eigene Einträge zeigen"));
                 ui.add_space(8.0);
+                ui.heading(tr.t("Ordner-Ablauf"));
+                ui.label(
+                    RichText::new(tr.t(
+                        "Gesicherte Aufnahmen in „Ungesichert“ sichten und schneiden, Clips herausziehen und nach dem Einsenden je Kanal ablegen. Dateien dieser Ordner bleiben für sich (keine Fahrten über Pausen).",
+                    ))
+                    .weak()
+                    .small(),
+                );
+                let a = &mut e.ablauf;
+                egui::Grid::new("ablauf_ordner").num_columns(3).show(ui, |ui| {
+                    for (titel, pfad, unter) in [
+                        (tr.t("Ungesichert"), &mut a.ungesichert, &mut a.ungesichert_unterordner),
+                        (tr.t("Clips"), &mut e.zuschnitt_ziel, &mut a.clips_unterordner),
+                        (tr.t("Eingesendet"), &mut a.eingesendet, &mut a.eingesendet_unterordner),
+                    ] {
+                        ui.label(titel);
+                        ui.horizontal(|ui| {
+                            if ui.small_button(tr.t("Wählen …")).clicked()
+                                && let Some(o) = crate::dialog::ordner()
+                            {
+                                *pfad = Some(o);
+                            }
+                            if pfad.is_some() && ui.small_button(tr.t("Entfernen")).clicked() {
+                                *pfad = None;
+                            }
+                            ui.label(
+                                pfad.as_ref()
+                                    .map_or_else(|| tr.t("nicht gewählt").to_owned(), |p| p.display().to_string()),
+                            );
+                        });
+                        ui.checkbox(unter, tr.t("Unterordner einbeziehen"));
+                        ui.end_row();
+                    }
+                });
+                ui.label(
+                    RichText::new(tr.t("„Clips“ ist zugleich das Ziel der Zuschnitte; in „Eingesendet“ je Kanal ein Unterordner."))
+                        .weak()
+                        .small(),
+                );
+                ui.checkbox(
+                    &mut e.ablauf.dateien_bewegen,
+                    tr.t("Verschieben und Papierkorb in diesen Ordnern erlauben"),
+                )
+                .on_hover_text(tr.t(
+                    "Nur auf Klick und nach Rückfrage: Clips nach „Eingesendet“ verschieben, Originale nach dem Schneiden und verworfene Aufnahmen in den Papierkorb legen.",
+                ));
+                ui.add_space(8.0);
                 ui.heading(tr.t("Auf die Speicherkarte schreiben"));
                 ui.label(
                     RichText::new(tr.t(
@@ -2537,6 +2672,11 @@ impl App {
         if self.einstellungen != vorher {
             self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
         }
+        // anderer Ordner-Ablauf: die Bibliothek neu einlesen (Ordner dazu oder weg, einzeln oder nicht)
+        let e = &self.einstellungen;
+        if self.ist_bibliothek && (e.ablauf != vorher.ablauf || e.zuschnitt_ziel != vorher.zuschnitt_ziel) {
+            self.neu_einlesen = true;
+        }
     }
 }
 
@@ -2671,6 +2811,8 @@ struct VergleichZustand {
     andere: Vec<VergleichAndere>,
     /// Tempo über der Strecke ab dem gemeinsamen Punkt (m, km/h) der ersten Fahrt.
     kurve_a: Vec<(f64, f64)>,
+    /// Ton der ersten Fahrt (die weiteren je Fahrt).
+    ton_a: bool,
 }
 
 struct VergleichAndere {
@@ -2681,6 +2823,8 @@ struct VergleichAndere {
     /// Ortsgleiche Zeit im letzten Bild; `None`, wenn die Fahrt die Stelle nicht hat.
     t: Option<f64>,
     kurve: Vec<(f64, f64)>,
+    /// Ton dieser Fahrt hören (ortsgleich zur ersten).
+    ton: bool,
 }
 
 /// Farben der weiteren Fahrten im Vergleich (Karte und Kachel); die erste ist blau wie der eigene Pfeil.
@@ -3136,7 +3280,7 @@ impl eframe::App for App {
         ctx.request_repaint();
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         // Thema wechseln, sobald Einstellung oder System es verlangen
         let system =
             (self.thema_lauf == crate::farben::Erscheinungsbild::System).then(|| self.systemthema.dunkel()).flatten();
@@ -3167,7 +3311,9 @@ impl eframe::App for App {
             w.zeitversatz_setzen(&self.einstellungen.ausrichtung);
             w.proxies_waehlen(self.einstellungen.proxy_modus, self.maximiert);
             w.aktualisieren(&ctx);
-            w.ton_aktualisieren(self.einstellungen.ton, self.einstellungen.lautstaerke);
+            // im Vergleich je Fahrt schaltbar
+            let ton = self.vergleich.as_ref().map_or(self.einstellungen.ton, |v| v.ton_a);
+            w.ton_aktualisieren(ton, self.einstellungen.lautstaerke);
             if w.uhr.laeuft() {
                 ctx.request_repaint();
             }
@@ -3177,6 +3323,7 @@ impl eframe::App for App {
         self.fenster_profile(&ctx);
         self.fenster_import(&ctx);
         self.fenster_ort(&ctx);
+        self.fenster_ablauf(&ctx, frame);
         self.beobachten(&ctx);
         // Kachelquelle (auch: Stil der Offline-Karte, wenn das System zwischen hell und dunkel wechselt)
         self.karte_quelle(&ctx);
@@ -3971,7 +4118,7 @@ impl eframe::App for App {
                             .clicked()
                             && let Some((a, b)) = bereich
                         {
-                            self.zuschnitt = Some(zuschnitt::Dialog::neu(
+                            let mut d = zuschnitt::Dialog::neu(
                                 bib,
                                 fahrt,
                                 a,
@@ -3983,7 +4130,19 @@ impl eframe::App for App {
                                     karte: karte_fuer_namen.clone(),
                                     perspektiven: self.einstellungen.perspektiven.clone(),
                                 },
-                            ));
+                            );
+                            // aus „Ungesichert“: danach die Originale auf Wunsch in den Papierkorb
+                            let ab = &self.einstellungen.ablauf;
+                            if ab.dateien_bewegen
+                                && let Some(u) = &ab.ungesichert
+                                && crate::ablauf::fahrt_in(bib, w.fahrt, u)
+                            {
+                                d.originale = crate::ablauf::fahrt_dateien(bib, w.fahrt)
+                                    .into_iter()
+                                    .map(|(r, p)| (r, p, true))
+                                    .collect();
+                            }
+                            self.zuschnitt = Some(d);
                         }
                         if ui
                             .add_enabled(
@@ -4179,8 +4338,8 @@ impl eframe::App for App {
                 self.einstellungen.zuschnitt_begleitdatei = begleit;
                 self.einstellungen.zuschnitt_vorlage = d.vorlage.clone();
                 self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
+                self.neu_einlesen = self.einstellungen.zuschnitte_zeigen || d.weggeworfen;
                 self.zuschnitt = None;
-                self.neu_einlesen = self.einstellungen.zuschnitte_zeigen;
             }
         }
         if let Some(d) = &mut self.videoexport {
@@ -4826,6 +4985,7 @@ mod uebersetzung {
             include_str!("profile.rs"),
             include_str!("diagramme.rs"),
             include_str!("markierungen.rs"),
+            include_str!("ablauf.rs"),
         ];
         let mut fehlend = Vec::new();
         for q in quellen {
