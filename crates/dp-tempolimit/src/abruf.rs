@@ -22,6 +22,31 @@ const MAX_ALTER: Duration = Duration::from_secs(30 * 24 * 3600);
 const DIENST: &str = "https://overpass-api.de/api/interpreter";
 /// Wartezeiten vor erneuten Versuchen (Overpass ist oft kurz überlastet: 429/502/504).
 const WIEDERHOLEN_NACH: [Duration; 3] = [Duration::from_secs(3), Duration::from_secs(10), Duration::from_secs(30)];
+/// Statusseite des Dienstes: sagt nach einem 429, wann wieder ein Platz frei ist.
+const STATUS: &str = "https://overpass-api.de/api/status";
+/// Länger als so lange nie auf einen freien Platz warten.
+const PLATZ_MAX: Duration = Duration::from_secs(120);
+/// Pause zwischen zwei Abfragen, damit die Plätze (meist zwei je Adresse) nicht dauerhaft belegt sind.
+const ABSTAND: Duration = Duration::from_secs(1);
+
+/// Höchstens eine Abfrage zur Zeit im ganzen Programm (Overpass erlaubt nur wenige gleichzeitige je Adresse; der
+/// Abruf der aktuellen Fahrt und „vorab laden“ könnten sonst gleichzeitig fragen).
+static EINE_ZUR_ZEIT: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Aus der Statusseite: wie lange bis zum nächsten freien Platz (`None`: keine Angabe). „N slots available now.“ → 0.
+fn wartezeit(status: &str) -> Option<Duration> {
+    if status.lines().any(|z| z.trim_end().ends_with("slots available now.") && !z.starts_with("0 ")) {
+        return Some(Duration::ZERO);
+    }
+    status
+        .lines()
+        .filter_map(|z| {
+            let rest = z.split(", in ").nth(1)?;
+            rest.trim_end().strip_suffix(" seconds.")?.trim().parse::<u64>().ok()
+        })
+        .min()
+        .map(Duration::from_secs)
+}
 
 /// Rückmeldung eines laufenden Abrufs.
 pub enum Meldung {
@@ -186,6 +211,7 @@ impl Abruf {
                 if !dienst_aus {
                     let q = abfrage(&zs);
                     let holen = || {
+                        let _eine = EINE_ZUR_ZEIT.lock().unwrap_or_else(|e| e.into_inner());
                         agent
                             .post(DIENST)
                             .send_form([("data", q.as_str())])
@@ -198,6 +224,18 @@ impl Abruf {
                         if antwort.is_ok() || (!ueberlastet && k >= 1) {
                             break;
                         }
+                        // 429: zu viele Abfragen dieser Adresse – so lange warten, wie die Statusseite sagt
+                        let pause = if matches!(antwort, Err(ureq::Error::StatusCode(429))) {
+                            agent
+                                .get(STATUS)
+                                .call()
+                                .and_then(|mut a| a.body_mut().read_to_string())
+                                .ok()
+                                .and_then(|t| wartezeit(&t))
+                                .map_or(pause, |w| (w + Duration::from_secs(1)).clamp(pause, PLATZ_MAX))
+                        } else {
+                            pause
+                        };
                         std::thread::sleep(pause);
                         antwort = holen();
                     }
@@ -228,6 +266,9 @@ impl Abruf {
                 fertig += stapel.len();
                 let _ = tx.send(Meldung::Fortschritt(fertig, n));
                 nachricht();
+                if !dienst_aus {
+                    std::thread::sleep(ABSTAND);
+                }
             }
             let text = serde_json::json!({ "elements": alle.into_values().collect::<Vec<_>>() }).to_string();
             let strassen = aus_overpass(&text).unwrap_or_default();
@@ -280,6 +321,18 @@ mod tests {
         assert_eq!(speicherstand(&g, &d), (0, 5));
         assert_eq!(gespeichert(&datei(&d, z)), Some(("{}".into(), false)));
         std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn wartezeit_aus_dem_status() {
+        let belegt = "Connected as: 1234\nCurrent time: 2026-12-06T10:00:00Z\nAnnounced endpoint: none\n\
+            Rate limit: 2\nSlot available after: 2026-12-06T10:00:14Z, in 14 seconds.\n\
+            Slot available after: 2026-12-06T10:00:40Z, in 40 seconds.\nCurrently running queries (pid, space limit, \
+            time limit, start time):\n";
+        assert_eq!(wartezeit(belegt), Some(Duration::from_secs(14)));
+        let frei = "Connected as: 1234\nRate limit: 2\n2 slots available now.\n";
+        assert_eq!(wartezeit(frei), Some(Duration::ZERO));
+        assert_eq!(wartezeit("Rate limit: 2\n"), None);
     }
 
     #[test]

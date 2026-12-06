@@ -208,6 +208,23 @@ Bericht wie D-13.
 33. **„nur Speicherkarte“ (neu):** Karte einstecken, Bibliothek zeigen, links „nur Speicherkarte“ anhaken. Erscheinen
     alle Fahrten der Karte (auch die ohne Bezug zur Bibliothek), aber keine, die schon ganz in der Bibliothek liegt?
     Wie lange dauert das Einlesen einer vollen Karte? Haken weg bzw. Karte ziehen: wieder die normale Bibliothek?
+34. **Vergleich entlastet (neu):** Zwei Fahrten mit hochauflösender Front vergleichen (Einstellung „Auflösung“ auf
+    „wie aufgenommen“). Läuft der Vergleich jetzt flüssig (Einstellungen → Wiedergabe → „Im Vergleich“ ist ab Werk
+    „höchstens 1280 Pixel breit“; weitere Fahrten dekodieren nur noch ihr Frontbild)? CPU-Last vorher/nachher grob
+    notieren. Vergleich schließen: kommt die volle Auflösung zurück?
+35. **Tempo vorgeben (neu):** Im Vergleich unter einer anderen Fahrt „Tempo vorgeben“ – läuft danach diese Fahrt in
+    Echtzeit an derselben Stelle weiter und die übrigen folgen ihr? Bleibt die Wiedergabe dabei an bzw. aus?
+36. **OCR mit Spiegelung (neu):** Die Kamera, bei der bisher nur Datum/Uhrzeit gelesen wurde (helle Spiegelung bzw.
+    Motorhaubenkante läuft durch die Einblendung): „GPS aus der Einblendung lesen“ – werden jetzt auch Tempo und
+    Koordinaten gelesen (ggf. nach Lernen an einem Bild)? Nur Zahlen in den Bericht, keine Bilder mit Koordinaten.
+37. **Karte „Alle Fahrten“ (neu):** Mit vielen Fahrten (auch solchen mit OCR-GPS) „Alle Fahrten“ einschalten. Laufen
+    noch Striche quer über die Karte? Ist der Knopf eingeschaltet deutlich gefärbt (hell und dunkel)?
+38. **Layout „Rückspiegel“ (neu):** Fahrt mit Front und Heck, Layout „Rückspiegel“. Steht das Heckbild gespiegelt oben
+    in der Mitte und zeigt nur den mittleren Ausschnitt? Passt der Ausschnitt zu echter Heckkamera, oder sollte er
+    größer/kleiner sein? Bei eingeschaltetem „Spiegeln“ für Heck: bleibt es gespiegelt (nicht doppelt)?
+39. **Overpass (neu):** Tempolimits für eine lange Fahrt und gleichzeitig „Vorab laden“ starten. Laufen die Abfragen
+    nacheinander (nie zwei zugleich), und gibt es weniger 429-Fehler? Bei 429: wartet der Player die von
+    `/api/status` genannte Zeit?
 
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 

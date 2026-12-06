@@ -25,6 +25,8 @@ enum Layout {
     FrontGross,
     Raster,
     BildImBild,
+    /// Front groß, die Heckkamera oben in der Mitte wie ein Innenspiegel: gespiegelt, nur der mittlere Ausschnitt.
+    Rueckspiegel,
     /// Eigenes Layout aus den Einstellungen (Index).
     Eigen(usize),
 }
@@ -239,6 +241,7 @@ fn layout_aus_name(name: &str, e: &Einstellungen) -> Option<Layout> {
         "front" => Some(Layout::FrontGross),
         "raster" => Some(Layout::Raster),
         "bib" => Some(Layout::BildImBild),
+        "rueckspiegel" => Some(Layout::Rueckspiegel),
         n => e.eigene_layouts.iter().position(|l| l.name == n).map(Layout::Eigen),
     }
 }
@@ -249,6 +252,7 @@ fn layout_kennung(l: Layout, e: &Einstellungen) -> String {
         Layout::FrontGross => "front".into(),
         Layout::Raster => "raster".into(),
         Layout::BildImBild => "bib".into(),
+        Layout::Rueckspiegel => "rueckspiegel".into(),
         Layout::Eigen(k) => e.eigene_layouts.get(k).map(|l| l.name.clone()).unwrap_or_default(),
     }
 }
@@ -470,6 +474,7 @@ impl App {
             app.systemthema = crate::systemthema::Systemthema::starten(&cc.egui_ctx);
         }
         app.einstellungen.online_karte |= start.online_karte;
+        app.karte.alle |= start.alle_fahrten;
         if let Some(d) = &start.diagramme {
             let d: Vec<&str> = d.split(',').map(str::trim).collect();
             app.einstellungen.diagramme = crate::diagramme::Diagramme {
@@ -1163,6 +1168,7 @@ impl App {
         let meilen = self.einstellungen.meilen;
         let mut sprung = None;
         let mut umschalten = false;
+        let mut leiten: Option<usize> = None;
         let spalten = if zeiten.len() > 2 { 2 } else { zeiten.len() };
         let mut offen = true;
         egui::Window::new(tr.t("Durchfahrten vergleichen"))
@@ -1228,22 +1234,35 @@ impl App {
                                         Color32::from_gray(200),
                                     );
                                 }
-                                if erste {
-                                    ui.label(RichText::new(tr.t("Maßstab")).weak());
-                                } else if t.is_none() {
-                                    ui.label(RichText::new(tr.t("Diese Fahrt hat diese Stelle nicht.")).weak());
-                                } else if let Some(d) = d {
-                                    let text = if d >= 0.0 {
-                                        tr.tf("{d} s langsamer", &[("d", tr.zahl(d, 1))])
-                                    } else {
-                                        tr.tf("{d} s schneller", &[("d", tr.zahl(-d, 1))])
-                                    };
-                                    ui.label(
-                                        RichText::new(text)
-                                            .strong()
-                                            .color(crate::farben::fb(ui, if d >= 0.0 { ROT } else { GRUEN })),
-                                    );
-                                }
+                                ui.horizontal(|ui| {
+                                    if erste {
+                                        ui.label(RichText::new(tr.t("Maßstab · gibt das Tempo vor")).weak());
+                                    } else if t.is_none() {
+                                        ui.label(RichText::new(tr.t("Diese Fahrt hat diese Stelle nicht.")).weak());
+                                    } else if let Some(d) = d {
+                                        let text = if d >= 0.0 {
+                                            tr.tf("{d} s langsamer", &[("d", tr.zahl(d, 1))])
+                                        } else {
+                                            tr.tf("{d} s schneller", &[("d", tr.zahl(-d, 1))])
+                                        };
+                                        ui.label(
+                                            RichText::new(text)
+                                                .strong()
+                                                .color(crate::farben::fb(ui, if d >= 0.0 { ROT } else { GRUEN })),
+                                        );
+                                    }
+                                    if !erste
+                                        && t.is_some()
+                                        && ui
+                                            .small_button(tr.t("Tempo vorgeben"))
+                                            .on_hover_text(tr.t(
+                                                "Diese Fahrt läuft in ihrem eigenen Tempo, die anderen folgen ihr ortsgleich.",
+                                            ))
+                                            .clicked()
+                                    {
+                                        leiten = Some(zeile_nr * spalten + k);
+                                    }
+                                });
                             });
                         }
                     });
@@ -1274,6 +1293,27 @@ impl App {
         if let (true, Some(w)) = (umschalten, &mut self.wiedergabe) {
             w.umschalten();
         }
+        // andere Fahrt gibt das Tempo vor: Vergleich mit ihr als erster neu aufbauen, an derselben Stelle
+        if let Some(nr) = leiten
+            && let Some(vz) = &self.vergleich
+            && let Some(Some(t)) = zeiten.get(nr).copied()
+        {
+            let mut teile: Vec<(usize, f64)> =
+                std::iter::once((vz.a_fahrt, vz.a0)).chain(vz.andere.iter().map(|b| (b.fahrt, b.t0))).collect();
+            let neu = teile.remove(nr);
+            teile.insert(0, neu);
+            let laeuft = self.wiedergabe.as_ref().is_some_and(|w| w.uhr.laeuft());
+            if let Some((a, _)) = self.vergleich_starten(teile, false) {
+                self.fahrt_waehlen(a);
+                if let Some(w) = &mut self.wiedergabe {
+                    w.suchen(t);
+                    if w.uhr.laeuft() != laeuft {
+                        w.umschalten();
+                    }
+                }
+            }
+            return;
+        }
         if let (Some(nr), Some(vz)) = (ton_schalten, &mut self.vergleich) {
             match nr.checked_sub(1) {
                 None => vz.ton_a = !vz.ton_a,
@@ -1289,10 +1329,15 @@ impl App {
         }
     }
 
-    /// Vergleich starten: `teile` sind (Fahrt, Bezugszeit s ab Fahrtbeginn); die älteste wird die Hauptwiedergabe.
-    fn vergleich_starten(&mut self, mut teile: Vec<(usize, f64)>) -> Option<(usize, f64)> {
+    /// Vergleich starten: `teile` sind (Fahrt, Bezugszeit s ab Fahrtbeginn); die älteste wird die Hauptwiedergabe und
+    /// gibt das Tempo vor – mit `sortieren == false` die erste in `teile`.
+    fn vergleich_starten(&mut self, mut teile: Vec<(usize, f64)>, sortieren: bool) -> Option<(usize, f64)> {
         let bib = self.bibliothek.as_ref()?;
-        teile.sort_by(|x, y| (bib.fahrten[x.0].start_s + x.1).total_cmp(&(bib.fahrten[y.0].start_s + y.1)));
+        if sortieren {
+            teile.sort_by(|x, y| (bib.fahrten[x.0].start_s + x.1).total_cmp(&(bib.fahrten[y.0].start_s + y.1)));
+        }
+        // mehrere Fahrten gleichzeitig: kleinere Auflösung, von den weiteren nur das Frontbild
+        let aufloesung = self.einstellungen.aufloesung.kleinere(self.einstellungen.aufloesung_vergleich);
         let (&(a, a0), rest) = teile.split_first()?;
         let andere: Vec<VergleichAndere> = rest
             .iter()
@@ -1303,19 +1348,20 @@ impl App {
                     f,
                     self.einstellungen.hardware_dekodierung,
                     crate::proxies::ordner().as_deref(),
-                    self.einstellungen.aufloesung,
+                    aufloesung,
                 );
+                w.nur_front();
                 w.suchen(t);
                 // B über der Strecke von A (ortsgleich) – getrennte Wege bleiben Lücken
                 let kurve = v.kurve_b(&bib.fahrten[f].gps);
-                Some(VergleichAndere { v, fahrt: f, w, letzte_t: t, t: Some(t), kurve, ton: false })
+                Some(VergleichAndere { v, fahrt: f, t0: t, w, letzte_t: t, t: Some(t), kurve, ton: false })
             })
             .collect();
         if andere.is_empty() {
             return None;
         }
         let kurve_a = dp_bibliothek::vergleich::tempo_ueber_strecke(&bib.fahrten[a].gps, a0);
-        self.vergleich = Some(VergleichZustand { a_fahrt: a, andere, kurve_a, ton_a: self.einstellungen.ton });
+        self.vergleich = Some(VergleichZustand { a_fahrt: a, a0, andere, kurve_a, ton_a: self.einstellungen.ton });
         Some((a, (a0 - 5.0).max(0.0)))
     }
 
@@ -1332,7 +1378,7 @@ impl App {
         let punkte = dp_bibliothek::vergleich::bezugspunkte(&spuren, VERGLEICH_ABSTAND_M);
         let teile: Vec<(usize, f64)> = fahrten.iter().zip(punkte).filter_map(|(&f, t)| Some((f, t?))).collect();
         let fehlen = fahrten.len() - teile.len();
-        let ergebnis = if teile.len() >= 2 { self.vergleich_starten(teile) } else { None };
+        let ergebnis = if teile.len() >= 2 { self.vergleich_starten(teile, true) } else { None };
         if ergebnis.is_none() {
             self.meldung =
                 Some(self.tr.t("Die vorgemerkten Fahrten haben keine gemeinsame Strecke (mit GPS).").to_owned());
@@ -2368,10 +2414,11 @@ impl App {
             return;
         }
         let tr = self.tr.clone();
-        let mut layouts: Vec<(String, String)> = [Layout::FrontGross, Layout::Raster, Layout::BildImBild]
-            .into_iter()
-            .map(|l| (layout_kennung(l, &self.einstellungen), layout_name(&tr, l)))
-            .collect();
+        let mut layouts: Vec<(String, String)> =
+            [Layout::FrontGross, Layout::Raster, Layout::BildImBild, Layout::Rueckspiegel]
+                .into_iter()
+                .map(|l| (layout_kennung(l, &self.einstellungen), layout_name(&tr, l)))
+                .collect();
         layouts.extend(self.einstellungen.eigene_layouts.iter().map(|l| (l.name.clone(), l.name.clone())));
         let daten = crate::profile::Fensterdaten {
             layouts,
@@ -2522,6 +2569,7 @@ fn layout_name(tr: &Uebersetzer, l: Layout) -> String {
         Layout::FrontGross => tr.t("Front groß").to_owned(),
         Layout::Raster => tr.t("Raster").to_owned(),
         Layout::BildImBild => tr.t("Bild im Bild").to_owned(),
+        Layout::Rueckspiegel => tr.t("Rückspiegel").to_owned(),
         Layout::Eigen(_) => tr.t("Eigenes Layout").to_owned(),
     }
 }
@@ -2534,6 +2582,8 @@ const VERGLEICH_ABSTAND_M: f64 = 30.0;
 /// Laufender Vergleich: die erste Durchfahrt ist die Hauptwiedergabe, die anderen folgen ortsgleich.
 struct VergleichZustand {
     a_fahrt: usize,
+    /// Bezugszeit der ersten Fahrt (s ab Fahrtbeginn).
+    a0: f64,
     andere: Vec<VergleichAndere>,
     /// Tempo über der Strecke ab dem gemeinsamen Punkt (m, km/h) der ersten Fahrt.
     kurve_a: Vec<(f64, f64)>,
@@ -2544,6 +2594,8 @@ struct VergleichZustand {
 struct VergleichAndere {
     v: dp_bibliothek::vergleich::Vergleich,
     fahrt: usize,
+    /// Bezugszeit dieser Fahrt (s ab Fahrtbeginn).
+    t0: f64,
     w: Wiedergabe,
     letzte_t: f64,
     /// Ortsgleiche Zeit im letzten Bild; `None`, wenn die Fahrt die Stelle nicht hat.
@@ -2727,8 +2779,9 @@ fn einpassen(platz: egui::Vec2, a: f32) -> egui::Vec2 {
 }
 
 /// Lage der Perspektiven-Fenster je Layout. `aspekte` = Seitenverhältnis je Perspektive (Dashcams meist 16:9);
-/// geliefert wird je Fenster das Rechteck des **Inhalts** (Außenmaß: + `FENSTER_EXTRA`).
-fn layout_rects(layout: Layout, aspekte: &[f32], flaeche: Rect) -> Vec<Rect> {
+/// geliefert wird je Fenster das Rechteck des **Inhalts** (Außenmaß: + `FENSTER_EXTRA`). `heck`: welche Perspektive
+/// die Heckkamera ist (für „Rückspiegel“; ihr Seitenverhältnis in `aspekte` ist schon das des Ausschnitts).
+fn layout_rects(layout: Layout, aspekte: &[f32], flaeche: Rect, heck: Option<usize>) -> Vec<Rect> {
     let r = flaeche.shrink(6.0);
     let abstand = 6.0;
     let n = aspekte.len();
@@ -2801,6 +2854,32 @@ fn layout_rects(layout: Layout, aspekte: &[f32], flaeche: Rect) -> Vec<Rect> {
                     Rect::from_min_size(ecke, einpassen(zelle(spalten), a(i)))
                 })
                 .collect()
+        }
+        (Layout::Rueckspiegel, _) => {
+            let Some(h) = heck.filter(|h| *h > 0 && *h < n) else {
+                return layout_rects(Layout::BildImBild, aspekte, flaeche, None);
+            };
+            let gross = einpassen(r.size(), a(0));
+            let haupt = Rect::from_min_size(r.min, gross);
+            let innen = Rect::from_min_size(haupt.min, gross + FENSTER_EXTRA).shrink(10.0);
+            let mut v = vec![haupt; n];
+            // Spiegel oben in der Mitte
+            let sp = einpassen(vec2(gross.x * 0.36, gross.y * 0.3) + FENSTER_EXTRA, a(h));
+            let mitte = innen.center().x;
+            v[h] = Rect::from_min_size(pos2(mitte - (sp.x + FENSTER_EXTRA.x) / 2.0, innen.top() + 30.0), sp);
+            // übrige klein in die Ecken, erst unten
+            for (j, i) in (1..n).filter(|i| *i != h).enumerate() {
+                let k = einpassen(vec2(gross.x * 0.25, gross.y * 0.3) + FENSTER_EXTRA, a(i));
+                let g = k + FENSTER_EXTRA;
+                let ecke = match j % 4 {
+                    0 => pos2(innen.right() - g.x, innen.bottom() - g.y),
+                    1 => pos2(innen.left(), innen.bottom() - g.y),
+                    2 => pos2(innen.right() - g.x, innen.top() + 30.0),
+                    _ => pos2(innen.left(), innen.top() + 30.0),
+                };
+                v[i] = Rect::from_min_size(ecke, k);
+            }
+            v
         }
         (Layout::BildImBild, _) => {
             let gross = einpassen(r.size(), a(0));
@@ -2999,7 +3078,12 @@ impl eframe::App for App {
         self.tasten(&ctx);
         if let Some(w) = &mut self.wiedergabe {
             w.zeitversatz_setzen(&self.einstellungen.ausrichtung);
-            w.aufloesung_setzen(self.einstellungen.aufloesung);
+            // im Vergleich laufen mehrere Fahrten gleichzeitig: höchstens die Auflösung für den Vergleich
+            let mut aufloesung = self.einstellungen.aufloesung;
+            if self.vergleich.is_some() {
+                aufloesung = aufloesung.kleinere(self.einstellungen.aufloesung_vergleich);
+            }
+            w.aufloesung_setzen(aufloesung);
             w.proxies_waehlen(self.einstellungen.proxy_modus, self.maximiert);
             w.aktualisieren(&ctx);
             // im Vergleich je Fahrt schaltbar
@@ -3719,7 +3803,7 @@ impl eframe::App for App {
                             l => layout_name(&tr, l),
                         };
                         egui::ComboBox::from_id_salt("layout").selected_text(titel).show_ui(ui, |ui| {
-                            for l in [Layout::FrontGross, Layout::Raster, Layout::BildImBild] {
+                            for l in [Layout::FrontGross, Layout::Raster, Layout::BildImBild, Layout::Rueckspiegel] {
                                 ui.selectable_value(&mut self.layout, l, layout_name(&tr, l));
                             }
                             if !eigene.is_empty() {
@@ -4068,16 +4152,33 @@ impl eframe::App for App {
                 }
                 let ausrichtungen = self.einstellungen.ausrichtung.clone();
                 let ausr = |r: Rolle| ausrichtungen.get(r.name()).copied().unwrap_or_default();
-                let aspekte: Vec<f32> =
-                    w.perspektiven.iter().map(|p| ausr(p.rolle).aspekt(p.seitenverhaeltnis)).collect();
+                // Rückspiegel: die Heckkamera gespiegelt und nur ihr mittlerer Ausschnitt
+                let spiegel = self.layout == Layout::Rueckspiegel;
+                let heck = w.perspektiven.iter().position(|p| p.rolle == Rolle::Heck);
+                let gezeigt = |r: Rolle| {
+                    let a = ausr(r);
+                    if spiegel && r == Rolle::Heck {
+                        (crate::ansicht::Ausrichtung { spiegeln: true, ..a }, crate::ansicht::RUECKSPIEGEL)
+                    } else {
+                        (a, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)))
+                    }
+                };
+                let aspekte: Vec<f32> = w
+                    .perspektiven
+                    .iter()
+                    .map(|p| {
+                        let (a, aus) = gezeigt(p.rolle);
+                        a.aspekt(p.seitenverhaeltnis) * aus.width() / aus.height()
+                    })
+                    .collect();
                 let rects = match self.maximiert.filter(|m| *m < aspekte.len()) {
                     // maximiert: diese Perspektive über die ganze Fläche, die übrigen bleiben verborgen
                     Some(m) => {
-                        let einzeln = layout_rects(self.layout, &aspekte[m..=m], flaeche)[0];
+                        let einzeln = layout_rects(self.layout, &aspekte[m..=m], flaeche, None)[0];
                         (0..aspekte.len()).map(|_| einzeln).collect()
                     }
                     None => {
-                        let mut v = layout_rects(self.layout, &aspekte, flaeche);
+                        let mut v = layout_rects(self.layout, &aspekte, flaeche, heck);
                         if let Layout::Eigen(k) = self.layout
                             && let Some(l) = self.einstellungen.eigene_layouts.get(k)
                         {
@@ -4197,7 +4298,8 @@ impl eframe::App for App {
                             painter.rect_filled(rect, 4.0, Color32::BLACK);
                             match (&p.textur, &p.strom) {
                                 (Some(tx), _) => {
-                                    let asp = a.aspekt(p.seitenverhaeltnis);
+                                    let (a, aus) = gezeigt(p.rolle);
+                                    let asp = aspekte[i];
                                     let mut b = rect.width();
                                     let mut h = b / asp;
                                     if h > rect.height() {
@@ -4222,7 +4324,7 @@ impl eframe::App for App {
                                     }
                                     let gezoomt =
                                         Rect::from_center_size(bild.center() + p.versatz, bild.size() * p.zoom);
-                                    a.zeichnen(&ui.painter_at(bild), tx.id(), gezoomt);
+                                    a.zeichnen_ausschnitt(&ui.painter_at(bild), tx.id(), gezoomt, aus);
                                     if p.rolle == Rolle::Front
                                         && let Some(h) = hud_bei(&fahrt.hud, t)
                                     {
@@ -4522,7 +4624,7 @@ impl eframe::App for App {
         }
         // Vergleich starten: A (ältere Durchfahrt) wird die Hauptwiedergabe, B folgt
         if let Some(teile) = vergleich_neu
-            && let Some(z) = self.vergleich_starten(teile)
+            && let Some(z) = self.vergleich_starten(teile, true)
         {
             wechsel = Some(z);
         }
@@ -4583,16 +4685,29 @@ mod tests {
     }
 
     #[test]
+    fn rueckspiegel_oben_mittig() {
+        let f = Rect::from_min_size(pos2(0.0, 0.0), vec2(1000.0, 600.0));
+        let r = layout_rects(Layout::Rueckspiegel, &[16.0 / 9.0, 16.0 / 9.0 * 2.0 / 3.0, 16.0 / 9.0], f, Some(1));
+        let front = Rect::from_min_size(r[0].min, r[0].size() + FENSTER_EXTRA);
+        let mitte = r[1].min.x + (r[1].width() + FENSTER_EXTRA.x) / 2.0;
+        assert!((mitte - front.center().x).abs() < 1.0, "{r:?}");
+        assert!(r[1].top() < front.center().y && r[2].top() > front.center().y, "{r:?}");
+        // ohne Heckkamera wie Bild im Bild
+        let ohne = layout_rects(Layout::Rueckspiegel, &[16.0 / 9.0; 2], f, None);
+        assert_eq!(ohne, layout_rects(Layout::BildImBild, &[16.0 / 9.0; 2], f, None));
+    }
+
+    #[test]
     fn raster_mit_drei_nimmt_zwei_spalten() {
         let f = Rect::from_min_size(pos2(0.0, 0.0), vec2(830.0, 770.0));
-        let r = layout_rects(Layout::Raster, &[16.0 / 9.0; 3], f);
+        let r = layout_rects(Layout::Raster, &[16.0 / 9.0; 3], f, None);
         assert!(r[1].left() > r[0].right(), "zweite Perspektive rechts neben der ersten: {r:?}");
     }
 
     #[test]
     fn front_gross_hohe_flaeche_legt_uebrige_darunter() {
         let f = Rect::from_min_size(pos2(0.0, 0.0), vec2(830.0, 770.0));
-        let r = layout_rects(Layout::FrontGross, &[16.0 / 9.0; 3], f);
+        let r = layout_rects(Layout::FrontGross, &[16.0 / 9.0; 3], f, None);
         assert!(r[0].width() > 700.0, "{:?}", r[0]);
         assert!(r[1].top() > r[0].bottom() && r[2].left() > r[1].right(), "{r:?}");
     }
@@ -4601,7 +4716,7 @@ mod tests {
     fn front_gross_nutzt_die_breite() {
         // 16:9 auf 1000×600: die Front ist breit, nicht hochkant
         let f = Rect::from_min_size(pos2(0.0, 0.0), vec2(1000.0, 600.0));
-        let r = layout_rects(Layout::FrontGross, &[16.0 / 9.0; 3], f);
+        let r = layout_rects(Layout::FrontGross, &[16.0 / 9.0; 3], f, None);
         assert!(r[0].width() > 600.0, "{:?}", r[0]);
         assert!(r[0].width() > r[0].height());
     }
@@ -4609,10 +4724,10 @@ mod tests {
     #[test]
     fn layouts_liegen_in_der_flaeche() {
         let f = Rect::from_min_size(pos2(0.0, 0.0), vec2(1000.0, 600.0));
-        for l in [Layout::FrontGross, Layout::Raster, Layout::BildImBild] {
+        for l in [Layout::FrontGross, Layout::Raster, Layout::BildImBild, Layout::Rueckspiegel] {
             for n in 1..=6 {
                 for aspekt in [16.0 / 9.0, 4.0 / 3.0] {
-                    let r = layout_rects(l, &vec![aspekt; n], f);
+                    let r = layout_rects(l, &vec![aspekt; n], f, (n > 1).then_some(n - 1));
                     assert_eq!(r.len(), n);
                     // ganzes Fenster (Inhalt + Rahmen) liegt in der Fläche, Inhalt hat das Seitenverhältnis
                     for x in &r {

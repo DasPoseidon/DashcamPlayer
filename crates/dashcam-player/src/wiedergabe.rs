@@ -26,6 +26,21 @@ impl Aufloesung {
             Aufloesung::Hoechstens1280 => Some(1280),
         }
     }
+
+    /// Die kleinere von beiden.
+    pub fn kleinere(self, o: Aufloesung) -> Aufloesung {
+        match (self.max_breite(), o.max_breite()) {
+            (None, _) => o,
+            (_, None) => self,
+            (Some(a), Some(b)) => {
+                if a <= b {
+                    self
+                } else {
+                    o
+                }
+            }
+        }
+    }
 }
 
 /// Darstellung der Videobilder: linear und mit Mipmaps, damit verkleinert gezeigte hohe Auflösungen nicht flimmern.
@@ -262,6 +277,16 @@ impl Wiedergabe {
         }
     }
 
+    /// Nur das Frontbild dekodieren (weitere Fahrten im Vergleich zeigen nur dieses); der Ton bleibt wählbar.
+    pub fn nur_front(&mut self) {
+        let k = self.perspektiven.iter().position(|p| p.rolle == Rolle::Front).unwrap_or(0);
+        let mut i = 0;
+        self.perspektiven.retain(|_| {
+            i += 1;
+            i - 1 == k
+        });
+    }
+
     /// Andere Auflösung: die Ströme der Originale neu starten (an derselben Stelle).
     pub fn aufloesung_setzen(&mut self, a: Aufloesung) {
         let max = a.max_breite();
@@ -464,6 +489,15 @@ mod tests {
             }
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
+    }
+
+    #[test]
+    fn kleinere_aufloesung() {
+        use Aufloesung::*;
+        assert_eq!(Original.kleinere(Hoechstens1280), Hoechstens1280);
+        assert_eq!(Hoechstens1280.kleinere(Original), Hoechstens1280);
+        assert_eq!(Hoechstens1920.kleinere(Hoechstens1280), Hoechstens1280);
+        assert_eq!(Original.kleinere(Original), Original);
     }
 
     #[test]

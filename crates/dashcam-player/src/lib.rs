@@ -76,6 +76,8 @@ pub struct Start {
     pub tempolimits: Option<PathBuf>,
     /// Online-Karte für diesen Lauf einschalten (Zustimmung per Kommandozeile).
     pub online_karte: bool,
+    /// Karte mit „Alle Fahrten“ starten.
+    pub alle_fahrten: bool,
     /// Diese Offline-Karte (PMTiles) statt der im Zwischenspeicher verwenden.
     pub offline_karte: Option<PathBuf>,
     /// Test: eine Sekunde nach dem Start die Maus von (x, y) um (dx, dy) ziehen – prüft Ziehen und Einrasten ohne

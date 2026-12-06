@@ -47,6 +47,10 @@ pub struct Ausrichtung {
     pub versatz_ms: i32,
 }
 
+/// Layout „Rückspiegel“: von der Heckkamera nur das mittlere Drittel der Breite und die mittlere Hälfte der Höhe –
+/// etwa, was ein Innenspiegel zeigt.
+pub const RUECKSPIEGEL: Rect = Rect { min: pos2(1.0 / 3.0, 0.25), max: pos2(2.0 / 3.0, 0.75) };
+
 impl Ausrichtung {
     /// Seitenverhältnis nach dem Drehen.
     pub fn aspekt(&self, a: f32) -> f32 {
@@ -65,11 +69,23 @@ impl Ausrichtung {
         e
     }
 
-    /// Textur in `ziel` zeichnen.
-    pub fn zeichnen(&self, p: &egui::Painter, textur: TextureId, ziel: Rect) {
+    /// Texturkoordinaten der Ecken (wie [`Self::uv`]) für den angezeigten Ausschnitt `aus`.
+    fn uv_ausschnitt(&self, aus: Rect) -> [Pos2; 4] {
+        let uv = self.uv();
+        // Anzeigepunkt (Anteile) → Texturkoordinate, wie in `anwenden`
+        let auf = |f: Pos2| {
+            let oben = uv[0] + (uv[1] - uv[0]) * f.x;
+            let unten = uv[3] + (uv[2] - uv[3]) * f.x;
+            oben + (unten - oben) * f.y
+        };
+        [aus.left_top(), aus.right_top(), aus.right_bottom(), aus.left_bottom()].map(auf)
+    }
+
+    /// Textur in `ziel` zeichnen, davon nur den Ausschnitt `aus` (Anteile 0–1 des gedrehten und gespiegelten Bildes, wie angezeigt) in `ziel` zeichnen.
+    pub fn zeichnen_ausschnitt(&self, p: &egui::Painter, textur: TextureId, ziel: Rect, aus: Rect) {
         let ecken = [ziel.left_top(), ziel.right_top(), ziel.right_bottom(), ziel.left_bottom()];
         let mut netz = egui::Mesh::with_texture(textur);
-        for (e, uv) in ecken.into_iter().zip(self.uv()) {
+        for (e, uv) in ecken.into_iter().zip(self.uv_ausschnitt(aus)) {
             netz.vertices.push(egui::epaint::Vertex { pos: e, uv, color: Color32::WHITE });
         }
         netz.indices.extend([0, 1, 2, 0, 2, 3]);
@@ -113,6 +129,19 @@ mod tests {
         let f2 = Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(1600.0, 800.0));
         assert_eq!(l.bild("Heck", f2), Some(Rect::from_min_size(pos2(1200.0, 400.0), egui::vec2(400.0, 400.0))));
         assert_eq!(l.bild("Innen", f2), None);
+    }
+
+    #[test]
+    fn ausschnitt_gespiegelt() {
+        // gespiegelt: der linke Rand der Anzeige ist der rechte der Textur; Ausschnitt mittleres Drittel
+        let a = Ausrichtung { spiegeln: true, ..Default::default() };
+        let uv = a.uv_ausschnitt(RUECKSPIEGEL);
+        let nah = |a: Pos2, b: Pos2| (a - b).length() < 1e-5;
+        assert!(nah(uv[0], pos2(2.0 / 3.0, 0.25)), "{uv:?}");
+        assert!(nah(uv[1], pos2(1.0 / 3.0, 0.25)), "{uv:?}");
+        assert!(nah(uv[2], pos2(1.0 / 3.0, 0.75)), "{uv:?}");
+        // ganzes Bild wie bisher
+        assert_eq!(a.uv_ausschnitt(Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0))), a.uv());
     }
 
     /// 2×1-Bild: links rot, rechts blau.

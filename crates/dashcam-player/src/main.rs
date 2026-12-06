@@ -3,8 +3,8 @@
 //! Aufruf:
 //! ```text
 //! dashcam-player [ORDNER] [--demo] [--sprache de|en] [--bildschirmfoto DATEI.png] [--nach-sekunden S] [--fenstergroesse BxH] [--bereich fahrten|video|karte] [--thema system|hell|dunkel] [--abspielen]
-//!                [--layout front|raster|bib|NAME] [--zeit S] [--marken IN,OUT] [--zeitleiste VON,BIS] [--ohne-einstellungen]
-//!                [--fenster einstellungen|zuschnitt|import|hier|ereignisse|vergleich|vorgemerkt|kalender|ocr|einsenden|gps|profile|videoexport|karte|ablage|assistent|einstellungen:BEREICH] [--online-karte] [--offline-karte DATEI.pmtiles] [--tempolimits DATEI.json]
+//!                [--layout front|raster|bib|rueckspiegel|NAME] [--zeit S] [--marken IN,OUT] [--zeitleiste VON,BIS] [--ohne-einstellungen]
+//!                [--fenster einstellungen|zuschnitt|import|hier|ereignisse|vergleich|vorgemerkt|kalender|ocr|einsenden|gps|profile|videoexport|karte|ablage|assistent|einstellungen:BEREICH] [--online-karte] [--alle-fahrten] [--offline-karte DATEI.pmtiles] [--tempolimits DATEI.json]
 //! ```
 //! `--bildschirmfoto` speichert nach `--nach-sekunden` (Standard 3) ein Bild des Fensters und beendet das Programm –
 //! für automatische Tests auf einem Desktop.
@@ -30,8 +30,8 @@ fn start() -> Result<Start, String> {
                 s.nach_sekunden = a.next().and_then(|v| v.parse().ok()).ok_or("--nach-sekunden braucht eine Zahl")?
             }
             "--layout" => {
-                // front, raster, bib oder der Name eines eigenen Layouts
-                s.layout = Some(a.next().ok_or("--layout braucht front, raster, bib oder den Namen eines eigenen Layouts")?)
+                // front, raster, bib, rueckspiegel oder der Name eines eigenen Layouts
+                s.layout = Some(a.next().ok_or("--layout braucht front, raster, bib, rueckspiegel oder den Namen eines eigenen Layouts")?)
             }
             "--fenster" => s.fenster = Some(
                 a.next()
@@ -45,6 +45,7 @@ fn start() -> Result<Start, String> {
                     )?,
             ),
             "--online-karte" => s.online_karte = true,
+            "--alle-fahrten" => s.alle_fahrten = true,
             "--offline-karte" => {
                 s.offline_karte = Some(PathBuf::from(a.next().ok_or("--offline-karte braucht eine PMTiles-Datei")?))
             }
@@ -99,7 +100,7 @@ fn start() -> Result<Start, String> {
             "--zeit" => s.zeit = Some(a.next().and_then(|v| v.parse().ok()).ok_or("--zeit braucht eine Zahl")?),
             "-h" | "--hilfe" | "--help" => {
                 println!(
-                    "dashcam-player [ORDNER] [--demo] [--sprache de|en] [--abspielen] [--layout front|raster|bib|NAME] [--zeit S] [--marken IN,OUT] [--zeitleiste VON,BIS]\n               [--ohne-einstellungen] [--fenster einstellungen|zuschnitt|import|hier|ereignisse|vergleich|vorgemerkt|kalender|ocr|einsenden|gps|profile|videoexport|karte|ablage|assistent|einstellungen:BEREICH] [--online-karte] [--offline-karte DATEI.pmtiles] [--tempolimits DATEI.json] [--diagramme tempo,g,gaspedal,lenkung]\n               [--bildschirmfoto DATEI.png] [--nach-sekunden S] [--fenstergroesse BxH] [--bereich fahrten|video|karte] [--thema system|hell|dunkel]"
+                    "dashcam-player [ORDNER] [--demo] [--sprache de|en] [--abspielen] [--layout front|raster|bib|rueckspiegel|NAME] [--zeit S] [--marken IN,OUT] [--zeitleiste VON,BIS]\n               [--ohne-einstellungen] [--fenster einstellungen|zuschnitt|import|hier|ereignisse|vergleich|vorgemerkt|kalender|ocr|einsenden|gps|profile|videoexport|karte|ablage|assistent|einstellungen:BEREICH] [--online-karte] [--offline-karte DATEI.pmtiles] [--tempolimits DATEI.json] [--diagramme tempo,g,gaspedal,lenkung]\n               [--bildschirmfoto DATEI.png] [--nach-sekunden S] [--fenstergroesse BxH] [--bereich fahrten|video|karte] [--thema system|hell|dunkel]"
                 );
                 std::process::exit(0);
             }

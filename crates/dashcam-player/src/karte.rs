@@ -169,14 +169,48 @@ pub struct Aktion {
     pub fahrt: Option<(usize, f64)>,
 }
 
+/// Unmöglicher Sprung zwischen zwei GPS-Punkten: schneller als 250 km/h über mehr als 200 m (Ausreißer, falsch
+/// gelesene Einblendung) oder über 2 km nach mehr als fünf Minuten ohne Punkte – dort keine Linie ziehen.
+fn sprung(a: &GpsPunkt, b: &GpsPunkt) -> bool {
+    let d = dp_bibliothek::filter::abstand_m((a.lat, a.lon), (b.lat, b.lon));
+    let dt = (b.t_s - a.t_s).abs();
+    (d > 200.0 && d / dt.max(1.0) > 70.0) || (d > 2000.0 && dt > 300.0)
+}
+
+/// Zusammenhängende Stücke der Spur ohne Ausreißer: an jedem [`sprung`] wird getrennt, Stücke
+/// mit weniger als fünf Punkten fallen als Ausreißer weg, und was danach wieder ohne Sprung anschließt, wird
+/// verbunden. So zieht ein einzelner falscher Punkt keinen Strich quer über die Karte.
+pub fn stuecke(gps: &[GpsPunkt]) -> Vec<Vec<&GpsPunkt>> {
+    const MIN: usize = 5;
+    let mut roh: Vec<std::ops::Range<usize>> = Vec::new();
+    let mut a = 0;
+    for i in 1..=gps.len() {
+        if i == gps.len() || sprung(&gps[i - 1], &gps[i]) {
+            roh.push(a..i);
+            a = i;
+        }
+    }
+    let gross: Vec<_> = roh.iter().filter(|r| r.len() >= MIN).cloned().collect();
+    // eine Spur aus lauter kurzen Stücken (wenige Punkte) nicht ganz verwerfen
+    let gross = if gross.is_empty() { roh.into_iter().max_by_key(|r| r.len()).into_iter().collect() } else { gross };
+    let mut aus: Vec<Vec<&GpsPunkt>> = Vec::new();
+    for r in gross {
+        match aus.last_mut() {
+            Some(l) if l.last().is_some_and(|a| !sprung(a, &gps[r.start])) => l.extend(&gps[r]),
+            _ => aus.push(gps[r].iter().collect()),
+        }
+    }
+    aus
+}
+
 /// Strecke einer Fahrt für „Alle Fahrten“: ausgedünnte Punkte in Weltkoordinaten der Stufe 0 mit Zeit.
 #[derive(Debug, Clone)]
 pub struct Uebersicht {
     pub fahrt: usize,
     /// Beginn der Fahrt (Kamerazeit) – für den Hinweis beim Überfahren.
     pub start_s: f64,
-    /// (x, y in Weltpixeln der Stufe 0, s ab Fahrtbeginn).
-    punkte: Vec<(f64, f64, f64)>,
+    /// Stücke ohne Ausreißer ([`stuecke`]), je (x, y in Weltpixeln der Stufe 0, s ab Fahrtbeginn).
+    punkte: Vec<Vec<(f64, f64, f64)>>,
     /// Rahmen (x0, y0, x1, y1) in Weltpixeln der Stufe 0.
     rahmen: (f64, f64, f64, f64),
 }
@@ -185,18 +219,24 @@ impl Uebersicht {
     /// Aus der GPS-Spur; Punkte näher als etwa 10 m am vorigen fallen weg. `None` ohne Strecke.
     pub fn neu(fahrt: usize, start_s: f64, gps: &[GpsPunkt]) -> Option<Self> {
         const ABSTAND: f64 = 6e-5;
-        let mut punkte: Vec<(f64, f64, f64)> = Vec::new();
-        for g in gps {
-            let (x, y) = welt(g.lat, g.lon, 0.0);
-            if punkte.last().is_none_or(|l| (l.0 - x).hypot(l.1 - y) > ABSTAND) {
-                punkte.push((x, y, g.t_s));
+        let mut punkte: Vec<Vec<(f64, f64, f64)>> = Vec::new();
+        for st in stuecke(gps) {
+            let mut stueck: Vec<(f64, f64, f64)> = Vec::new();
+            for g in st {
+                let (x, y) = welt(g.lat, g.lon, 0.0);
+                if stueck.last().is_none_or(|l| (l.0 - x).hypot(l.1 - y) > ABSTAND) {
+                    stueck.push((x, y, g.t_s));
+                }
+            }
+            if stueck.len() >= 2 {
+                punkte.push(stueck);
             }
         }
-        if punkte.len() < 2 {
+        if punkte.is_empty() {
             return None;
         }
         let mut r = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
-        for &(x, y, _) in &punkte {
+        for &(x, y, _) in punkte.iter().flatten() {
             r = (r.0.min(x), r.1.min(y), r.2.max(x), r.3.max(y));
         }
         Some(Self { fahrt, start_s, punkte, rahmen: r })
@@ -351,7 +391,7 @@ impl Karte {
 
     fn einpassen(&mut self, gps: &[GpsPunkt], groesse: egui::Vec2) {
         let (mut x0, mut x1, mut y0, mut y1) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
-        for g in gps {
+        for g in stuecke(gps).into_iter().flatten() {
             let (x, y) = welt(g.lat, g.lon, 0.0);
             (x0, x1, y0, y1) = (x0.min(x), x1.max(x), y0.min(y), y1.max(y));
         }
@@ -476,7 +516,7 @@ impl Karte {
                 .collect();
             for u in &sichtbar {
                 if let Some(z) = zeiger {
-                    for &(x, y, t) in &u.punkte {
+                    for &(x, y, t) in u.punkte.iter().flatten() {
                         let d = auf(x, y).distance(z);
                         if d < bester {
                             bester = d;
@@ -492,9 +532,9 @@ impl Karte {
             let hervor = Color32::from_rgb(255, 138, 0);
             let linien: Vec<(bool, Vec<Pos2>)> = sichtbar
                 .iter()
-                .map(|u| {
+                .flat_map(|u| {
                     let markiert = unter_zeiger.is_some_and(|(j, ..)| j == u.fahrt);
-                    (markiert, u.punkte.iter().map(|&(x, y, _)| auf(x, y)).collect())
+                    u.punkte.iter().map(move |st| (markiert, st.iter().map(|&(x, y, _)| auf(x, y)).collect()))
                 })
                 .collect();
             for (markiert, punkte) in &linien {
@@ -512,11 +552,14 @@ impl Karte {
         // Strecke und Position; Überschreitungen darunter breit rot
         let rot = crate::farben::passend(dunkel, Color32::from_rgb(229, 57, 53));
         let drin = |t: f64| self.ueber.iter().any(|&(a, b)| (a..=b).contains(&t));
-        for w in gps.windows(2).filter(|w| drin(w[0].t_s) && drin(w[1].t_s)) {
+        // nur die Stücke ohne Ausreißer – ein falscher Punkt zöge sonst einen Strich quer über die Karte
+        let teile = stuecke(gps);
+        let paare = || teile.iter().flat_map(|st| st.windows(2));
+        for w in paare().filter(|w| drin(w[0].t_s) && drin(w[1].t_s)) {
             p.line_segment([bildschirm(w[0].lat, w[0].lon), bildschirm(w[1].lat, w[1].lon)], Stroke::new(9.0, rot));
         }
         // Farbverlauf nach Tempo; runde Punkte an den Ecken schließen die Lücken zwischen den Stücken
-        for w in gps.windows(2) {
+        for w in paare() {
             let (a, b) = (bildschirm(w[0].lat, w[0].lon), bildschirm(w[1].lat, w[1].lon));
             for (von, bis, kmh) in teilstuecke(w[0].kmh, w[1].kmh) {
                 p.line_segment([a.lerp(b, von), a.lerp(b, bis)], Stroke::new(4.0, farbe(kmh, dunkel)));
@@ -571,7 +614,14 @@ impl Karte {
                 Color32::from_black_alpha(170),
                 Color32::from_white_alpha(215),
             );
-            ui.put(r, egui::Button::new(text).fill(grund).selected(an)).on_hover_text(hinweis).clicked()
+            // eingeschaltet: ganz in der Auswahlfarbe, damit es auf der Karte auffällt
+            let (grund, text) = if an {
+                let v = &ui.visuals().selection;
+                (v.bg_fill, egui::RichText::new(text).color(v.stroke.color).strong())
+            } else {
+                (grund, egui::RichText::new(text))
+            };
+            ui.put(r, egui::Button::new(text).fill(grund)).on_hover_text(hinweis).clicked()
         };
         let oben_rechts = pos2(rect.right() - 6.0, rect.top() + 6.0);
         if knopf(
@@ -599,7 +649,8 @@ impl Karte {
         if knopf(ui, gross_r, "", hinweis, self.gross) {
             self.gross = !self.gross;
         }
-        let strich = Stroke::new(1.5, ui.visuals().text_color());
+        let strich =
+            Stroke::new(1.5, if self.gross { ui.visuals().selection.stroke.color } else { ui.visuals().text_color() });
         let mi = gross_r.center();
         for (sx, sy) in [(-1.0f32, -1.0f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
             // Ecken nach außen (vergrößern) bzw. nach innen (verkleinern)
@@ -976,8 +1027,33 @@ mod tests {
             .collect();
         let u = Uebersicht::neu(3, 0.0, &gps).unwrap();
         // je zehn Punkte am selben Ort: einer bleibt
-        assert_eq!((u.fahrt, u.punkte.len()), (3, 10));
+        assert_eq!((u.fahrt, u.punkte.len(), u.punkte[0].len()), (3, 1, 10));
         assert!(u.rahmen.1 < u.rahmen.3);
         assert!(Uebersicht::neu(0, 0.0, &gps[..5]).is_none(), "ohne Strecke");
+    }
+
+    #[test]
+    fn ausreisser_ziehen_keine_striche() {
+        use super::*;
+        // 60 s Fahrt mit ~20 m/s nach Norden
+        let mut gps: Vec<GpsPunkt> = (0..60)
+            .map(|i| GpsPunkt { t_s: f64::from(i), lat: 50.0 + f64::from(i) * 0.00018, lon: 8.0, ..Default::default() })
+            .collect();
+        let laengen = |g: &[GpsPunkt]| stuecke(g).iter().map(Vec::len).collect::<Vec<_>>();
+        assert_eq!(laengen(&gps), [60]);
+        // ein einzelner Ausreißer weit weg, zwei kurz hintereinander: fallen weg, die Spur bleibt ein Stück
+        gps[20].lat = 10.0;
+        gps[40].lon = 30.0;
+        gps[41].lon = 30.0;
+        assert_eq!(laengen(&gps), [57]);
+        assert!(stuecke(&gps)[0].iter().all(|g| g.lat > 49.0 && g.lon < 9.0));
+        let u = Uebersicht::neu(0, 0.0, &gps).unwrap();
+        assert!(u.rahmen.0 > welt(51.0, 7.9, 0.0).0 && u.rahmen.2 < welt(51.0, 8.1, 0.0).0, "Rahmen ohne Ausreißer");
+        // Lücke von zehn Minuten mit 5 km Versatz: getrennt
+        let mut zwei: Vec<GpsPunkt> = gps[..10].to_vec();
+        for g in &gps[..10] {
+            zwei.push(GpsPunkt { t_s: g.t_s + 600.0, lat: g.lat + 0.05, ..*g });
+        }
+        assert_eq!(laengen(&zwei), [10, 10]);
     }
 }

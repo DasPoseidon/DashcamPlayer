@@ -77,6 +77,9 @@ msgstr "2 × 2"
 msgid "Bild im Bild"
 msgstr "Picture in picture"
 
+msgid "Rückspiegel"
+msgstr "Rear-view mirror"
+
 msgid "Abspielen"
 msgstr "Play"
 
@@ -1232,8 +1235,14 @@ msgstr "Files already started are finished; whatever is done stays in the cache.
 msgid "Kein Video – nur Telemetrie"
 msgstr "No video – telemetry only"
 
-msgid "Maßstab"
-msgstr "Reference"
+msgid "Maßstab · gibt das Tempo vor"
+msgstr "Reference · sets the pace"
+
+msgid "Tempo vorgeben"
+msgstr "Set the pace"
+
+msgid "Diese Fahrt läuft in ihrem eigenen Tempo, die anderen folgen ihr ortsgleich."
+msgstr "This drive plays at its own pace; the others follow it position by position."
 
 msgid "Diese Fahrt hat diese Stelle nicht."
 msgstr "This trip does not pass this point."
@@ -2399,8 +2408,11 @@ msgstr "as recorded"
 msgid "höchstens {b} Pixel breit"
 msgstr "at most {b} pixels wide"
 
-msgid "Kleiner entlastet schwache Rechner bei mehreren hochauflösenden Perspektiven; Proxies bleiben davon unberührt."
-msgstr "Smaller eases the load on slow computers with several high-resolution views; proxies are not affected."
+msgid "Kleiner entlastet schwache Rechner bei mehreren hochauflösenden Perspektiven; Proxies bleiben davon unberührt. Beim Vergleich von Durchfahrten laufen mehrere Fahrten gleichzeitig – dort gilt die kleinere der beiden Angaben."
+msgstr "Smaller eases the load on slow computers with several high-resolution views; proxies are not affected. When comparing passes several drives play at once – the smaller of the two settings applies there."
+
+msgid "Im Vergleich"
+msgstr "When comparing"
 
 msgid "Unbekannter Ort"
 msgstr "Unknown place"

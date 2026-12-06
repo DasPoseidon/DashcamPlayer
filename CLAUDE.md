@@ -79,6 +79,6 @@ Weitere Schalter für Bildschirmfotos: `--layout NAME` (auch ein eigenes Layout 
 `.order(egui::Order::Foreground)` geben – sonst liegen sie hinter den Perspektiven-Fenstern. `ui.put` verschiebt in
 egui 0.38 den Layout-Cursor – für Überlagerungen eine Kind-Ebene (`ui.new_child`) nehmen. Die Standardschrift
 hat keine Zeichen wie ●, ▶, ◀, ⚠ – Text oder gezeichnete Formen verwenden. Farben nie fest für dunklen Grund
-wählen: `crate::farben` (`fb`, `je`, `passend`) bzw. `ui.visuals()` nutzen und beide Themen ansehen. `--online-karte` lädt echte Kacheln
+wählen: `crate::farben` (`fb`, `je`, `passend`) bzw. `ui.visuals()` nutzen und beide Themen ansehen. `--alle-fahrten` schaltet „Alle Fahrten“ auf der Karte ein. `--online-karte` lädt echte Kacheln
 (nicht in der CI); `--offline-karte DATEI.pmtiles` nimmt eine bestimmte Offline-Karte. Echte Netztests (Protomaps)
 laufen nur mit `DP_NETZTEST=1`; das Herausziehen (XDND) prüft `xvfb-run -a cargo test -p dashcam-player ziehfenster -- --ignored`; `DP_GEBIET_ZIEL=/pfad.pmtiles` legt dabei den Streifen um die Demo-Runde ab.

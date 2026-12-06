@@ -54,6 +54,8 @@ pub struct Einstellungen {
     pub hardware_dekodierung: bool,
     /// Auflösung der Wiedergabe (Standard: wie aufgenommen).
     pub aufloesung: crate::wiedergabe::Aufloesung,
+    /// Höchstens diese Auflösung, solange Durchfahrten verglichen werden (mehrere Fahrten gleichzeitig dekodiert).
+    pub aufloesung_vergleich: crate::wiedergabe::Aufloesung,
     /// Proxies statt der Originale zeigen: Auto (bei großer Last), immer oder nie (L-3.6).
     pub proxy_modus: crate::proxies::Modus,
     /// Ton der Hauptperspektive abspielen (L-3) und Lautstärke 0–1.
@@ -192,6 +194,7 @@ impl Default for Einstellungen {
             signale: crate::vorschlaege::Signale::default(),
             hardware_dekodierung: true,
             aufloesung: crate::wiedergabe::Aufloesung::Original,
+            aufloesung_vergleich: crate::wiedergabe::Aufloesung::Hoechstens1280,
             proxy_modus: crate::proxies::Modus::Auto,
             ton: true,
             lautstaerke: 0.8,
