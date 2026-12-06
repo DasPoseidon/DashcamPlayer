@@ -26,6 +26,7 @@ mod ortsnamen;
 mod pfade;
 mod profile;
 mod proxies;
+mod systemthema;
 mod tesseract;
 mod texte;
 mod tonsignale;
@@ -66,6 +67,8 @@ pub struct Start {
     pub ohne_einstellungen: bool,
     /// In- und Out-Punkt vorbelegen (s ab Fahrtbeginn), z. B. für Bildschirmfotos.
     pub marken: Option<(f64, f64)>,
+    /// Sichtbarer Bereich der Zeitleiste (s ab Fahrtbeginn), z. B. für Bildschirmfotos des Zooms.
+    pub zeitleiste: Option<(f64, f64)>,
     /// Fenster beim Start öffnen: `einstellungen`, `zuschnitt` (braucht `--marken`) `import` (ORDNER als Karte) oder `hier` („Was war hier?“ am 20. GPS-Punkt).
     pub fenster: Option<String>,
     /// Tempolimits aus einer gespeicherten Overpass-Antwort statt aus dem Netz (Tests, Desktop-Agent).

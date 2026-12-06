@@ -149,6 +149,15 @@ Bericht wie D-13.
     Spur, Tempo und lila G-Kurve ohne OCR? Stimmt das Tempo mit der Einblendung überein? Aufnahmen ohne GPS-Fix
     (Tiefgarage, Kaltstart) und Parkmodus-Aufnahmen ansehen. Die GPS-Zeit ist UTC – passt die Uhrzeit der Fahrten
     zur Kamerauhr bzw. zur Zeitzone im Profil?
+16. **Zeitleiste zoomen:** Lange Fahrt (≥ 30 min): Mausrad bzw. zwei Finger über der Zeitleiste zoomen,
+    Umschalt+Rad bzw. waagrecht wischen verschiebt, Übersichtsleiste darunter ziehen, „Ganze Fahrt“. Läuft der
+    Ausschnitt beim Abspielen mit? Springt ein Klick auf ein Ereignis außerhalb des Ausschnitts dorthin?
+17. **Karte groß:** Knopf unter „−“ öffnet die Karte in einem eigenen Fenster (Größe ziehen), Schließen bzw.
+    „Zurück in die Seitenleiste“. „Alle Fahrten“ auf der Online-Karte gut zu sehen (Magenta mit hellem Saum)?
+18. **Systemthema:** Erscheinungsbild „wie das System“, dann im System hell/dunkel umschalten (GNOME/KDE): Wechselt der
+    Player sofort? Prozess `gdbus monitor` endet mit dem Player?
+19. **Bild im Bild:** Klick ins große Front-Bild: Die kleinen Fenster bleiben sichtbar. Fahrtenliste mit vielen
+    Fahrten: Scrollbalken am rechten Rand.
 
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 

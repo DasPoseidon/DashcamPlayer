@@ -36,9 +36,15 @@ impl Erscheinungsbild {
         }
     }
 
-    pub fn anwenden(self, ctx: &egui::Context) {
+    /// Thema setzen; bei „wie das System“ das selbst erkannte Thema des Systems (`system`, siehe
+    /// [`crate::systemthema`]), sonst das, was egui erkennt.
+    pub fn anwenden(self, ctx: &egui::Context, system: Option<bool>) {
         ctx.set_theme(match self {
-            Self::System => egui::ThemePreference::System,
+            Self::System => match system {
+                Some(true) => egui::ThemePreference::Dark,
+                Some(false) => egui::ThemePreference::Light,
+                None => egui::ThemePreference::System,
+            },
             Self::Hell => egui::ThemePreference::Light,
             Self::Dunkel => egui::ThemePreference::Dark,
         });

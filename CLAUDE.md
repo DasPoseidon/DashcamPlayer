@@ -72,8 +72,8 @@ xvfb-run -a -s "-screen 0 1600x1000x24" ./target/debug/dashcam-player --demo --a
   --sprache en --layout raster --zeit 55 --bildschirmfoto /tmp/demo.png
 ```
 
-Weitere Schalter für Bildschirmfotos: `--layout NAME` (auch ein eigenes Layout aus den Einstellungen), `--marken IN,OUT`, `--thema hell|dunkel|system`, `--fenstergroesse 400x800 --bereich fahrten|video|karte`
-(schmale Ansicht unter 720 Punkten Breite), `--fenster einstellungen|zuschnitt|import|hier|ereignisse|vergleich|vorgemerkt|kalender|ocr|einsenden|gps|profile|markierung|videoexport` (bei
+Weitere Schalter für Bildschirmfotos: `--layout NAME` (auch ein eigenes Layout aus den Einstellungen), `--marken IN,OUT`, `--zeitleiste VON,BIS` (gezoomte Zeitleiste), `--thema hell|dunkel|system`, `--fenstergroesse 400x800 --bereich fahrten|video|karte`
+(schmale Ansicht unter 720 Punkten Breite), `--fenster einstellungen|zuschnitt|import|hier|ereignisse|vergleich|vorgemerkt|kalender|ocr|einsenden|gps|profile|markierung|videoexport|karte` (bei
 `import` ist ORDNER die Karte); `DP_KARTEN=/pfad` lässt die Kartensuche einen Ordner wie eine eingesteckte Karte behandeln. `--diagramme tempo,g,gaspedal,lenkung` schaltet Diagramme unter der Zeitleiste zu. `--ziehen X,Y,DX,DY` spielt eine Sekunde nach dem Start ein Ziehen mit der Maus ein (z. B. ein Fenster an der Titelleiste). Neue Fenster
 `.order(egui::Order::Foreground)` geben – sonst liegen sie hinter den Perspektiven-Fenstern. `ui.put` verschiebt in
 egui 0.38 den Layout-Cursor – für Überlagerungen eine Kind-Ebene (`ui.new_child`) nehmen. Die Standardschrift

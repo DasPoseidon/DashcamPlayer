@@ -227,6 +227,8 @@ pub struct Karte {
     eingepasst: Option<(usize, u64)>,
     /// „Alle Fahrten“: die Strecken der Fahrtenliste dünn unter der gewählten zeigen.
     pub alle: bool,
+    /// In einem eigenen, großen Fenster zeigen statt in der Seitenleiste.
+    pub gross: bool,
     uebersicht: Vec<Uebersicht>,
     /// Kennung der Fahrtenliste, aus der [`Self::uebersicht`] stammt.
     uebersicht_fuer: Option<u64>,
@@ -268,6 +270,7 @@ impl Karte {
             ausschnitt: None,
             eingepasst: None,
             alle: false,
+            gross: false,
             uebersicht: Vec::new(),
             uebersicht_fuer: None,
             alle_eingepasst: false,
@@ -379,7 +382,12 @@ impl Karte {
     pub fn zeichnen(&mut self, ui: &mut egui::Ui, tr: &Uebersetzer, gps: &[GpsPunkt], t: f64) -> Aktion {
         let mut aktion = Aktion::default();
         self.bild += 1;
-        let groesse = vec2(ui.available_width(), (ui.available_width() * 0.75).clamp(180.0, 320.0));
+        // im eigenen Fenster den ganzen Platz, in der Seitenleiste ein festes Seitenverhältnis
+        let groesse = if self.gross {
+            ui.available_size().max(vec2(300.0, 200.0))
+        } else {
+            vec2(ui.available_width(), (ui.available_width() * 0.75).clamp(180.0, 320.0))
+        };
         let (rect, antwort) = ui.allocate_exact_size(groesse, Sense::click_and_drag());
         let p = ui.painter_at(rect);
         let dunkel = ui.visuals().dark_mode;
@@ -477,18 +485,26 @@ impl Karte {
                     }
                 }
             }
-            let linie = crate::farben::je(
-                dunkel,
-                Color32::from_rgba_unmultiplied(150, 170, 200, 150),
-                Color32::from_rgba_unmultiplied(70, 90, 130, 150),
-            );
-            let hervor = crate::farben::passend(dunkel, Color32::from_rgb(171, 71, 188));
-            for u in &sichtbar {
-                let markiert = unter_zeiger.is_some_and(|(j, ..)| j == u.fahrt);
-                let punkte: Vec<Pos2> = u.punkte.iter().map(|&(x, y, _)| auf(x, y)).collect();
+            // Kräftiges Magenta mit hellem Saum: auf hellen Kacheln wie auf dunklem Grund gut zu sehen und anders als
+            // der Tempo-Verlauf der gewählten Fahrt (blau–grün–gelb–rot)
+            let saum = Color32::from_white_alpha(170);
+            let linie = Color32::from_rgb(216, 27, 96);
+            let hervor = Color32::from_rgb(255, 138, 0);
+            let linien: Vec<(bool, Vec<Pos2>)> = sichtbar
+                .iter()
+                .map(|u| {
+                    let markiert = unter_zeiger.is_some_and(|(j, ..)| j == u.fahrt);
+                    (markiert, u.punkte.iter().map(|&(x, y, _)| auf(x, y)).collect())
+                })
+                .collect();
+            for (markiert, punkte) in &linien {
+                p.add(egui::Shape::line(punkte.clone(), Stroke::new(if *markiert { 6.5 } else { 4.5 }, saum)));
+            }
+            // die hervorgehobene zuletzt, damit sie oben liegt
+            for (markiert, punkte) in linien.iter().filter(|l| !l.0).chain(linien.iter().filter(|l| l.0)) {
                 p.add(egui::Shape::line(
-                    punkte,
-                    Stroke::new(if markiert { 3.5 } else { 2.0 }, if markiert { hervor } else { linie }),
+                    punkte.clone(),
+                    Stroke::new(if *markiert { 3.5 } else { 2.5 }, if *markiert { hervor } else { linie }),
                 ));
             }
         }
@@ -575,6 +591,25 @@ impl Karte {
             false,
         ) {
             self.zoomen((0.0, 0.0), -1.0);
+        }
+        // Vergrößern: eigenes, frei aufziehbares Fenster (Symbol: vier Ecken nach außen bzw. innen)
+        let gross_r = Rect::from_min_size(oben_rechts - vec2(26.0, -56.0), vec2(26.0, 24.0));
+        let hinweis =
+            if self.gross { tr.t("Zurück in die Seitenleiste") } else { tr.t("Karte in einem großen Fenster") };
+        if knopf(ui, gross_r, "", hinweis, self.gross) {
+            self.gross = !self.gross;
+        }
+        let strich = Stroke::new(1.5, ui.visuals().text_color());
+        let mi = gross_r.center();
+        for (sx, sy) in [(-1.0f32, -1.0f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+            // Ecken nach außen (vergrößern) bzw. nach innen (verkleinern)
+            let (c, rx, ry) = if self.gross {
+                (mi + vec2(sx, sy) * 2.0, vec2(sx * 4.0, 0.0), vec2(0.0, sy * 4.0))
+            } else {
+                (mi + vec2(sx, sy) * 6.0, vec2(-sx * 4.0, 0.0), vec2(0.0, -sy * 4.0))
+            };
+            ui.painter().line_segment([c, c + rx], strich);
+            ui.painter().line_segment([c, c + ry], strich);
         }
         let folgen_r = Rect::from_min_size(pos2(rect.left() + 6.0, rect.top() + 6.0), vec2(70.0, 24.0));
         if knopf(ui, folgen_r, tr.t("Folgen"), tr.t("Aktuelle Position in der Mitte halten"), self.folgen) {

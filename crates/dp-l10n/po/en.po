@@ -1999,3 +1999,18 @@ msgstr "All trips"
 
 msgid "Strecken aller Fahrten der Liste zeigen (mit ihren Filtern); Klick auf eine Strecke öffnet die Fahrt an dieser Stelle"
 msgstr "Show the routes of all trips in the list (with its filters); click a route to open that trip at this point"
+
+msgid "Zurück in die Seitenleiste"
+msgstr "Back to the sidebar"
+
+msgid "Die Karte ist in einem eigenen Fenster."
+msgstr "The map is in its own window."
+
+msgid "Karte in einem großen Fenster"
+msgstr "Map in a large window"
+
+msgid "Ziehen verschiebt den sichtbaren Bereich"
+msgstr "Drag to move the visible range"
+
+msgid "Mausrad oder zwei Finger: zoomen · Umschalt+Mausrad: verschieben"
+msgstr "Mouse wheel or two fingers: zoom · Shift+wheel: scroll"

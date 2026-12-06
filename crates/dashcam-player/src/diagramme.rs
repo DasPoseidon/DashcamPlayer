@@ -83,6 +83,7 @@ pub fn auswahl(ui: &mut egui::Ui, tr: &Uebersetzer, d: &mut Diagramme, fahrt: &F
 }
 
 /// Die eingeschalteten Diagramme zeichnen; liefert die gewünschte Zeit bei Klick/Ziehen.
+#[allow(clippy::too_many_arguments)]
 pub fn zeichnen(
     ui: &mut egui::Ui,
     tr: &Uebersetzer,
@@ -91,6 +92,7 @@ pub fn zeichnen(
     t: f64,
     erlaubt: &[(f64, Option<f64>)],
     meilen: bool,
+    aus: &mut crate::zeitleiste::Ausschnitt,
 ) -> Option<f64> {
     let mut sprung = None;
     for a in Art::ALLE {
@@ -102,7 +104,8 @@ pub fn zeichnen(
         if werte.is_empty() {
             continue;
         }
-        if let Some(z) = streifen(ui, tr, a, fahrt, &werte, t, if a == Art::Tempo { erlaubt } else { &[] }, meilen) {
+        let erlaubt = if a == Art::Tempo { erlaubt } else { &[] };
+        if let Some(z) = streifen(ui, tr, a, fahrt, &werte, t, erlaubt, meilen, aus) {
             sprung = Some(z);
         }
     }
@@ -130,6 +133,7 @@ fn streifen(
     t: f64,
     erlaubt: &[(f64, Option<f64>)],
     meilen: bool,
+    aus: &mut crate::zeitleiste::Ausschnitt,
 ) -> Option<f64> {
     let (rect, antwort) = ui.allocate_exact_size(vec2(ui.available_width(), 46.0), Sense::click_and_drag());
     let p = ui.painter_at(rect);
@@ -137,7 +141,9 @@ fn streifen(
     let dunkel = v.dark_mode;
     p.rect_filled(rect, 4.0, v.extreme_bg_color);
     let dauer = fahrt.dauer_s.max(0.001);
-    let x = |s: f64| rect.left() + (s / dauer).clamp(0.0, 1.0) as f32 * rect.width();
+    aus.eingabe(ui, rect, &antwort, dauer);
+    let aus = *aus;
+    let x = |s: f64| aus.x(rect, s);
     let (einh, faktor) = einheit(a, meilen);
     // Wertebereich: Lenkung um null, sonst ab null
     let groesstes = werte.iter().map(|w| w.1.abs()).fold(0.0_f64, f64::max).max(match a {
@@ -161,8 +167,11 @@ fn streifen(
             p.line_segment([pos2(x(w[0].0), y(l)), pos2(x(w[1].0), y(l))], Stroke::new(1.5, rot.gamma_multiply(0.8)));
         }
     }
-    let schritt = (werte.len() / (rect.width() as usize).max(1)).max(1);
-    let punkte: Vec<egui::Pos2> = werte.iter().step_by(schritt).map(|&(s, w)| pos2(x(s), y(w))).collect();
+    // nur der Ausschnitt (je ein Punkt davor und dahinter), ausgedünnt auf etwa einen Punkt je Bildpunkt
+    let i0 = werte.partition_point(|w| w.0 < aus.von).saturating_sub(1);
+    let i1 = (werte.partition_point(|w| w.0 <= aus.bis) + 1).min(werte.len()).max(i0);
+    let schritt = ((i1 - i0) / (rect.width() as usize).max(1)).max(1);
+    let punkte: Vec<egui::Pos2> = werte[i0..i1].iter().step_by(schritt).map(|&(s, w)| pos2(x(s), y(w))).collect();
     p.add(egui::Shape::line(punkte, Stroke::new(1.5, crate::farben::passend(dunkel, a.farbe()))));
     // Beschriftung: Name, jetziger Wert, Höchstwert
     let i = werte.partition_point(|w| w.0 <= t).saturating_sub(1);
@@ -181,12 +190,14 @@ fn streifen(
         font,
         schwach,
     );
-    let kopf = x(t);
-    p.line_segment([pos2(kopf, rect.top()), pos2(kopf, rect.bottom())], Stroke::new(1.5, v.strong_text_color()));
+    if (aus.von..=aus.bis).contains(&t) {
+        let kopf = x(t);
+        p.line_segment([pos2(kopf, rect.top()), pos2(kopf, rect.bottom())], Stroke::new(1.5, v.strong_text_color()));
+    }
     if (antwort.clicked() || antwort.dragged())
         && let Some(z) = antwort.interact_pointer_pos()
     {
-        return Some(((z.x - rect.left()) / rect.width()).clamp(0.0, 1.0) as f64 * dauer);
+        return Some(aus.zeit(rect, z.x));
     }
     None
 }

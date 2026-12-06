@@ -142,6 +142,12 @@ pub struct App {
     /// Durchfahrten ortsgleich vergleichen (L-10): Auswahl in „Was war hier?“ und laufender Vergleich.
     vergleich_wahl: Vec<usize>,
     vergleich: Option<VergleichZustand>,
+    /// Sichtbarer Bereich der Zeitleiste je Fahrt (Index, Ausschnitt).
+    ausschnitt: Option<(usize, zeitleiste::Ausschnitt)>,
+    /// Erscheinungsbild dieses Laufs (Kommandozeile oder Einstellung) und das zuletzt gesetzte samt Systemthema.
+    thema_lauf: crate::farben::Erscheinungsbild,
+    thema_angewandt: Option<(crate::farben::Erscheinungsbild, Option<bool>)>,
+    systemthema: crate::systemthema::Systemthema,
     /// In der Fahrtenliste zum Vergleich vorgemerkte Fahrten (L-10.3), als Fahrtbeginn – bleibt beim Auffrischen.
     vergleich_fahrten: Vec<(f64, bool)>,
     vergleich_vorgemerkt_starten: bool,
@@ -342,6 +348,10 @@ impl App {
             ereignisse_offen: false,
             vergleich_wahl: Vec::new(),
             vergleich: None,
+            ausschnitt: None,
+            thema_lauf: crate::farben::Erscheinungsbild::System,
+            thema_angewandt: None,
+            systemthema: crate::systemthema::Systemthema::default(),
             vergleich_fahrten: Vec::new(),
             vergleich_vorgemerkt_starten: false,
             limits: None,
@@ -391,6 +401,7 @@ impl App {
         };
         app.einstellungen_offen = start.fenster.as_deref() == Some("einstellungen");
         app.ereignisse_offen = start.fenster.as_deref() == Some("ereignisse");
+        app.karte.gross = start.fenster.as_deref() == Some("karte");
         if start.fenster.as_deref() == Some("kalender") {
             app.kalender = Some((2026, 11));
             app.orte.alle.push(dp_bibliothek::filter::Ort {
@@ -405,13 +416,17 @@ impl App {
         {
             app.import_oeffnen(k);
         }
-        // Erscheinungsbild: Kommandozeile (nur für diesen Lauf) oder Einstellung
-        start
+        // Erscheinungsbild: Kommandozeile (nur für diesen Lauf) oder Einstellung; dem System folgt es laufend
+        app.thema_lauf = start
             .thema
             .as_deref()
             .and_then(crate::farben::Erscheinungsbild::aus_text)
-            .unwrap_or(app.einstellungen.erscheinungsbild)
-            .anwenden(&cc.egui_ctx);
+            .unwrap_or(app.einstellungen.erscheinungsbild);
+        app.thema_lauf.anwenden(&cc.egui_ctx, None);
+        app.thema_angewandt = Some((app.thema_lauf, None));
+        if app.thema_lauf == crate::farben::Erscheinungsbild::System {
+            app.systemthema = crate::systemthema::Systemthema::starten(&cc.egui_ctx);
+        }
         if start.fenster.as_deref() == Some("markierung") {
             // Test: Front im Zeichenmodus, Notiz vorbelegt – mit --ziehen einen Kreis ziehen
             app.markieren = Some(0);
@@ -1435,7 +1450,7 @@ impl App {
         }
         ui.separator();
         let mut eingriff = false;
-        egui::ScrollArea::vertical().show(ui, |ui| {
+        egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
             let Some(b) = &self.bibliothek else {
                 ui.label(tr.t("Keine Fahrten. Ordner mit Dashcam-Videos öffnen oder die Demo starten."));
                 return;
@@ -2513,7 +2528,10 @@ impl App {
             self.proxy_belegt = None;
         }
         if self.einstellungen.erscheinungsbild != vorher.erscheinungsbild {
-            self.einstellungen.erscheinungsbild.anwenden(ctx);
+            self.thema_lauf = self.einstellungen.erscheinungsbild;
+            if self.thema_lauf == crate::farben::Erscheinungsbild::System && self.systemthema.dunkel().is_none() {
+                self.systemthema = crate::systemthema::Systemthema::starten(ctx);
+            }
         }
         self.karte_quelle(ctx);
         if self.einstellungen != vorher {
@@ -3119,6 +3137,13 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        // Thema wechseln, sobald Einstellung oder System es verlangen
+        let system =
+            (self.thema_lauf == crate::farben::Erscheinungsbild::System).then(|| self.systemthema.dunkel()).flatten();
+        if self.thema_angewandt != Some((self.thema_lauf, system)) {
+            self.thema_lauf.anwenden(ui.ctx(), system);
+            self.thema_angewandt = Some((self.thema_lauf, system));
+        }
         let ctx = ui.ctx().clone();
         self.einlesen_pruefen();
         if let Some((j, t)) = self.zur_stelle.take() {
@@ -3275,7 +3300,7 @@ impl eframe::App for App {
                 let seite_zeigen = !schmal || self.bereich == Bereich::Karte;
                 if seite_zeigen {
                     seite.show(ui, |ui| {
-                        egui::ScrollArea::vertical().show(ui, |ui| {
+                        egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
                             // Zuschnitt: Verweis auf das Original (L-13.5)
                             if fahrt.zuschnitt {
                                 let original = bib.fahrten.iter().position(|o| {
@@ -3350,7 +3375,35 @@ impl eframe::App for App {
                                     self.karte.uebersicht_setzen(k, strecken);
                                 }
                             }
-                            let aktion = self.karte.zeichnen(ui, &tr, &fahrt.gps, t);
+                            // vergrößert: Karte im eigenen Fenster, hier nur ein Hinweis
+                            let aktion = if self.karte.gross {
+                                if ui
+                                    .small_button(tr.t("Zurück in die Seitenleiste"))
+                                    .on_hover_text(tr.t("Die Karte ist in einem eigenen Fenster."))
+                                    .clicked()
+                                {
+                                    self.karte.gross = false;
+                                }
+                                let mut offen = true;
+                                let flaeche = ui.ctx().content_rect();
+                                let aktion = egui::Window::new(tr.t("Karte"))
+                                    .id(Id::unique("karte_gross"))
+                                    .open(&mut offen)
+                                    .order(egui::Order::Foreground)
+                                    .default_size(flaeche.size() * vec2(0.6, 0.65))
+                                    .default_pos(flaeche.left_top() + flaeche.size() * vec2(0.2, 0.12))
+                                    .resizable(true)
+                                    .collapsible(false)
+                                    .show(ui.ctx(), |ui| self.karte.zeichnen(ui, &tr, &fahrt.gps, t))
+                                    .and_then(|r| r.inner)
+                                    .unwrap_or_default();
+                                if !offen {
+                                    self.karte.gross = false;
+                                }
+                                aktion
+                            } else {
+                                self.karte.zeichnen(ui, &tr, &fahrt.gps, t)
+                            };
                             if let Some(z) = aktion.sprung {
                                 sprung = Some(z);
                             }
@@ -3992,9 +4045,22 @@ impl eframe::App for App {
                         .as_ref()
                         .map(|l| l.ueber().iter().map(|u| (u.von_s, u.bis_s)).collect())
                         .unwrap_or_default();
-                    if let Some(z) = zeitleiste::zeichnen(ui, fahrt, t, self.marken, &lz, &ueber) {
+                    // Ausschnitt je Fahrt (eine neue Fahrt beginnt ganz)
+                    let dauer = fahrt.dauer_s.max(0.001);
+                    let aus = match &mut self.ausschnitt {
+                        Some((f, a)) if *f == w.fahrt && a.bis <= dauer + 1e-6 => a,
+                        sonst => {
+                            let a = match self.start.zeitleiste.take() {
+                                Some((von, bis)) => zeitleiste::Ausschnitt::bereich(von, bis, dauer),
+                                None => zeitleiste::Ausschnitt::ganz(dauer),
+                            };
+                            &mut sonst.insert((w.fahrt, a)).1
+                        }
+                    };
+                    if let Some(z) = zeitleiste::zeichnen(ui, &tr, fahrt, t, self.marken, &lz, &ueber, aus) {
                         sprung = Some(z);
                     }
+                    zeitleiste::uebersicht(ui, &tr, aus, dauer, t);
                     // Diagramme (L-4.4), zuschaltbar
                     ui.horizontal(|ui| {
                         if crate::diagramme::auswahl(ui, &tr, &mut self.einstellungen.diagramme, fahrt) {
@@ -4010,6 +4076,7 @@ impl eframe::App for App {
                         t,
                         &erlaubt,
                         self.einstellungen.meilen,
+                        aus,
                     ) {
                         sprung = Some(z);
                     }
@@ -4358,6 +4425,19 @@ impl eframe::App for App {
                 let ist: Vec<Option<Rect>> = (0..w.perspektiven.len())
                     .map(|i| ctx.memory(|m| m.area_rect(Id::unique(("perspektive", i, self.layout_stand)))))
                     .collect();
+                // Kleine Fenster über einem größeren (Bild im Bild) bleiben oben – ein Klick ins große Bild hebt sonst
+                // dieses nach vorn und verdeckt sie
+                let mut nach_groesse: Vec<(usize, Rect)> =
+                    ist.iter().enumerate().filter_map(|(i, r)| Some((i, (*r)?))).collect();
+                nach_groesse.sort_by(|a, b| b.1.area().total_cmp(&a.1.area()));
+                for (k, &(i, r)) in nach_groesse.iter().enumerate() {
+                    let ueber_groesserem =
+                        nach_groesse[..k].iter().any(|(_, g)| g.intersect(r).area() > 0.5 * r.area());
+                    if ueber_groesserem {
+                        let id = Id::unique(("perspektive", i, self.layout_stand));
+                        ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, id));
+                    }
+                }
                 let unten = ctx.input(|i| i.pointer.any_down());
                 self.raster_bewegt.resize(ist.len(), false);
                 for (i, a) in ist.iter().enumerate() {
