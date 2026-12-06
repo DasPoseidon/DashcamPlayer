@@ -6,6 +6,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 const UNBEKANNT: u8 = 0;
 const DUNKEL: u8 = 1;
 const HELL: u8 = 2;
@@ -69,6 +70,7 @@ impl Drop for Waechter {
 }
 
 /// Wert aus der Ausgabe von `gdbus` (`<uint32 1>`): 1 = dunkel bevorzugt, 2 = hell, 0 = keine Vorliebe (hell).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn deuten(text: &str) -> Option<u8> {
     let rest = &text[text.find("uint32 ")? + 7..];
     let zahl: String = rest.chars().take_while(char::is_ascii_digit).collect();

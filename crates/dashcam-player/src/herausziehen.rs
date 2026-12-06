@@ -13,6 +13,7 @@ pub const DIREKT: bool = cfg!(any(windows, target_os = "macos"));
 
 /// Rückmeldung eines Ziehvorgangs.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub enum Meldung {
     /// Das Ziel hat die Dateien angenommen.
     Abgelegt,
@@ -64,6 +65,7 @@ impl Drop for Ziehfenster {
 }
 
 /// Texte des Ziehfensters (übersetzt).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub struct Texte {
     pub titel: String,
     pub hinweis: String,
@@ -96,6 +98,7 @@ pub fn fenster(dateien: Vec<PathBuf>, texte: Texte, ctx: &egui::Context) -> Zieh
 }
 
 /// Liste der Dateien als `text/uri-list` (RFC 2483: je Zeile eine URI, Zeilenende CRLF).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn uri_liste(dateien: &[PathBuf]) -> String {
     dateien
         .iter()
