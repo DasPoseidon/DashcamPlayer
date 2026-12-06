@@ -500,7 +500,7 @@ impl App {
                 ui,
                 &mut a.vorschlaege,
                 tr.t("Interessante Stellen vorschlagen"),
-                tr.t("Bremsen, Ausweichen, G-Spitzen, Tempoüberschreitung, laute Stellen und Hupe – einzeln wählbar."),
+                tr.t("Bremsen, Ausweichen, G-Spitzen, Tempoüberschreitung, laute Stellen, Hupe und Piepton der Dashcam – einzeln wählbar."),
             );
             if a.vorschlaege {
                 let s = &mut e.signale;
@@ -523,6 +523,7 @@ impl App {
                         )
                         .on_hover_text(tr.t("über dem Grundpegel der Umgebung"));
                     });
+                    ui.checkbox(&mut s.piep, tr.t("Piepton der Dashcam (Zeitpunkt der Sicherung)")).on_hover_text(h);
                     ui.horizontal(|ui| {
                         ui.checkbox(&mut s.hupe, tr.t("Hupe oder Signalton ab")).on_hover_text(h);
                         ui.add(

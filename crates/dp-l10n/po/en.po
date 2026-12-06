@@ -2303,8 +2303,8 @@ msgstr "Searches the card's telemetry for hard braking, swerving and g-force pea
 msgid "Kleine Fassungen für flüssiges Abspielen mehrerer Perspektiven; braucht Rechenzeit und Platz."
 msgstr "Small versions for smooth playback of several views; takes processing time and space."
 
-msgid "Bremsen, Ausweichen, G-Spitzen, Tempoüberschreitung, laute Stellen und Hupe – einzeln wählbar."
-msgstr "Braking, swerving, g-force peaks, speeding, loud moments and horn – each selectable."
+msgid "Bremsen, Ausweichen, G-Spitzen, Tempoüberschreitung, laute Stellen, Hupe und Piepton der Dashcam – einzeln wählbar."
+msgstr "Braking, swerving, g-force peaks, speeding, loud moments, horn and dashcam beep – each selectable."
 
 msgid "„System“ folgt dem hellen oder dunklen Modus des Systems, auch beim Umschalten."
 msgstr "“System” follows the system's light or dark mode, also when it switches."
@@ -2374,3 +2374,12 @@ msgstr "Audio also in slow motion and fast forward"
 
 msgid "Schneller oder langsamer, aber in gleicher Tonhöhe (bis 16×)."
 msgstr "Faster or slower, but at the same pitch (up to 16×)."
+
+msgid "Piepton der Dashcam – vermutlich gesichert"
+msgstr "Dashcam beep – probably saved"
+
+msgid "{n} Pieptöne der Dashcam – vermutlich gesichert"
+msgstr "{n} dashcam beeps – probably saved"
+
+msgid "Piepton der Dashcam (Zeitpunkt der Sicherung)"
+msgstr "Dashcam beep (moment of saving)"

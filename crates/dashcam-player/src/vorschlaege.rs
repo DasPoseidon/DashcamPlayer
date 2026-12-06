@@ -20,6 +20,8 @@ pub struct Signale {
     pub laut: bool,
     /// Hupen und andere Signaltöne.
     pub hupe: bool,
+    /// Piepton der Dashcam (meist beim Sichern) – genauer Zeitpunkt der Sicherung.
+    pub piep: bool,
     pub ton_schwellen: TonSchwellen,
 }
 
@@ -33,6 +35,7 @@ impl Default for Signale {
             ueber_ab_kmh: 20.0,
             laut: true,
             hupe: true,
+            piep: true,
             ton_schwellen: TonSchwellen::default(),
         }
     }
@@ -41,7 +44,7 @@ impl Default for Signale {
 impl Signale {
     /// Braucht einer der Vorschläge die Auswertung des Tons?
     pub fn ton(&self) -> bool {
-        self.laut || self.hupe
+        self.laut || self.hupe || self.piep
     }
 }
 
@@ -92,6 +95,7 @@ pub fn kandidaten(
             .filter(|(_, a)| match a {
                 TonArt::Laut { .. } => signale.laut,
                 TonArt::Hupe { .. } => signale.hupe,
+                TonArt::Piep { .. } => signale.piep,
             })
             .map(|(t, a)| Vorschlag { t_s: *t, art: Art::Ton(*a) }),
     );

@@ -1,4 +1,4 @@
-//! Laute Stellen und Hupen aus dem Ton (L-12): je Datei ein Profil im Hintergrund berechnen (Ton dekodieren,
+//! Laute Stellen, Hupen und Pieptöne der Dashcam aus dem Ton (L-12): je Datei ein Profil im Hintergrund berechnen (Ton dekodieren,
 //! 16 kHz mono) und im Zwischenspeicher ablegen (`ton/<Schlüssel>.json`); die Stellen selbst kommen daraus mit
 //! den eingestellten Schwellen – ändern sie sich, wird nichts neu ausgewertet.
 
@@ -91,8 +91,8 @@ fn profil_holen(video: &Path, ordner: Option<&Path>) -> Option<TonProfil> {
     let ablage = ordner.zip(dp_bibliothek::schluessel(video)).map(|(o, k)| o.join(format!("{k:016x}.json")));
     if let Some(a) = &ablage
         && let Some(p) = std::fs::read_to_string(a).ok().and_then(|t| serde_json::from_str::<TonProfil>(&t).ok())
-        // ältere Profile ohne Tonhöhe neu berechnen (sonst gelten Stimmen weiter als Hupe)
-        && (p.hz.len() == p.tonal.len() || p.tonal.is_empty())
+        // ältere Profile ohne Tonhöhe bzw. ohne hohes Band (Piepton) neu berechnen
+        && ((p.hz.len() == p.tonal.len() && p.piep.len() == p.tonal.len()) || p.tonal.is_empty())
     {
         return Some(p);
     }
@@ -187,6 +187,40 @@ mod tests {
         assert_eq!(std::fs::read_dir(&ablage).unwrap().count(), 1);
         let p = profil_holen(&clip, Some(&ablage)).unwrap();
         assert!(p.pegel_db.len() >= 115, "{}", p.pegel_db.len());
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn piepton_im_clip_finden() {
+        let d = std::env::temp_dir().join(format!("dp-piep-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let clip = d.join("piep.mp4");
+        // 8 s Fahrgeräusch, bei 4 s ein Doppelpiep (2 × 0,12 s, 3 kHz, AAC wie in der Kamera)
+        let ok = Command::new("ffmpeg")
+            .args(["-hide_banner", "-v", "error", "-y", "-f", "lavfi", "-i"])
+            .arg("anoisesrc=color=brown:amplitude=0.03:duration=8")
+            .args(["-f", "lavfi", "-i", "sine=frequency=3000:duration=0.12"])
+            .args(["-f", "lavfi", "-i", "sine=frequency=3000:duration=0.12"])
+            .args([
+                "-filter_complex",
+                "[1]adelay=4000|4000[a];[2]adelay=4300|4300[b];[a][b]amix=inputs=2:normalize=0,volume=2[p];\
+                 [0][p]amix=inputs=2:duration=first:normalize=0",
+                "-c:a",
+                "aac",
+            ])
+            .arg(&clip)
+            .status()
+            .is_ok_and(|s| s.success());
+        if !ok {
+            eprintln!("ffmpeg fehlt – Test übersprungen");
+            return;
+        }
+        let p = profil_holen(&clip, None).unwrap();
+        let e = ereignisse(&p, &TonSchwellen::default());
+        let piep: Vec<_> = e.iter().filter(|e| matches!(e.art, TonArt::Piep { .. })).collect();
+        assert_eq!(piep.len(), 1, "{e:?}");
+        assert!((piep[0].t_s - 4.0).abs() <= 0.15, "{e:?}");
+        assert!(matches!(piep[0].art, TonArt::Piep { anzahl: 2, .. }), "{e:?}");
         std::fs::remove_dir_all(d).unwrap();
     }
 }

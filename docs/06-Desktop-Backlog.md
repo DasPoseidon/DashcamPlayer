@@ -179,6 +179,9 @@ Bericht wie D-13.
 25. **Ton bei anderem Tempo (neu):** Eine Fahrt mit Ton bei 0,5×, 2×, 4× und 16× abspielen: Ton hörbar, gleiche
     Tonhöhe, ohne Knacken, bleibt synchron zum Bild (z. B. Hupe oder Blinker)? Schalter „Ton auch bei Zeitlupe und
     schnellem Vorlauf“ aus – schweigt er dann? Nach dem Update erscheint der Assistent nur mit „Wiedergabe“.
+26. **Piepton der Dashcam (neu):** Gesicherte Aufnahmen (Knopf und G-Sensor, je Kamera) mit „Interessante Stellen
+    vorschlagen“ öffnen: Erscheint „Piepton der Dashcam – vermutlich gesichert“ genau am Piep? Falsche Treffer
+    (Blinker, Musik, Warnton des Autos)? Tonhöhe und Länge des Pieps je Kamera notieren (für die Schwellen).
 
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 

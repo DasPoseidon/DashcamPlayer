@@ -3375,6 +3375,11 @@ impl eframe::App for App {
                                             "Hupe oder Signalton ({s} s)",
                                             &[("s", tr.zahl(f64::from(*dauer_s), 1))],
                                         ),
+                                        VArt::Ton(dc_analyse::ton::TonArt::Piep { anzahl, .. }) => tr.tn(
+                                            "Piepton der Dashcam – vermutlich gesichert",
+                                            "{n} Pieptöne der Dashcam – vermutlich gesichert",
+                                            usize::from(*anzahl),
+                                        ),
                                     };
                                     ui.horizontal_wrapped(|ui| {
                                         if ui
