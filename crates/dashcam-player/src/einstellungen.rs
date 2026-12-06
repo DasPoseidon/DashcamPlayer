@@ -84,6 +84,8 @@ pub struct Einstellungen {
     pub ocr_ocrs: bool,
     /// Ordner-Ablauf: gesicherte Aufnahmen → Clips → Eingesendet.
     pub ablauf: Ablauf,
+    /// Stand des Einrichtungsassistenten: kleiner als `ASSISTENT_STAND` → beim Start durch die neuen Bereiche führen.
+    pub assistent_stand: u32,
 }
 
 /// Ordner-Ablauf mit frei wählbaren Pfaden: gesicherte Aufnahmen von der Kamera liegen in „Ungesichert“, daraus
@@ -192,6 +194,7 @@ impl Default for Einstellungen {
             ocr_tesseract_pfad: String::new(),
             ocr_ocrs: true,
             ablauf: Ablauf::default(),
+            assistent_stand: 0,
         }
     }
 }
@@ -241,6 +244,14 @@ impl Einstellungen {
             .unwrap_or_default()
     }
 
+    /// Ältere Standardwerte anheben, die der Nutzer nicht geändert hat (einmal je Stand des Assistenten).
+    pub fn anheben(&mut self) {
+        if self.assistent_stand < 1 && (self.schwellen.bremsen - 0.30).abs() < 1e-9 {
+            // Stand 1: starkes Bremsen erst ab 0,35 g (0,30 meldete zu viel)
+            self.schwellen.bremsen = 0.35;
+        }
+    }
+
     /// Atomar schreiben (erst Hilfsdatei, dann umbenennen).
     pub fn speichern(&self, pfad: &Path) -> std::io::Result<()> {
         if let Some(o) = pfad.parent() {
@@ -255,6 +266,21 @@ impl Einstellungen {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn alte_bremsschwelle_wird_angehoben() {
+        let mut e: Einstellungen = serde_json::from_str(r#"{"schwellen":{"bremsen":0.30}}"#).unwrap();
+        e.anheben();
+        assert_eq!(e.schwellen.bremsen, 0.35);
+        // selbst gewählte Werte bleiben, ebenso alles nach dem Assistenten
+        let mut e: Einstellungen = serde_json::from_str(r#"{"schwellen":{"bremsen":0.42}}"#).unwrap();
+        e.anheben();
+        assert_eq!(e.schwellen.bremsen, 0.42);
+        let mut e: Einstellungen =
+            serde_json::from_str(r#"{"schwellen":{"bremsen":0.30},"assistent_stand":1}"#).unwrap();
+        e.anheben();
+        assert_eq!(e.schwellen.bremsen, 0.30);
+    }
 
     #[test]
     fn hin_und_zurueck_und_alte_dateien() {

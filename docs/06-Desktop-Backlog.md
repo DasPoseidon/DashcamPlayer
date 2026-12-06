@@ -172,6 +172,10 @@ Bericht wie D-13.
     Browserfenster. Danach Kanal wählen und „Verschieben …“: liegen Clip und `.gps.json` in „Eingesendet/<Kanal>“?
 23. **Vergleich an Kreuzungen (neu):** Zwei Durchfahrten mit Halt an einer Ampel bzw. Stau vergleichen: Spult die zweite
     dort noch hin und her? Wartet sie, wenn nur die erste hält? Ton je Kachel ein-/ausschalten.
+24. **Einstellungen und Assistent (neu):** Einstellungsfenster mit Bereichen links, Schaltern und Erklärtexten – passt
+    es auf kleine Bildschirme (1366×768) und unter Windows mit Skalierung 125/150 %? Einrichtungsassistent: mit
+    leerem Konfigurationsordner starten (Linux: `XDG_CONFIG_HOME=$(mktemp -d)`), durchklicken, „Fertig“ – kommt er beim
+    nächsten Start nicht wieder? Schließen mit X – kommt er wieder? Sprache im ersten Schritt wechseln.
 
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 

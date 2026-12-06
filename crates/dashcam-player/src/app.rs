@@ -1,6 +1,8 @@
 //! Hauptfenster: Bibliothek (links), Perspektiven (Mitte, frei verschiebbar), Karte/Telemetrie/Ereignisse (rechts),
 //! Bedienung und Zeitleiste (unten).
 
+mod einstellungen_seiten;
+
 use crate::einstellungen::Einstellungen;
 use crate::farben::fb;
 use crate::lesezeichen::Lesezeichenliste;
@@ -76,6 +78,10 @@ pub struct App {
     /// `None` mit `--ohne-einstellungen`: nichts lesen, nichts schreiben.
     einstellungen_pfad: Option<PathBuf>,
     einstellungen_offen: bool,
+    /// Gewählter Bereich im Einstellungsfenster.
+    einstellungen_bereich: einstellungen_seiten::Bereich,
+    /// Laufender Einrichtungsassistent.
+    assistent: Option<einstellungen_seiten::Assistent>,
     /// Fenster „Profile“ (L-19) und der Name im Eingabefeld (Profilindex, Entwurf).
     profile_offen: bool,
     profil_name: Option<(usize, String)>,
@@ -242,7 +248,9 @@ fn layout_kennung(l: Layout, e: &Einstellungen) -> String {
 impl App {
     pub fn neu(cc: &eframe::CreationContext<'_>, start: Start) -> Self {
         let einstellungen_pfad = if start.ohne_einstellungen { None } else { Einstellungen::pfad() };
-        let einstellungen = Einstellungen::laden(einstellungen_pfad.as_deref());
+        let erster_start = einstellungen_pfad.as_ref().is_some_and(|p| !p.exists());
+        let mut einstellungen = Einstellungen::laden(einstellungen_pfad.as_deref());
+        einstellungen.anheben();
         let sprache = start
             .sprache
             .as_deref()
@@ -277,6 +285,8 @@ impl App {
             einstellungen,
             einstellungen_pfad,
             einstellungen_offen: false,
+            einstellungen_bereich: einstellungen_seiten::Bereich::Automatiken,
+            assistent: None,
             profile_offen: start.fenster.as_deref() == Some("profile"),
             profil_name: None,
             sprung_nach_einlesen: None,
@@ -402,7 +412,28 @@ impl App {
             offline_auftrag: None,
             offline_info: None,
         };
-        app.einstellungen_offen = start.fenster.as_deref() == Some("einstellungen");
+        app.einstellungen_offen = start.fenster.as_deref().is_some_and(|f| f.starts_with("einstellungen"));
+        if let Some(b) = start.fenster.as_deref().and_then(|f| f.strip_prefix("einstellungen:")) {
+            app.einstellungen_bereich = einstellungen_seiten::Bereich::aus_kennung(b);
+        }
+        // Einrichtungsassistent: beim ersten Start alle Bereiche, nach einem Update die mit neuen Einstellungen –
+        // nicht für Bildschirmfotos und ohne Einstellungsdatei (außer ausdrücklich mit `--fenster assistent`)
+        let stand = app.einstellungen.assistent_stand;
+        if start.fenster.as_deref() == Some("assistent") {
+            app.assistent = Some(einstellungen_seiten::Assistent {
+                schritte: einstellungen_seiten::Bereich::neu_seit(0),
+                schritt: 0,
+                erster_start: true,
+            });
+        } else if app.einstellungen_pfad.is_some()
+            && start.bildschirmfoto.is_none()
+            && stand < einstellungen_seiten::ASSISTENT_STAND
+        {
+            let schritte = einstellungen_seiten::Bereich::neu_seit(if erster_start { 0 } else { stand });
+            if !schritte.is_empty() {
+                app.assistent = Some(einstellungen_seiten::Assistent { schritte, schritt: 0, erster_start });
+            }
+        }
         app.ereignisse_offen = start.fenster.as_deref() == Some("ereignisse");
         app.karte.gross = start.fenster.as_deref() == Some("karte");
         if start.fenster.as_deref() == Some("kalender") {
@@ -2272,410 +2303,6 @@ impl App {
                 self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
             }
             None => {}
-        }
-    }
-
-    fn fenster_einstellungen(&mut self, ctx: &egui::Context) {
-        if !self.einstellungen_offen {
-            return;
-        }
-        let tr = self.tr.clone();
-        let vorher = self.einstellungen.clone();
-        let mut offen = true;
-        // Proxies erstellen (für diese Fahrt: false, alle: true) oder löschen – nach dem Fenster ausgeführt
-        #[cfg(feature = "ffmpeg")]
-        let mut proxy_aktion: Option<bool> = None;
-        #[cfg_attr(not(feature = "ffmpeg"), allow(unused_mut))]
-        let mut proxies_loeschen = false;
-        egui::Window::new(tr.t("Einstellungen"))
-            .open(&mut offen)
-            .order(egui::Order::Foreground)
-            .pivot(egui::Align2::CENTER_CENTER)
-            .default_pos(ctx.content_rect().center())
-            .collapsible(false)
-            .resizable(false)
-            .default_width(460.0)
-            // nie höher als das Programmfenster: sonst liegen Titel und Schließen-Knopf außerhalb
-            .vscroll(true)
-            .max_height((ctx.content_rect().height() - 80.0).max(200.0))
-            .show(ctx, |ui| {
-                let e = &mut self.einstellungen;
-                ui.heading(tr.t("Automatiken"));
-                ui.label(
-                    RichText::new(tr.t("Alles, was der Player von sich aus tut, lässt sich hier einzeln abschalten."))
-                        .weak(),
-                );
-                ui.checkbox(
-                    &mut e.automatik.letzten_ordner_oeffnen,
-                    tr.t("Beim Start den zuletzt geöffneten Ordner einlesen"),
-                );
-                ui.checkbox(&mut e.automatik.zwischenspeicher, tr.t("Ergebnisse des Einlesens zwischenspeichern"));
-                ui.checkbox(
-                    &mut e.automatik.telemetrie_lesen,
-                    tr.t("Telemetrie beim Einlesen auswerten (GPS, Tesla-Daten)"),
-                );
-                ui.checkbox(&mut e.automatik.sofort_abspielen, tr.t("Fahrt nach Auswahl sofort abspielen"));
-                ui.checkbox(
-                    &mut e.automatik.karten_erkennen,
-                    tr.t("Eingesteckte Speicherkarten erkennen und Import anbieten"),
-                );
-                ui.checkbox(
-                    &mut e.automatik.ortsnamen,
-                    tr.t("Start- und Zielort der Fahrten aus der Offline-Karte bestimmen"),
-                );
-                ui.checkbox(
-                    &mut e.automatik.nachsichern_vorschlagen,
-                    tr.t("Beim Durchsehen einer Speicherkarte Stellen zum Nachsichern vorschlagen"),
-                );
-                ui.checkbox(
-                    &mut e.automatik.profil_erkennen,
-                    tr.t("Profil beim Einlesen und Import erkennen (Speicherkarte, Kameraart)"),
-                );
-                #[cfg(feature = "ffmpeg")]
-                ui.checkbox(
-                    &mut e.automatik.ocr_beim_einlesen,
-                    tr.t("Einblendung neuer Aufnahmen per OCR lesen (gelernte Schrift, ocrs oder Tesseract)"),
-                );
-                ui.checkbox(&mut e.automatik.vorschlaege, tr.t("Interessante Stellen vorschlagen"));
-                if e.automatik.vorschlaege {
-                    ui.indent("signale", |ui| {
-                        ui.checkbox(&mut e.signale.g_spitze, tr.t("G-Kraft-Spitze"));
-                        ui.checkbox(&mut e.signale.bremsen, tr.t("starkes Bremsen"));
-                        ui.checkbox(&mut e.signale.ausweichen, tr.t("Ausweichbewegung"));
-                        ui.horizontal(|ui| {
-                            ui.checkbox(&mut e.signale.ueberschreitung, tr.t("Tempoüberschreitung ab"));
-                            ui.add(egui::DragValue::new(&mut e.signale.ueber_ab_kmh).range(5.0..=60.0).speed(1.0).suffix(" km/h"));
-                        });
-                        // Ton: wertet die Tonspur der Fahrt im Hintergrund aus (einmal je Datei, zwischengespeichert)
-                        let hinweis = tr.t("Wertet den Ton der gewählten Fahrt im Hintergrund aus (einmal je Datei).");
-                        ui.horizontal(|ui| {
-                            ui.checkbox(&mut e.signale.laut, tr.t("Laute Stelle im Ton ab")).on_hover_text(hinweis);
-                            ui.add(
-                                egui::DragValue::new(&mut e.signale.ton_schwellen.laut_ueber_db)
-                                    .range(6.0..=40.0)
-                                    .speed(0.5)
-                                    .suffix(" dB"),
-                            )
-                            .on_hover_text(tr.t("über dem Grundpegel der Umgebung"));
-                        });
-                        ui.horizontal(|ui| {
-                            ui.checkbox(&mut e.signale.hupe, tr.t("Hupe oder Signalton ab")).on_hover_text(hinweis);
-                            ui.add(
-                                egui::DragValue::new(&mut e.signale.ton_schwellen.hupe_ab_s)
-                                    .range(0.1..=3.0)
-                                    .speed(0.05)
-                                    .suffix(" s"),
-                            );
-                        });
-                    });
-                }
-                ui.add_space(8.0);
-                ui.heading(tr.t("Darstellung"));
-                ui.horizontal(|ui| {
-                    ui.label(tr.t("Erscheinungsbild"));
-                    for x in crate::farben::Erscheinungsbild::ALLE {
-                        ui.selectable_value(&mut e.erscheinungsbild, x, tr.t(x.name()));
-                    }
-                });
-                ui.add_space(8.0);
-                ui.heading(tr.t("Wiedergabe"));
-                ui.horizontal(|ui| {
-                    ui.label(tr.t("Tempo in"));
-                    ui.selectable_value(&mut e.meilen, false, "km/h");
-                    ui.selectable_value(&mut e.meilen, true, "mph");
-                });
-                ui.checkbox(&mut e.einrasten, tr.t("Perspektiven am Raster einrasten"))
-                    .on_hover_text(tr.t("Nach dem Verschieben oder Vergrößern springt das Fenster ans nächste Raster (24 × 24 der Fläche)."));
-                ui.checkbox(&mut e.hardware_dekodierung, tr.t("Hardware-Dekodierung (Grafikkarte)"));
-                ui.label(
-                    RichText::new(tr.t("Wirkt beim nächsten Öffnen einer Fahrt. Bei Bildfehlern abschalten."))
-                        .weak()
-                        .small(),
-                );
-                ui.horizontal(|ui| {
-                    use crate::proxies::Modus;
-                    ui.label(tr.t("Proxies"));
-                    ui.selectable_value(&mut e.proxy_modus, Modus::Auto, tr.t("Auto")).on_hover_text(tr.t(
-                        "Bei großer Last verkleinerte Fassungen; die maximierte und jede angehaltene Ansicht zeigt das Original.",
-                    ));
-                    ui.selectable_value(&mut e.proxy_modus, Modus::Proxy, tr.t("Proxy"))
-                        .on_hover_text(tr.t("Immer die verkleinerten Fassungen, wo es welche gibt."));
-                    ui.selectable_value(&mut e.proxy_modus, Modus::Original, tr.t("Original"));
-                });
-                #[cfg(feature = "ffmpeg")]
-                {
-                    ui.checkbox(
-                        &mut e.automatik.proxies_erstellen,
-                        tr.t("Proxies für geöffnete Fahrten im Hintergrund erstellen"),
-                    );
-                    let (bytes, n) = *self
-                        .proxy_belegt
-                        .get_or_insert_with(|| crate::proxies::ordner().map_or((0, 0), |o| crate::proxies::belegt(&o)));
-                    let frei = self.proxy_lauf.is_none();
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(
-                            RichText::new(tr.tf(
-                                "{n} Proxies, {mb} MB im Zwischenspeicher",
-                                &[("n", n.to_string()), ("mb", tr.zahl(bytes as f64 / 1e6, 0))],
-                            ))
-                            .weak(),
-                        );
-                        if ui
-                            .add_enabled(frei && self.wiedergabe.is_some(), egui::Button::new(tr.t("Für diese Fahrt erstellen")))
-                            .clicked()
-                        {
-                            proxy_aktion = Some(false);
-                        }
-                        if ui.add_enabled(frei, egui::Button::new(tr.t("Für alle Fahrten erstellen"))).clicked() {
-                            proxy_aktion = Some(true);
-                        }
-                        if ui.add_enabled(frei && n > 0, egui::Button::new(tr.t("Proxies löschen"))).clicked() {
-                            proxies_loeschen = true;
-                        }
-                    });
-                }
-                ui.add_space(8.0);
-                ui.heading(tr.t("Netz"));
-                if karte::ONLINE {
-                    ui.checkbox(&mut e.online_karte, tr.t("Online-Karte: Kartenkacheln von OpenStreetMap laden"));
-                    ui.checkbox(&mut e.tempolimits, tr.t("Tempolimits aus OpenStreetMap abrufen (gefahren vs. erlaubt)"));
-                    ui.label(
-                        RichText::new(tr.t("Sendet den Kartenausschnitt der Fahrt an die Overpass-API. Die Daten können unvollständig oder veraltet sein."))
-                            .weak()
-                            .small(),
-                    );
-                    ui.horizontal(|ui| {
-                        ui.label(tr.t("Toleranz für Überschreitungen"));
-                        ui.add(egui::DragValue::new(&mut e.toleranz_kmh).range(0.0..=30.0).speed(1.0).suffix(" km/h"));
-                    });
-                }
-                #[cfg(feature = "online-karte")]
-                self.tempolimits_vorab(ui);
-                ui.add_space(8.0);
-                self.einstellungen_offline(ui);
-                let e = &mut self.einstellungen;
-                ui.add_space(8.0);
-                ui.heading(tr.t("Bibliothek"));
-                let mut weg = None;
-                for (i, o) in e.bibliotheksordner.iter().enumerate() {
-                    ui.horizontal(|ui| {
-                        if ui.small_button(tr.t("Entfernen")).clicked() {
-                            weg = Some(i);
-                        }
-                        ui.label(o.display().to_string());
-                    });
-                }
-                if let Some(i) = weg {
-                    e.bibliotheksordner.remove(i);
-                }
-                if e.bibliotheksordner.is_empty() {
-                    ui.label(RichText::new(tr.t("Noch keine Bibliotheksordner.")).weak());
-                }
-                if ui.button(tr.t("Ordner hinzufügen …")).clicked()
-                    && let Some(o) = crate::dialog::ordner()
-                    && !e.bibliotheksordner.contains(&o)
-                {
-                    e.bibliotheksordner.push(o);
-                }
-                ui.checkbox(
-                    &mut e.automatik.ordner_beobachten,
-                    tr.t("Bibliotheksordner beobachten und neue Dateien einlesen"),
-                );
-                ui.checkbox(&mut e.zuschnitte_zeigen, tr.t("Zuschnitte (Zielordner) als eigene Einträge zeigen"));
-                ui.add_space(8.0);
-                ui.heading(tr.t("Ordner-Ablauf"));
-                ui.label(
-                    RichText::new(tr.t(
-                        "Gesicherte Aufnahmen in „Ungesichert“ sichten und schneiden, Clips herausziehen und nach dem Einsenden je Kanal ablegen. Dateien dieser Ordner bleiben für sich (keine Fahrten über Pausen).",
-                    ))
-                    .weak()
-                    .small(),
-                );
-                let a = &mut e.ablauf;
-                egui::Grid::new("ablauf_ordner").num_columns(3).show(ui, |ui| {
-                    for (titel, pfad, unter) in [
-                        (tr.t("Ungesichert"), &mut a.ungesichert, &mut a.ungesichert_unterordner),
-                        (tr.t("Clips"), &mut e.zuschnitt_ziel, &mut a.clips_unterordner),
-                        (tr.t("Eingesendet"), &mut a.eingesendet, &mut a.eingesendet_unterordner),
-                    ] {
-                        ui.label(titel);
-                        ui.horizontal(|ui| {
-                            if ui.small_button(tr.t("Wählen …")).clicked()
-                                && let Some(o) = crate::dialog::ordner()
-                            {
-                                *pfad = Some(o);
-                            }
-                            if pfad.is_some() && ui.small_button(tr.t("Entfernen")).clicked() {
-                                *pfad = None;
-                            }
-                            ui.label(
-                                pfad.as_ref()
-                                    .map_or_else(|| tr.t("nicht gewählt").to_owned(), |p| p.display().to_string()),
-                            );
-                        });
-                        ui.checkbox(unter, tr.t("Unterordner einbeziehen"));
-                        ui.end_row();
-                    }
-                });
-                ui.label(
-                    RichText::new(tr.t("„Clips“ ist zugleich das Ziel der Zuschnitte; in „Eingesendet“ je Kanal ein Unterordner."))
-                        .weak()
-                        .small(),
-                );
-                ui.checkbox(
-                    &mut e.ablauf.dateien_bewegen,
-                    tr.t("Verschieben und Papierkorb in diesen Ordnern erlauben"),
-                )
-                .on_hover_text(tr.t(
-                    "Nur auf Klick und nach Rückfrage: Clips nach „Eingesendet“ verschieben, Originale nach dem Schneiden und verworfene Aufnahmen in den Papierkorb legen.",
-                ));
-                ui.add_space(8.0);
-                ui.heading(tr.t("Auf die Speicherkarte schreiben"));
-                ui.label(
-                    RichText::new(tr.t(
-                        "Sonst wird die Karte nur gelesen. Beides geschieht nur auf Klick im Fenster „Speicherkarte“.",
-                    ))
-                    .weak()
-                    .small(),
-                );
-                ui.checkbox(
-                    &mut e.karte_leeren_erlaubt,
-                    tr.t("Gesicherte Aufnahmen nach dem Import von der Karte löschen erlauben"),
-                )
-                .on_hover_text(tr.t(
-                    "Nur Dateien, die unverändert in der Bibliothek liegen – jede wird vorher erneut gegen ihre Kopie geprüft. Ungesicherte Aufnahmen bleiben immer.",
-                ));
-                ui.checkbox(
-                    &mut e.karte_begleitdateien_erlaubt,
-                    tr.t("Begleitdateien mit der Telemetrie auf die Karte schreiben erlauben"),
-                )
-                .on_hover_text(tr.t("Kleine .gps.json-Dateien neben den Videos, nur wo noch keine liegt."));
-                ui.add_space(8.0);
-                ui.heading(tr.t("Fahrten"));
-                ui.horizontal(|ui| {
-                    ui.label(tr.t("Neue Fahrt nach einer Pause von mehr als"));
-                    let mut min = e.max_luecke_s / 60.0;
-                    if ui.add(egui::DragValue::new(&mut min).range(1.0..=240.0).speed(1.0).suffix(" min")).changed() {
-                        e.max_luecke_s = min * 60.0;
-                    }
-                });
-                ui.label(tr.t("Ereignisse ab"));
-                egui::Grid::new("schwellen").num_columns(2).show(ui, |ui| {
-                    let ab = dp_bibliothek::ERFASSEN_AB_G;
-                    for (text, wert, min) in [
-                        (tr.t("G-Kraft-Spitze"), &mut e.schwellen.g_spitze, ab.0),
-                        (tr.t("starkes Bremsen"), &mut e.schwellen.bremsen, ab.1),
-                        (tr.t("Ausweichbewegung"), &mut e.schwellen.ausweichen, ab.2),
-                    ] {
-                        ui.label(text);
-                        ui.add(egui::DragValue::new(wert).range(min..=2.0).speed(0.01).fixed_decimals(2).suffix(" g"));
-                        ui.end_row();
-                    }
-                });
-                ui.label(RichText::new(tr.t("Wirkt beim nächsten Einlesen.")).weak().small());
-                ui.add_space(8.0);
-                ui.heading(tr.t("Texterkennung (OCR)"));
-                #[cfg(feature = "ocrs")]
-                {
-                    ui.checkbox(&mut e.ocr_ocrs, tr.t("ocrs für Einblendungen in gewöhnlicher Schrift verwenden (eingebaut, liest meist besser als Tesseract)"));
-                    if e.ocr_ocrs {
-                        let ordner = crate::ocrs_leser::ordner();
-                        let da = ordner.as_deref().is_some_and(crate::ocrs_leser::vorhanden);
-                        if matches!(self.schriften.textleser, Some(crate::tesseract::Textleser::Ocrs(_))) {
-                            ui.label(RichText::new(tr.t("Modelle geladen – ocrs liest.")).weak().small());
-                        } else if self.ocrs_laden.is_some() {
-                            ui.horizontal(|ui| {
-                                ui.spinner();
-                                ui.label(tr.t("Modelle werden geladen …"));
-                            });
-                        } else if !da {
-                            ui.label(RichText::new(tr.t("ocrs braucht zwei Modelle (zusammen etwa 12 MB). Sie werden nur auf Klick aus dem Netz geladen und geprüft; alternativ die Dateien text-detection.onnx und text-recognition.onnx selbst in diesen Ordner legen:")).weak().small());
-                            if let Some(d) = &ordner {
-                                ui.label(RichText::new(d.display().to_string()).monospace().small());
-                            }
-                            ui.horizontal(|ui| {
-                                #[cfg(feature = "online-karte")]
-                                if let Some(d) = ordner.clone()
-                                    && ui.button(tr.t("Modelle laden (etwa 12 MB)")).clicked()
-                                {
-                                    let (tx, rx) = std::sync::mpsc::channel();
-                                    let ctx = ui.ctx().clone();
-                                    std::thread::spawn(move || {
-                                        let _ = tx.send(crate::ocrs_leser::herunterladen(&d));
-                                        ctx.request_repaint();
-                                    });
-                                    self.ocrs_laden = Some(rx);
-                                    self.ocrs_meldung = None;
-                                }
-                                if ui.button(tr.t("Erneut nachsehen")).clicked() {
-                                    self.ocrs_stand += 1;
-                                }
-                            });
-                        }
-                        if let Some(m) = &self.ocrs_meldung {
-                            ui.label(RichText::new(m.as_str()).color(crate::farben::fb(ui, crate::zeitleiste::ORANGE)).small());
-                        }
-                    }
-                }
-                ui.checkbox(&mut e.ocr_tesseract, tr.t("Tesseract für Einblendungen in gewöhnlicher Schrift verwenden (falls installiert)"));
-                if e.ocr_tesseract {
-                    ui.horizontal(|ui| {
-                        ui.label(tr.t("Pfad (leer = automatisch suchen)"));
-                        ui.text_edit_singleline(&mut e.ocr_tesseract_pfad);
-                    });
-                    match &self.schriften.textleser {
-                        Some(crate::tesseract::Textleser::Tesseract(t)) => ui.label(RichText::new(tr.tf("Gefunden: {pfad}", &[("pfad", t.pfad().display().to_string())])).weak().small()),
-                        #[cfg(feature = "ocrs")]
-                        Some(crate::tesseract::Textleser::Ocrs(_)) => ui.label(RichText::new(tr.t("Nur, wenn ocrs aus ist oder seine Modelle fehlen.")).weak().small()),
-                        None => ui.label(RichText::new(tr.t("Nicht gefunden – unter Linux z. B. „sudo apt install tesseract-ocr“, unter macOS „brew install tesseract“, unter Windows das Installationsprogramm der UB Mannheim; oder den Pfad angeben.")).color(crate::farben::fb(ui, crate::zeitleiste::ORANGE)).small()),
-                    };
-                }
-                ui.add_space(8.0);
-                ui.heading(tr.t("Speicherorte"));
-                if let Some(p) = &self.einstellungen_pfad {
-                    ui.label(format!("{}: {}", tr.t("Einstellungen"), p.display()));
-                }
-                if let Some(d) = crate::pfade::cache() {
-                    ui.label(format!("{}: {}", tr.t("Zwischenspeicher"), d.display()));
-                }
-                if let Some(d) = crate::pfade::daten() {
-                    ui.label(format!("{}: {}", tr.t("Daten"), d.display()));
-                }
-                if crate::pfade::portabel().is_some() {
-                    ui.label(RichText::new(tr.t("Portabler Betrieb: alles liegt neben dem Programm.")).weak().small());
-                }
-            });
-        self.einstellungen_offen = offen;
-        #[cfg(feature = "ffmpeg")]
-        if let Some(alle) = proxy_aktion {
-            self.proxies_starten(alle, false, ctx);
-        }
-        if proxies_loeschen && let Some(o) = crate::proxies::ordner() {
-            if let Err(e) = crate::proxies::loeschen(&o) {
-                self.meldung = Some(format!("{}: {e}", o.display()));
-            }
-            self.proxy_belegt = None;
-            if let (Some(w), Some(b)) = (&mut self.wiedergabe, &self.bibliothek) {
-                w.proxies_auffrischen(b, Some(&o));
-            }
-        }
-        if !self.einstellungen_offen {
-            self.proxy_belegt = None;
-        }
-        if self.einstellungen.erscheinungsbild != vorher.erscheinungsbild {
-            self.thema_lauf = self.einstellungen.erscheinungsbild;
-            if self.thema_lauf == crate::farben::Erscheinungsbild::System && self.systemthema.dunkel().is_none() {
-                self.systemthema = crate::systemthema::Systemthema::starten(ctx);
-            }
-        }
-        self.karte_quelle(ctx);
-        if self.einstellungen != vorher {
-            self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
-        }
-        // anderer Ordner-Ablauf: die Bibliothek neu einlesen (Ordner dazu oder weg, einzeln oder nicht)
-        let e = &self.einstellungen;
-        if self.ist_bibliothek && (e.ablauf != vorher.ablauf || e.zuschnitt_ziel != vorher.zuschnitt_ziel) {
-            self.neu_einlesen = true;
         }
     }
 }
@@ -4966,6 +4593,7 @@ mod uebersetzung {
         let katalog = dp_l10n::po_lesen(include_str!("../../dp-l10n/po/en.po"));
         let quellen = [
             include_str!("app.rs"),
+            include_str!("app/einstellungen_seiten.rs"),
             include_str!("texte.rs"),
             include_str!("karte.rs"),
             include_str!("zeitleiste.rs"),
@@ -5023,6 +4651,7 @@ mod uebersetzung {
         }
         let quellen = [
             include_str!("app.rs"),
+            include_str!("app/einstellungen_seiten.rs"),
             include_str!("texte.rs"),
             include_str!("karte.rs"),
             include_str!("zeitleiste.rs"),

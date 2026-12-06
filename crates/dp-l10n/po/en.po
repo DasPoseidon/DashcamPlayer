@@ -2197,3 +2197,174 @@ msgstr "Really move {n} file to the trash?"
 
 msgid "{n} Dateien wirklich in den Papierkorb legen?"
 msgstr "Really move {n} files to the trash?"
+
+msgid "Sprache & Darstellung"
+msgstr "Language & appearance"
+
+msgid "Bibliothek & Ablage"
+msgstr "Library & workflow"
+
+msgid "Fahrten & Ereignisse"
+msgstr "Trips & events"
+
+msgid "Karte & Netz"
+msgstr "Map & network"
+
+msgid "Über"
+msgstr "About"
+
+msgid "Alles, was der Player ohne deinen Klick tut, lässt sich hier einzeln abschalten. Laufende Automatiken zeigt die Statusleiste; dort lassen sie sich auch pausieren."
+msgstr "Everything the player does without your click can be switched off here individually. The status bar shows running automations; they can be paused there too."
+
+msgid "Sprache, helles oder dunkles Erscheinungsbild und Einheiten – unabhängig voneinander."
+msgstr "Language, light or dark appearance and units – independent of each other."
+
+msgid "Wie Videos dekodiert und die Perspektiven angeordnet werden."
+msgstr "How videos are decoded and the views are arranged."
+
+msgid "Wo deine Aufnahmen liegen und wie sie von „Ungesichert“ über „Clips“ nach „Eingesendet“ wandern."
+msgstr "Where your recordings live and how they move from “Unsorted” via “Clips” to “Submitted”."
+
+msgid "Was beim Import von der Speicherkarte geschieht. Auf die Karte geschrieben wird nur, was du hier ausdrücklich erlaubst."
+msgstr "What happens when importing from the memory card. Only what you explicitly allow here is written to the card."
+
+msgid "Wann Aufnahmen zu einer Fahrt gehören und ab welcher Stärke Ereignisse erscheinen."
+msgstr "When recordings belong to one trip and from which strength events appear."
+
+msgid "Karten und Daten aus dem Netz – nur nach deiner Zustimmung. Ohne Netz hilft die Offline-Karte."
+msgstr "Maps and data from the internet – only with your consent. Without a network, the offline map helps."
+
+msgid "Manche Kameras zeigen Tempo und Position nur im Bild. Die Texterkennung liest sie daraus, wenn die Datei keine Daten enthält."
+msgstr "Some cameras show speed and position only in the image. Text recognition reads them from there when the file contains no data."
+
+msgid "Wo der Player seine Daten ablegt."
+msgstr "Where the player keeps its data."
+
+msgid "Einrichtung"
+msgstr "Setup"
+
+msgid "Willkommen beim DashcamPlayer"
+msgstr "Welcome to DashcamPlayer"
+
+msgid "Der Assistent geht einmal mit dir durch die Einstellungen. Alles lässt sich später unter „Einstellungen“ ändern."
+msgstr "The assistant walks you through the settings once. Everything can be changed later under “Settings”."
+
+msgid "Neue Einstellungen"
+msgstr "New settings"
+
+msgid "Seit dem letzten Start sind Einstellungen dazugekommen. Der Assistent zeigt die Bereiche, in denen sich etwas geändert hat."
+msgstr "Settings have been added since the last start. The assistant shows the sections where something changed."
+
+msgid "Assistent starten"
+msgstr "Start setup assistant"
+
+msgid "Noch einmal Schritt für Schritt durch alle Bereiche"
+msgstr "Go through all sections step by step again"
+
+msgid "Fertig"
+msgstr "Done"
+
+msgid "Rest überspringen"
+msgstr "Skip the rest"
+
+msgid "Die übrigen Bereiche behalten ihre Standardwerte"
+msgstr "The remaining sections keep their defaults"
+
+msgid "Einlesen"
+msgstr "Scanning"
+
+msgid "Bzw. die Bibliothek, wenn Bibliotheksordner festgelegt sind."
+msgstr "Or the library, if library folders are set."
+
+msgid "Prüft die Ordner regelmäßig auf neue oder geänderte Dateien."
+msgstr "Checks the folders regularly for new or changed files."
+
+msgid "Jede Datei wird nur einmal ausgewertet – auch wenn sie umbenannt oder verschoben wird."
+msgstr "Each file is analysed only once – even if it is renamed or moved."
+
+msgid "GPS, Tempo, G-Kräfte und Fahrzeugdaten aus den Dateien. Ohne: nur Videos."
+msgstr "GPS, speed, g-forces and vehicle data from the files. Without: videos only."
+
+msgid "Wechselt zum passenden Fahrzeug bzw. Kameraset."
+msgstr "Switches to the matching vehicle or camera set."
+
+msgid "Ohne Netz, nur mit geladener Offline-Karte."
+msgstr "Without network, only with a loaded offline map."
+
+msgid "Braucht Rechenzeit; per Knopf je Fahrt jederzeit möglich."
+msgstr "Takes processing time; possible at any time per trip with a button."
+
+msgid "Meldet sich, sobald eine Dashcam-Karte eingesteckt wird."
+msgstr "Notifies you as soon as a dashcam card is inserted."
+
+msgid "Sucht in der Telemetrie der Karte nach starkem Bremsen, Ausweichen und G-Spitzen."
+msgstr "Searches the card's telemetry for hard braking, swerving and g-force peaks."
+
+msgid "Kleine Fassungen für flüssiges Abspielen mehrerer Perspektiven; braucht Rechenzeit und Platz."
+msgstr "Small versions for smooth playback of several views; takes processing time and space."
+
+msgid "Bremsen, Ausweichen, G-Spitzen, Tempoüberschreitung, laute Stellen und Hupe – einzeln wählbar."
+msgstr "Braking, swerving, g-force peaks, speeding, loud moments and horn – each selectable."
+
+msgid "„System“ folgt dem hellen oder dunklen Modus des Systems, auch beim Umschalten."
+msgstr "“System” follows the system's light or dark mode, also when it switches."
+
+msgid "Einheiten"
+msgstr "Units"
+
+msgid "Unabhängig von der Sprache."
+msgstr "Independent of the language."
+
+msgid "Ton abspielen"
+msgstr "Play audio"
+
+msgid "Ton der gewählten Perspektive; unten in der Leiste schnell ein- und ausschaltbar (Taste M)."
+msgstr "Audio of the selected view; quickly toggled in the bottom bar (key M)."
+
+msgid "Bibliotheksordner"
+msgstr "Library folders"
+
+msgid "Alle Ordner werden zusammen als Bibliothek eingelesen; der Player schreibt nie hinein."
+msgstr "All folders are read together as the library; the player never writes into them."
+
+msgid "Clips erscheinen in der Fahrtenliste neben der Originalfahrt."
+msgstr "Clips appear in the trip list next to the original trip."
+
+msgid "Gesicherte Aufnahmen in „Ungesichert“ sichten und schneiden, Clips herausziehen und nach dem Einsenden je Kanal ablegen. Dateien dieser Ordner bleiben für sich (keine Fahrten über Pausen)."
+msgstr "Review and cut saved recordings in “Unsorted”, drag clips out and file them per channel after submitting. Files in these folders stay separate (no trips across pauses)."
+
+msgid "Nur auf Klick und nach Rückfrage: Clips nach „Eingesendet“ verschieben, Originale nach dem Schneiden und verworfene Aufnahmen in den Papierkorb legen."
+msgstr "Only on click and after confirmation: move clips to “Submitted”, move originals after cutting and discarded recordings to the trash."
+
+msgid "Beim verlustfreien Schneiden gehen herstellereigene Telemetrie-Blöcke verloren – die Begleitdatei bewahrt GPS und Tempo."
+msgstr "Lossless cutting drops vendor-specific telemetry blocks – the companion file keeps GPS and speed."
+
+msgid "Import"
+msgstr "Import"
+
+msgid "Ziel"
+msgstr "Destination"
+
+msgid "Nur gesicherte Aufnahmen kopieren"
+msgstr "Copy saved recordings only"
+
+msgid "Ungesichertes bleibt auf der Karte und lässt sich dort durchsehen und nachsichern."
+msgstr "Unsaved footage stays on the card and can be browsed and saved there."
+
+msgid "Telemetrie ungesicherter Aufnahmen übernehmen"
+msgstr "Import telemetry of unsaved recordings"
+
+msgid "GPS, Tempo und G-Kräfte ohne Video – Karte und Fahrten bleiben vollständig."
+msgstr "GPS, speed and g-forces without video – map and trips stay complete."
+
+msgid "Gilt nicht für die Ordner des Ablaufs – dort bleibt jede Aufnahme für sich."
+msgstr "Does not apply to the workflow folders – there each recording stays separate."
+
+msgid "Ohne Netz: Offline-Karte oder die Strecke auf neutralem Grund."
+msgstr "Without network: offline map or the route on a neutral background."
+
+msgid "Version"
+msgstr "Version"
+
+msgid "Schritt {n} von {m}"
+msgstr "Step {n} of {m}"
