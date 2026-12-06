@@ -111,6 +111,21 @@ impl Ausschnitt {
     }
 }
 
+/// Kurve aus (Zeit, Punkt) zeichnen, ohne Lücken in den Daten (z. B. zwischen einzelnen Dateien) zu überbrücken:
+/// Liegen zwei Punkte weiter auseinander als 15 s bzw. das Dreifache des mittleren Abstands, beginnt eine neue Linie.
+pub fn kurve(p: &egui::Painter, punkte: &[(f64, egui::Pos2)], strich: Stroke) {
+    let (Some(a), Some(b)) = (punkte.first(), punkte.last()) else { return };
+    let luecke = 15.0f64.max(3.0 * (b.0 - a.0) / punkte.len().max(1) as f64);
+    let mut stueck: Vec<egui::Pos2> = Vec::new();
+    for (i, &(t, q)) in punkte.iter().enumerate() {
+        if i > 0 && t - punkte[i - 1].0 > luecke {
+            p.add(egui::Shape::line(std::mem::take(&mut stueck), strich));
+        }
+        stueck.push(q);
+    }
+    p.add(egui::Shape::line(stueck, strich));
+}
+
 /// Übersicht unter der Zeitleiste, solange gezoomt ist: die ganze Fahrt mit dem sichtbaren Bereich, Klicken/Ziehen
 /// verschiebt ihn, daneben „Ganze Fahrt“.
 pub fn uebersicht(ui: &mut egui::Ui, tr: &dp_l10n::Uebersetzer, a: &mut Ausschnitt, dauer: f64, t: f64) {
@@ -227,15 +242,16 @@ pub fn zeichnen(
         let zeiten: Vec<f64> = fahrt.gps.iter().map(|g| g.t_s).collect();
         let bereich = sichtbar(&zeiten);
         let schritt = (bereich.len() / (rect.width() as usize).max(1)).max(1);
-        let punkte: Vec<egui::Pos2> = fahrt.gps[bereich]
+        let punkte: Vec<(f64, egui::Pos2)> = fahrt.gps[bereich]
             .iter()
             .step_by(schritt)
             .filter_map(|g| {
-                Some(pos2(x(g.t_s), rect.bottom() - 3.0 - (g.kmh? / hoechstes) as f32 * (rect.height() - 8.0)))
+                Some((g.t_s, pos2(x(g.t_s), rect.bottom() - 3.0 - (g.kmh? / hoechstes) as f32 * (rect.height() - 8.0))))
             })
             .collect();
-        p.add(egui::Shape::line(
-            punkte,
+        kurve(
+            &p,
+            &punkte,
             Stroke::new(
                 1.2,
                 crate::farben::je(
@@ -244,7 +260,7 @@ pub fn zeichnen(
                     Color32::from_rgba_unmultiplied(20, 70, 140, 160),
                 ),
             ),
-        ));
+        );
     }
     // G-Sensor als zweite dünne Kurve (oben = stärkste Spitze, mindestens 0,5 g), wenn die Kamera ihn liefert
     let g_hoechstes = fahrt.hud.iter().filter_map(|h| h.g).fold(0.0f64, f64::max);
@@ -254,15 +270,18 @@ pub fn zeichnen(
         let bereich = sichtbar(&zeiten);
         let schritt = (bereich.len() / (rect.width() as usize).max(1)).max(1);
         // je Abschnitt die Spitze, damit kurze Stöße nicht durchs Raster fallen
-        let punkte: Vec<egui::Pos2> = fahrt.hud[bereich]
+        let punkte: Vec<(f64, egui::Pos2)> = fahrt.hud[bereich]
             .chunks(schritt)
             .filter_map(|c| {
                 c.iter().filter(|h| h.g.is_some()).max_by(|a, b| a.g.unwrap_or(0.0).total_cmp(&b.g.unwrap_or(0.0)))
             })
-            .filter_map(|h| Some(pos2(x(h.t_s), rect.bottom() - 3.0 - (h.g? / oben) as f32 * (rect.height() - 8.0))))
+            .filter_map(|h| {
+                Some((h.t_s, pos2(x(h.t_s), rect.bottom() - 3.0 - (h.g? / oben) as f32 * (rect.height() - 8.0))))
+            })
             .collect();
-        p.add(egui::Shape::line(
-            punkte,
+        kurve(
+            &p,
+            &punkte,
             Stroke::new(
                 1.2,
                 crate::farben::je(
@@ -271,7 +290,7 @@ pub fn zeichnen(
                     Color32::from_rgba_unmultiplied(120, 30, 160, 170),
                 ),
             ),
-        ));
+        );
     }
     for (a, b) in &fahrt.luecken {
         let r = Rect::from_x_y_ranges(x(*a)..=x(*b), rect.y_range());

@@ -158,6 +158,9 @@ Bericht wie D-13.
     Player sofort? Prozess `gdbus monitor` endet mit dem Player?
 19. **Bild im Bild:** Klick ins große Front-Bild: Die kleinen Fenster bleiben sichtbar. Fahrtenliste mit vielen
     Fahrten: Scrollbalken am rechten Rand.
+20. **Eine Sicherung = ein Ereignis (Vantrue):** Ordner mit Vantrue-Aufnahmen, einmal manuell gesichert: Steht in der
+    Fahrt nur noch **ein** „Gesichert: manuell“ (zur Zeit des Fotos) statt „G-Sensor“ und 30 s später „manuell“?
+    Eine echte G-Sensor-Sicherung (Klopfen) ohne Foto: „Grund unbekannt“ (der Ordner `Event` verrät ihn nicht).
 
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 

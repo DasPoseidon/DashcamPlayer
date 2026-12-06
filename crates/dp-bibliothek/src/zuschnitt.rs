@@ -217,6 +217,7 @@ mod tests {
             clips: vec![clip("a.mp4"), clip("b.mp4"), clip("c.mp4")],
             fahrten: vec![],
             statistik: Einlesestatistik::default(),
+            fotos: vec![],
         };
         let f = Fahrt {
             start_s: 1_795_887_663.0,

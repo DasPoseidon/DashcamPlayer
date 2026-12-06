@@ -171,8 +171,9 @@ fn streifen(
     let i0 = werte.partition_point(|w| w.0 < aus.von).saturating_sub(1);
     let i1 = (werte.partition_point(|w| w.0 <= aus.bis) + 1).min(werte.len()).max(i0);
     let schritt = ((i1 - i0) / (rect.width() as usize).max(1)).max(1);
-    let punkte: Vec<egui::Pos2> = werte[i0..i1].iter().step_by(schritt).map(|&(s, w)| pos2(x(s), y(w))).collect();
-    p.add(egui::Shape::line(punkte, Stroke::new(1.5, crate::farben::passend(dunkel, a.farbe()))));
+    let punkte: Vec<(f64, egui::Pos2)> =
+        werte[i0..i1].iter().step_by(schritt).map(|&(s, w)| (s, pos2(x(s), y(w)))).collect();
+    crate::zeitleiste::kurve(&p, &punkte, Stroke::new(1.5, crate::farben::passend(dunkel, a.farbe())));
     // Beschriftung: Name, jetziger Wert, Höchstwert
     let i = werte.partition_point(|w| w.0 <= t).saturating_sub(1);
     let jetzt = werte.get(i).map(|w| w.1 * faktor);

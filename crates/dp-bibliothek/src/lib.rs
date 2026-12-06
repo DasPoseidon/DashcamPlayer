@@ -113,6 +113,8 @@ pub struct Bibliothek {
     pub clips: Vec<Clip>,
     pub fahrten: Vec<Fahrt>,
     pub statistik: Einlesestatistik,
+    /// Zeiten der Fotos der Kamera (s, Uhr wie Dateinamen, sortiert) – Zeitpunkt einer manuellen Sicherung.
+    pub fotos: Vec<i64>,
 }
 
 fn ist_video(p: &Path) -> bool {
@@ -431,10 +433,6 @@ pub fn einlesen_abbrechbar(
             .map(|s| s as f64)
             .or(analyse.einblendung_start_s)
             .or_else(|| aenderungszeit(pfad).map(|m| m - analyse.dauer_s.unwrap_or(0.0)));
-        // Foto beim Sichern: meist der Knopf an der Kamera
-        if let Some(s) = start_s {
-            ereignis::foto_spricht_fuer_manuell(&mut einordnung, s, analyse.dauer_s.unwrap_or(60.0), &fotos);
-        }
         bib.clips.push(Clip {
             quelle: Quelle::Datei(pfad.clone()),
             name: name.clone(),
@@ -474,9 +472,17 @@ pub fn einlesen_abbrechbar(
         });
     }
     bib.statistik.dateien = bib.clips.len();
-    bib.fahrten = fahrt::bilden(&bib.clips, optionen.max_luecke_s, &optionen.eingriffe, &optionen.schwellen, |c| {
-        c.einordnung.merkmal.starts_with("tesla:").then(|| tesla_events.get(&c.ordner()?).cloned().flatten()).flatten()
-    });
+    // Foto beim Sichern (meist der Knopf an der Kamera) – gilt für alle Dateien derselben Sicherung
+    fahrt::fotos_auswerten(&mut bib.clips, &fotos);
+    bib.fotos = fotos;
+    bib.fahrten =
+        fahrt::bilden(&bib.clips, &bib.fotos, optionen.max_luecke_s, &optionen.eingriffe, &optionen.schwellen, |c| {
+            c.einordnung
+                .merkmal
+                .starts_with("tesla:")
+                .then(|| tesla_events.get(&c.ordner()?).cloned().flatten())
+                .flatten()
+        });
     Some(bib)
 }
 
@@ -499,6 +505,9 @@ impl Bibliothek {
             self.fahrten.push(f);
         }
         self.fahrten.sort_by(|a, b| a.start_s.total_cmp(&b.start_s));
+        self.fotos.extend(andere.fotos);
+        self.fotos.sort_unstable();
+        self.fotos.dedup();
         self.statistik.dateien += andere.statistik.dateien;
         self.statistik.aus_speicher += andere.statistik.aus_speicher;
         self.statistik.neu_ausgewertet += andere.statistik.neu_ausgewertet;

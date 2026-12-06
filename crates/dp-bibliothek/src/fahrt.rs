@@ -1,7 +1,7 @@
 use crate::{Clip, Fahrt, HudPunkt};
 use dc_analyse::ereignisse::Art;
 use dc_analyse::fahrten;
-use dc_format::ereignis::{Grund, Sicherung, TeslaEreignis};
+use dc_format::ereignis::{self, Grund, Sicherung, TeslaEreignis};
 use dc_heuristik::Rolle;
 use dc_heuristik::natuerlich::vergleichen;
 
@@ -64,8 +64,54 @@ fn tesla_zeit(z: &str) -> Option<f64> {
     dc_heuristik::aufnahme_zeit(&format!("{ziffern}.mp4")).map(|s| s as f64)
 }
 
+/// Gesicherte Dateien, die ohne Lücke aufeinander folgen (höchstens so viele Sekunden dazwischen), gehören zu einer
+/// Sicherung – Kameras legen beim Sichern oft mehrere Dateien ab (vor und nach dem Auslösen, je Perspektive).
+const LAUF_LUECKE_S: f64 = 3.0;
+
+/// Sicherungen: je eine Liste von Clip-Indizes (aus `ids`) mit gemeinsamem Zeitraum (Beginn, Ende).
+fn sicherungen(clips: &[Clip], ids: impl Iterator<Item = usize>) -> Vec<(Vec<usize>, f64, f64)> {
+    let mut gesichert: Vec<(usize, f64, f64)> = ids
+        .filter(|&i| clips[i].einordnung.sicherung == Sicherung::Gesichert && clips[i].duplikat_von.is_none())
+        .filter_map(|i| {
+            let c = &clips[i];
+            let s = c.start_s?;
+            Some((i, s, s + c.analyse.dauer_s.unwrap_or(0.0)))
+        })
+        .collect();
+    gesichert.sort_by(|a, b| a.1.total_cmp(&b.1));
+    let mut aus: Vec<(Vec<usize>, f64, f64)> = Vec::new();
+    for (i, von, bis) in gesichert {
+        match aus.last_mut() {
+            Some((l, _, ende)) if von <= *ende + LAUF_LUECKE_S => {
+                l.push(i);
+                *ende = ende.max(bis);
+            }
+            _ => aus.push((vec![i], von, bis)),
+        }
+    }
+    aus
+}
+
+/// Foto beim Sichern: Liegt eines im Zeitraum einer Sicherung, gelten alle ihre Dateien mit offenem Grund als manuell
+/// gesichert (nicht nur die, in deren Zeit das Foto fällt).
+pub(crate) fn fotos_auswerten(clips: &mut [Clip], fotos: &[i64]) {
+    for (laeufe, von, bis) in sicherungen(clips, 0..clips.len()) {
+        for i in laeufe {
+            ereignis::foto_spricht_fuer_manuell(&mut clips[i].einordnung, von, bis - von, fotos);
+        }
+    }
+}
+
+/// Erstes Foto im Zeitraum (mit Spiel).
+fn foto_in(fotos: &[i64], von: f64, bis: f64) -> Option<f64> {
+    let (von, bis) = (von - ereignis::FOTO_SPIEL_S, bis + ereignis::FOTO_SPIEL_S);
+    let i = fotos.partition_point(|&f| (f as f64) < von);
+    fotos.get(i).map(|&f| f as f64).filter(|f| *f <= bis)
+}
+
 pub(crate) fn bilden(
     clips: &[Clip],
+    fotos: &[i64],
     max_luecke_s: f64,
     eingriffe: &fahrten::Eingriffe,
     schwellen: &crate::Schwellen,
@@ -106,7 +152,6 @@ pub(crate) fn bilden(
             let mut gps = Vec::new();
             let mut hud: Vec<HudPunkt> = Vec::new();
             let mut ereignisse = Vec::new();
-            let mut gesichert_gemeldet = std::collections::HashSet::new();
             for &i in &f.clips {
                 let c = &clips[i];
                 let versatz = c.start_s.unwrap_or(f.start_s) - f.start_s;
@@ -130,32 +175,22 @@ pub(crate) fn bilden(
                     };
                     ereignisse.push(crate::FahrtEreignis { t_s: versatz + e.t_s, art });
                 }
-                match c.einordnung.sicherung {
-                    Sicherung::Gesichert => {
-                        let ev = tesla_event(c);
-                        // Tesla: ein Ereignis je Ordner, zur Auslösezeit; sonst je Aufnahme am Clipende
-                        let schluessel = ev
-                            .as_ref()
-                            .and_then(|e| e.zeit.clone())
-                            .or_else(|| c.aufnahme.clone())
-                            .unwrap_or_else(|| c.name.clone());
-                        if gesichert_gemeldet.insert(schluessel) {
-                            let t = ev
-                                .as_ref()
-                                .and_then(|e| tesla_zeit(e.zeit.as_deref()?))
-                                .map(|z| z - f.start_s)
-                                .unwrap_or(versatz + c.analyse.dauer_s.unwrap_or(0.0));
-                            ereignisse.push(crate::FahrtEreignis {
-                                t_s: t,
-                                art: FahrtEreignisArt::Gesichert(c.einordnung.grund.clone()),
-                            });
-                        }
-                    }
-                    Sicherung::Parkmodus => {
-                        ereignisse.push(crate::FahrtEreignis { t_s: versatz, art: FahrtEreignisArt::Parkmodus })
-                    }
-                    Sicherung::Ungesichert => {}
+                if c.einordnung.sicherung == Sicherung::Parkmodus {
+                    ereignisse.push(crate::FahrtEreignis { t_s: versatz, art: FahrtEreignisArt::Parkmodus })
                 }
+            }
+            // Ein Ereignis je Sicherung (mehrere Dateien ohne Lücke): zur Auslösezeit laut Tesla, sonst zur Zeit des
+            // Fotos beim Sichern, sonst am Ende der ersten Datei (Kameras beginnen beim Auslösen meist eine neue)
+            for (laeufe, von, bis) in sicherungen(clips, f.clips.iter().copied()) {
+                let tesla = laeufe.iter().find_map(|&i| tesla_zeit(tesla_event(&clips[i])?.zeit.as_deref()?));
+                let erste = laeufe
+                    .iter()
+                    .map(|&i| clips[i].start_s.unwrap_or(von) + clips[i].analyse.dauer_s.unwrap_or(0.0))
+                    .fold(f64::MAX, f64::min);
+                let t = tesla.or_else(|| foto_in(fotos, von, bis)).unwrap_or(erste.min(bis));
+                let gruende: Vec<&Grund> = laeufe.iter().filter_map(|&i| clips[i].einordnung.grund.as_ref()).collect();
+                let grund = gruende.iter().find(|g| ***g == Grund::Manuell).or(gruende.first()).map(|g| (*g).clone());
+                ereignisse.push(crate::FahrtEreignis { t_s: t - f.start_s, art: FahrtEreignisArt::Gesichert(grund) });
             }
             gps.sort_by(|a, b| a.t_s.total_cmp(&b.t_s));
             hud.sort_by(|a, b| a.t_s.total_cmp(&b.t_s));

@@ -345,3 +345,22 @@ fn foto_beim_sichern_heisst_manuell() {
     assert_eq!(grund("092655"), Some(Some(Grund::Manuell)));
     assert_eq!(grund("110000"), Some(None));
 }
+
+#[test]
+fn eine_sicherung_ueber_zwei_dateien() {
+    // Vantrue-Art: Sichern legt die Datei bis zum Knopfdruck und eine danach ab, dazu ein Foto
+    let k = ordner("sicherung-zwei-dateien");
+    std::fs::create_dir_all(k.join("Event")).unwrap();
+    std::fs::create_dir_all(k.join("Photo")).unwrap();
+    std::fs::copy(testdatei("novatek_a119s.mp4"), k.join("Event/20260314_092655_0001_E_A.MP4")).unwrap();
+    std::fs::copy(testdatei("novatek_a119s.mp4"), k.join("Event/20260314_092700_0002_E_A.MP4")).unwrap();
+    std::fs::write(k.join("Photo/20260314_092702_0003_N_A.JPG"), b"jpeg").unwrap();
+    let b = einlesen(&k, None, &Optionen::default(), &mut |_, _| {});
+    assert!(b.clips.iter().all(|c| c.einordnung.grund == Some(Grund::Manuell)), "{:?}", b.clips);
+    let f = &b.fahrten[0];
+    let gesichert: Vec<_> = f.ereignisse.iter().filter(|e| matches!(e.art, FahrtEreignisArt::Gesichert(_))).collect();
+    assert_eq!(gesichert.len(), 1, "{gesichert:?}");
+    // zur Zeit des Fotos (7 s nach Beginn), Grund manuell
+    assert!((gesichert[0].t_s - 7.0).abs() < 1e-6, "{gesichert:?}");
+    assert_eq!(gesichert[0].art, FahrtEreignisArt::Gesichert(Some(Grund::Manuell)));
+}
