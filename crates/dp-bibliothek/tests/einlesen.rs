@@ -418,6 +418,17 @@ fn ergaenzung_aus_karte_und_ungesichtet() {
         erste.iter().any(|q| matches!(q, dp_bibliothek::Quelle::Datei(p) if p.starts_with(&u))),
         "die gesicherte Aufnahme kommt aus „Ungesichtet“"
     );
+    // „nur Speicherkarte“: die ganze Karte einlesen, nur Fahrten mit Dateien der Karte – auch die ferne Aufnahme;
+    // eine Fahrt nur aus der Bibliothek fällt weg
+    kopie(&u.join("20260314_180000_0010_E_A.MP4"));
+    let ganz = Optionen { ergaenzung_ganz: true, ..optionen.clone() };
+    let b = einlesen(&u, None, &ganz, &mut |_, _| {});
+    assert_eq!(b.fahrten.len(), 3, "Vormittag, ferne Aufnahme der Karte, Abend aus der Bibliothek");
+    let filter = dp_bibliothek::filter::Filter { nur_unter: vec![k.clone()], ..Default::default() };
+    let karte: Vec<f64> = b.fahrten.iter().filter(|f| filter.passt_in(&b, f, &[])).map(|f| f.start_s).collect();
+    assert_eq!(karte.len(), 2, "{karte:?}");
+    assert!(karte.iter().all(|s| *s < b.fahrten[2].start_s));
+    std::fs::remove_file(u.join("20260314_180000_0010_E_A.MP4")).unwrap();
     // ohne Ergänzung bleibt sie für sich
     let allein = einlesen(&u, None, &Optionen { einzeln: vec![u.clone()], ..Optionen::default() }, &mut |_, _| {});
     assert_eq!(allein.fahrten[0].spuren[0].teile.len(), 1);

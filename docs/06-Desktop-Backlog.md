@@ -201,6 +201,13 @@ Bericht wie D-13.
     Offline-Karte: Heißt die Datei `…_?_Front.mp4` (unter Windows mit breitem Fragezeichen „？“)? Ersatz in den
     Einstellungen (Bibliothek → Zuschnitt → „Unbekannter Ort“) ändern bzw. leeren – wirkt das im nächsten Dialog?
     Lässt sich eine solche Datei unter Windows normal öffnen, kopieren und einsenden?
+32. **Begleitdateien neben Clips (neu, Opt-in):** Einstellungen → Bibliothek & Ablage → „Begleitdateien (.gps.json)
+    neben die Clips schreiben“ einschalten. Liegt nach kurzer Zeit neben jedem Front-Video mit GPS eine `.gps.json`
+    (Meldung unten), nicht aber neben Heck-Videos, Videos ohne GPS und auf der Karte? Wird danach nur einmal neu
+    eingelesen (keine Schleife)? Ausgeschaltet: wird nichts mehr geschrieben?
+33. **„nur Speicherkarte“ (neu):** Karte einstecken, Bibliothek zeigen, links „nur Speicherkarte“ anhaken. Erscheinen
+    alle Fahrten der Karte (auch die ohne Bezug zur Bibliothek), aber keine, die schon ganz in der Bibliothek liegt?
+    Wie lange dauert das Einlesen einer vollen Karte? Haken weg bzw. Karte ziehen: wieder die normale Bibliothek?
 
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 

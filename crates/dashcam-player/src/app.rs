@@ -80,6 +80,10 @@ pub struct App {
     einstellungen_offen: bool,
     /// Ordner, die das letzte Einlesen ergänzt haben (eingesteckte Karten bzw. die Bibliothek).
     ergaenzt: Vec<PathBuf>,
+    /// „nur Speicherkarte“ in der Bibliothek: die eingesteckte Karte ganz einlesen, nur ihre Fahrten zeigen; und ob
+    /// so eingelesen ist.
+    nur_karte: bool,
+    ergaenzt_ganz: bool,
     /// Gewählter Bereich im Einstellungsfenster.
     einstellungen_bereich: einstellungen_seiten::Bereich,
     /// Laufender Einrichtungsassistent.
@@ -97,6 +101,11 @@ pub struct App {
     beobachtet: Option<Instant>,
     stand: Option<u64>,
     stand_lauf: Option<Receiver<u64>>,
+    /// Begleitdateien neben die Clips der Bibliothek (L-1.6, Opt-in): noch zu prüfen bzw. laufendes Schreiben.
+    begleit_pruefen: bool,
+    begleit_lauf: Option<Receiver<dp_import::KartenBericht>>,
+    /// Schon versucht (ohne Telemetrie oder mit Fehler) – nicht bei jedem Einlesen erneut.
+    begleit_versucht: std::collections::HashSet<PathBuf>,
     /// In- und Out-Punkt (s ab Fahrtbeginn).
     marken: (Option<f64>, Option<f64>),
     zuschnitt: Option<zuschnitt::Dialog>,
@@ -285,6 +294,8 @@ impl App {
             einstellungen_pfad,
             einstellungen_offen: false,
             ergaenzt: Vec::new(),
+            nur_karte: false,
+            ergaenzt_ganz: false,
             einstellungen_bereich: einstellungen_seiten::Bereich::Automatiken,
             assistent: None,
             profile_offen: start.fenster.as_deref() == Some("profile"),
@@ -296,6 +307,9 @@ impl App {
             beobachtet: None,
             stand: None,
             stand_lauf: None,
+            begleit_pruefen: true,
+            begleit_lauf: None,
+            begleit_versucht: std::collections::HashSet::new(),
             marken: (None, None),
             zuschnitt: None,
             videoexport: None,
@@ -518,6 +532,7 @@ impl App {
     }
 
     fn bibliothek_setzen(&mut self, b: Bibliothek) {
+        self.begleit_pruefen = true;
         self.wiedergabe = None;
         self.ocr_pruefen = true;
         self.profil_erkennen(&b);
@@ -767,7 +782,7 @@ impl App {
     /// Ordner, die die Fahrten ergänzen (abschaltbar): beim Durchsehen einer Karte die Bibliothek samt „Ungesichtet“
     /// (dorthin verschobene Aufnahmen fehlen sonst in der Fahrt), in der Bibliothek die eingesteckten Karten.
     fn ergaenzung(&self, ordner: &[PathBuf]) -> Vec<PathBuf> {
-        if !self.einstellungen.automatik.fahrten_ergaenzen {
+        if !self.einstellungen.automatik.fahrten_ergaenzen && !self.karte_ganz() {
             return Vec::new();
         }
         let ist_karte = |o: &Path| {
@@ -783,6 +798,11 @@ impl App {
         };
         // nichts, was schon eingelesen wird (oder es enthält)
         kandidaten.into_iter().filter(|k| !ordner.iter().any(|o| k.starts_with(o) || o.starts_with(k))).collect()
+    }
+
+    /// „nur Speicherkarte“ wirkt: Bibliothek gezeigt und eine Karte eingesteckt.
+    fn karte_ganz(&self) -> bool {
+        self.nur_karte && self.ist_bibliothek && !self.kartensuche.karten.is_empty()
     }
 
     /// Alle Bibliotheksordner anzeigen. `auffrischen`: Fahrt und Stelle behalten (nach Änderungen im Ordner).
@@ -809,6 +829,7 @@ impl App {
             korrekturen: self.korrekturen.alle.clone(),
             eingriffe: self.eingriffe.e.clone(),
             ergaenzung: Vec::new(),
+            ergaenzung_ganz: false,
         }
     }
 
@@ -817,7 +838,9 @@ impl App {
         let mit_speicher = self.einstellungen.automatik.zwischenspeicher;
         let mut optionen = self.optionen();
         optionen.ergaenzung = self.ergaenzung(&ordner);
+        optionen.ergaenzung_ganz = self.karte_ganz();
         self.ergaenzt = optionen.ergaenzung.clone();
+        self.ergaenzt_ganz = optionen.ergaenzung_ganz;
         let zuschnitte: Vec<PathBuf> =
             self.zuschnitt_ordner().into_iter().filter(|z| !ordner.iter().any(|o| z.starts_with(o))).collect();
         let abbrechen = Arc::new(AtomicBool::new(false));
@@ -882,8 +905,54 @@ impl App {
         ctx.request_repaint_after(BEOBACHTEN_ALLE);
     }
 
+    /// Begleitdateien neben die Clips der Bibliotheksordner schreiben (L-1.6) – nur nach Opt-in in den Einstellungen,
+    /// im Hintergrund nach dem Einlesen. Nur Front-Videos (bzw. ohne erkennbare Perspektive) mit eingebetteter
+    /// Telemetrie, nur wo noch keine Begleitdatei liegt; nie auf Speicherkarten oder außerhalb der Bibliotheksordner.
+    fn begleitdateien_schreiben(&mut self, ctx: &egui::Context) {
+        if let Some(rx) = &self.begleit_lauf
+            && let Ok(b) = rx.try_recv()
+        {
+            self.begleit_lauf = None;
+            self.begleit_versucht.extend(b.fehler.iter().map(|(p, _)| p.clone()));
+            if let Some((p, e)) = b.fehler.first() {
+                self.meldung = Some(format!("{}: {e}", p.display()));
+            } else if !b.dateien.is_empty() {
+                self.meldung = Some(self.tr.tn(
+                    "{n} Begleitdatei neben die Clips geschrieben",
+                    "{n} Begleitdateien neben die Clips geschrieben",
+                    b.dateien.len(),
+                ));
+            }
+        }
+        if !self.einstellungen.begleitdateien_bibliothek {
+            // beim Einschalten gleich prüfen
+            self.begleit_pruefen = true;
+            return;
+        }
+        if !self.begleit_pruefen || self.begleit_lauf.is_some() || self.einlesen.is_some() || !self.ist_bibliothek {
+            return;
+        }
+        self.begleit_pruefen = false;
+        let Some(bib) = &self.bibliothek else { return };
+        let karten: Vec<PathBuf> = self.kartensuche.karten.iter().map(|k| k.pfad.clone()).collect();
+        let videos = begleit_kandidaten(bib, &self.bibliotheks_ordner(), &karten, &self.begleit_versucht);
+        if videos.is_empty() {
+            return;
+        }
+        self.begleit_versucht.extend(videos.iter().cloned());
+        let (tx, rx) = channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let halt = std::sync::atomic::AtomicBool::new(false);
+            let _ = tx.send(dp_import::begleitdateien_schreiben(&videos, &halt, &mut |_, _| {}));
+            ctx.request_repaint();
+        });
+        self.begleit_lauf = Some(rx);
+    }
+
     /// Neue Bibliothek nach dem Auffrischen: dieselbe Fahrt an derselben Stelle weiter zeigen.
     fn bibliothek_auffrischen(&mut self, b: Bibliothek) {
+        self.begleit_pruefen = true;
         let vorher = self.wiedergabe.as_ref().zip(self.bibliothek.as_ref()).map(|(w, alt)| {
             let f = &alt.fahrten[w.fahrt];
             (
@@ -1502,6 +1571,9 @@ impl App {
             ui.label(RichText::new(o.display().to_string()).weak().small());
         }
         let mut filter = self.filter.clone();
+        if self.karte_ganz() {
+            filter.nur_unter = self.kartensuche.karten.iter().map(|k| k.pfad.clone()).collect();
+        }
         if self.filter_ausschnitt {
             filter.ausschnitt = self.karte.ausschnitt;
         }
@@ -1975,6 +2047,11 @@ impl App {
         }
         ui.horizontal(|ui| {
             ui.checkbox(&mut self.filter.nur_gesicherte, tr.t("nur gesicherte"));
+            if self.ist_bibliothek && !self.kartensuche.karten.is_empty() {
+                ui.checkbox(&mut self.nur_karte, tr.t("nur Speicherkarte")).on_hover_text(tr.t(
+                    "Nur Fahrten, die noch auf der eingesteckten Speicherkarte liegen und nicht in der Bibliothek.",
+                ));
+            }
             if b.fahrten.iter().any(|f| f.zuschnitt) || self.filter.nur_zuschnitte {
                 ui.checkbox(&mut self.filter.nur_zuschnitte, tr.t("nur Zuschnitte"));
             }
@@ -2561,6 +2638,27 @@ fn tempo_diagramm(
     Some(von + f64::from((klick.x - innen.left()) / innen.width()).clamp(0.0, 1.0) * (bis - von))
 }
 
+/// Videos, neben die eine Begleitdatei gehört (L-1.6): Front-Videos in den Bibliotheksordnern (nicht auf einer
+/// Karte), deren GPS-Spur aus dem Video selbst stammt, ohne Begleitdatei daneben und noch nicht versucht.
+fn begleit_kandidaten(
+    bib: &Bibliothek,
+    ordner: &[PathBuf],
+    karten: &[PathBuf],
+    versucht: &std::collections::HashSet<PathBuf>,
+) -> Vec<PathBuf> {
+    bib.clips
+        .iter()
+        .filter(|c| c.duplikat_von.is_none() && c.rolle == Rolle::Front)
+        .filter(|c| c.analyse.spur.as_ref().is_some_and(|s| s.quelle != "begleitdatei" && s.quelle != "ocr"))
+        .filter_map(|c| match &c.quelle {
+            dp_bibliothek::Quelle::Datei(p) => Some(p.clone()),
+            _ => None,
+        })
+        .filter(|p| ordner.iter().any(|o| p.starts_with(o)) && !karten.iter().any(|k| p.starts_with(k)))
+        .filter(|p| !dc_begleit::pfad_fuer(p).exists() && !versucht.contains(p))
+        .collect()
+}
+
 /// Front-Perspektive (sonst die erste) einer Wiedergabe.
 fn front(w: &Wiedergabe) -> Option<&crate::wiedergabe::Perspektive> {
     w.perspektiven.iter().find(|p| p.rolle == Rolle::Front).or(w.perspektiven.first())
@@ -2882,7 +2980,9 @@ impl eframe::App for App {
         if self.einlesen.is_none() && self.bibliothek.is_some() {
             let ordner =
                 if self.ist_bibliothek { self.bibliotheks_ordner() } else { self.ordner.iter().cloned().collect() };
-            if !ordner.is_empty() && self.ergaenzung(&ordner) != self.ergaenzt {
+            if !ordner.is_empty()
+                && (self.ergaenzung(&ordner) != self.ergaenzt || self.karte_ganz() != self.ergaenzt_ganz)
+            {
                 self.neu_einlesen = true;
             }
         }
@@ -2923,6 +3023,7 @@ impl eframe::App for App {
         self.fenster_ort(&ctx);
         self.fenster_ablauf(&ctx, frame);
         self.beobachten(&ctx);
+        self.begleitdateien_schreiben(&ctx);
         // Kachelquelle (auch: Stil der Offline-Karte, wenn das System zwischen hell und dunkel wechselt)
         self.karte_quelle(&ctx);
         let karte = self.offline_pfad().filter(|_| self.einstellungen.automatik.ortsnamen);
@@ -4454,6 +4555,32 @@ impl eframe::App for App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Begleitdateien neben Clips der Bibliothek (L-1.6): ein Novatek-Video mit GPS bekommt eine, danach nicht noch
+    /// einmal; ein Ordner außerhalb der Bibliothek bzw. auf einer Karte bleibt unberührt.
+    #[test]
+    fn begleitdateien_neben_clips() {
+        let d = std::env::temp_dir().join(format!("dp-begleit-bib-{}", std::process::id()));
+        let ordner = d.join("bibliothek");
+        std::fs::create_dir_all(&ordner).unwrap();
+        let quelle = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdaten/novatek_a119s.mp4");
+        let video = ordner.join("2026_1128_174103_0001F.MP4");
+        std::fs::copy(&quelle, &video).unwrap();
+        let lesen = || dp_bibliothek::einlesen(&ordner, None, &dp_bibliothek::Optionen::default(), &mut |_, _| {});
+        let bib = lesen();
+        let leer = std::collections::HashSet::new();
+        assert!(begleit_kandidaten(&bib, &[d.join("anderswo")], &[], &leer).is_empty());
+        assert!(
+            begleit_kandidaten(&bib, std::slice::from_ref(&ordner), std::slice::from_ref(&ordner), &leer).is_empty()
+        );
+        let v = begleit_kandidaten(&bib, std::slice::from_ref(&ordner), &[], &leer);
+        assert_eq!(v, std::slice::from_ref(&video));
+        let b = dp_import::begleitdateien_schreiben(&v, &std::sync::atomic::AtomicBool::new(false), &mut |_, _| {});
+        assert_eq!(b.dateien, [dc_begleit::pfad_fuer(&video)]);
+        // mit Begleitdatei: nichts mehr zu tun
+        assert!(begleit_kandidaten(&lesen(), std::slice::from_ref(&ordner), &[], &leer).is_empty());
+        std::fs::remove_dir_all(d).unwrap();
+    }
 
     #[test]
     fn raster_mit_drei_nimmt_zwei_spalten() {

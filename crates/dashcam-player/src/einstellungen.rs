@@ -15,6 +15,9 @@ pub struct Einstellungen {
     pub letzter_ordner: Option<PathBuf>,
     /// Ordner der Bibliothek (L-1.1); zusammen eingelesen und auf Wunsch beobachtet.
     pub bibliotheksordner: Vec<PathBuf>,
+    /// Telemetrie als Begleitdatei (`.gps.json`) neben die Clips in den Bibliotheksordnern schreiben (L-1.6) –
+    /// nur nach ausdrücklichem Einschalten.
+    pub begleitdateien_bibliothek: bool,
     pub zuschnitt_ziel: Option<PathBuf>,
     /// Zuschnitte aus dem Zielordner als eigene Einträge in der Fahrtenliste zeigen (L-13).
     pub zuschnitte_zeigen: bool,
@@ -169,6 +172,7 @@ impl Default for Einstellungen {
             sprache: None,
             letzter_ordner: None,
             bibliotheksordner: Vec::new(),
+            begleitdateien_bibliothek: false,
             zuschnitt_ziel: dirs::video_dir().map(|d| d.join("DashcamPlayer")),
             zuschnitt_begleitdatei: true,
             zuschnitt_vorlage: dp_bibliothek::zuschnitt::VORLAGE.to_owned(),

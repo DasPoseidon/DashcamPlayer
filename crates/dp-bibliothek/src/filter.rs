@@ -41,6 +41,8 @@ pub struct Filter {
     pub schlagwort: Option<String>,
     /// Kameraart (ein Wert aus [`KAMERAARTEN`] oder [`ANDERE`]); prüft nur [`Filter::passt_in`].
     pub kamera: Option<String>,
+    /// Nur Fahrten mit Dateien unter diesen Ordnern (z. B. „nur Speicherkarte“); prüft nur [`Filter::passt_in`].
+    pub nur_unter: Vec<std::path::PathBuf>,
 }
 
 /// Kameraarten, die an den Aufnahmen erkannt werden (L-8.4, L-19).
@@ -146,7 +148,15 @@ impl Filter {
 
     /// Wie [`Filter::passt`], dazu die Bedingungen, die die Bibliothek brauchen (Kamera).
     pub fn passt_in(&self, bib: &Bibliothek, f: &Fahrt, texte: &[String]) -> bool {
-        self.passt(f, texte) && self.kamera.as_deref().is_none_or(|k| kameraart_fahrt(bib, f) == k)
+        self.passt(f, texte)
+            && self.kamera.as_deref().is_none_or(|k| kameraart_fahrt(bib, f) == k)
+            && (self.nur_unter.is_empty()
+                || f.spuren.iter().flat_map(|s| &s.teile).any(|t| match &bib.clips[t.clip].quelle {
+                    crate::Quelle::Datei(p) | crate::Quelle::NurTelemetrie(p) => {
+                        self.nur_unter.iter().any(|o| p.starts_with(o))
+                    }
+                    crate::Quelle::Testbild { .. } => false,
+                }))
     }
 }
 

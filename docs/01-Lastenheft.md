@@ -76,7 +76,7 @@ kein Zusammenhang. Ziel ist ein **Player für Dashcam-Material**, der
 - L-1.5 Wird ein Auswerter verbessert, liest das Programm **nur die betroffenen Daten** neu – automatisch im
   Hintergrund (abschaltbar) oder auf Knopfdruck.
 - L-1.6 Telemetrie wird zusätzlich als **Begleitdatei neben dem Clip** abgelegt (`.gps.json`, bestehendes Format 1),
-  sofern der Ordner beschreibbar ist und der Nutzer das nicht abgeschaltet hat. Auf Speicherkarten nur, wenn
+  sofern der Ordner beschreibbar ist und der Nutzer das **ausdrücklich eingeschaltet** hat (2026-12-06). Auf Speicherkarten nur, wenn
   ausdrücklich eingeschaltet, und auf Klick (nur wo noch keine Begleitdatei liegt).
 - L-1.7 Einlesen läuft im Hintergrund, mit Fortschritt, **abbrechbar und fortsetzbar**; die Bibliothek ist
   währenddessen benutzbar.
@@ -388,6 +388,7 @@ Zweite Stufe (Vorschlag): BlackVue (NMEA-Begleitdatei), GoPro (GPMF), 70mai, Thi
 | 2026-12-03 | YouTube-Upload gestrichen. |
 | 2026-12-03 | Auf die Speicherkarte schreiben nur als ausdrückliches Opt-in: Karte leeren (L-2.12) und Begleitdateien (L-1.6). |
 | 2026-12-03 | Anonymisieren lokal über Markierungen (L-14.9) statt über einen Blur-Dienst; Mitführen der Markierungen als letzte Priorität. |
+| 2026-12-06 | Begleitdateien neben Clips in Bibliotheksordnern (L-1.6) nur als Opt-in, standardmäßig aus. |
 | 2026-12-06 | Nachsichern mit Grund (L-2.5), Markierungen im Bild (L-15.2) und das Verpixeln darüber (L-14.9) gestrichen – in dieser Form nicht sinnvoll. |
 | 2026-12-03 | Katalog: kein SQLite – der Analyse-Zwischenspeicher je Datei (JSON nach Inhalt) bleibt, siehe Projektplan §3. |
 

@@ -6,7 +6,7 @@ use super::*;
 
 /// Stand der Einstellungen für den Assistenten: erhöhen, wenn neue Einstellungen dazukommen, und bei den
 /// betroffenen Bereichen in [`Bereich::seit`] eintragen.
-pub const ASSISTENT_STAND: u32 = 4;
+pub const ASSISTENT_STAND: u32 = 5;
 
 /// Bereiche des Einstellungsfensters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,6 +98,8 @@ impl Bereich {
             Bereich::Wiedergabe => 4,
             // Fahrten mit Aufnahmen von Karte bzw. Bibliothek ergänzen
             Bereich::Automatiken => 3,
+            // Begleitdateien neben die Clips der Bibliothek (Opt-in)
+            Bereich::Bibliothek => 5,
             _ => 1,
         }
     }
@@ -706,6 +708,12 @@ impl App {
                 &mut e.zuschnitte_zeigen,
                 tr.t("Zuschnitte (Zielordner) als eigene Einträge zeigen"),
                 tr.t("Clips erscheinen in der Fahrtenliste neben der Originalfahrt."),
+            );
+            schalter(
+                ui,
+                &mut e.begleitdateien_bibliothek,
+                tr.t("Begleitdateien (.gps.json) neben die Clips schreiben"),
+                tr.t("Schreibt in die Bibliotheksordner: GPS und Tempo aus dem Video als Datei daneben, nur wo noch keine liegt. So bleiben sie erhalten, wenn ein anderes Programm das Video neu verpackt oder schneidet."),
             );
         });
         gruppe(ui, tr.t("Ordner-Ablauf"), |ui| {

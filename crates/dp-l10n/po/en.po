@@ -2407,3 +2407,21 @@ msgstr "Unknown place"
 
 msgid "Steht für {ort}, wenn der Ort nicht bekannt ist (ohne GPS oder Offline-Karte); leer: der Platzhalter fällt weg."
 msgstr "Used for {ort} when the place is not known (no GPS or offline map); empty: the placeholder is dropped."
+
+msgid "Begleitdateien (.gps.json) neben die Clips schreiben"
+msgstr "Write sidecar files (.gps.json) next to the clips"
+
+msgid "Schreibt in die Bibliotheksordner: GPS und Tempo aus dem Video als Datei daneben, nur wo noch keine liegt. So bleiben sie erhalten, wenn ein anderes Programm das Video neu verpackt oder schneidet."
+msgstr "Writes into the library folders: GPS and speed from the video as a file next to it, only where none exists yet. This keeps them when another program remuxes or trims the video."
+
+msgid "{n} Begleitdatei neben die Clips geschrieben"
+msgstr "{n} sidecar file written next to the clips"
+
+msgid "{n} Begleitdateien neben die Clips geschrieben"
+msgstr "{n} sidecar files written next to the clips"
+
+msgid "nur Speicherkarte"
+msgstr "memory card only"
+
+msgid "Nur Fahrten, die noch auf der eingesteckten Speicherkarte liegen und nicht in der Bibliothek."
+msgstr "Only trips that are still on the inserted memory card and not in the library."

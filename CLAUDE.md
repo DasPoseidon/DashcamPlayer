@@ -48,8 +48,9 @@ Lizenz AGPL-3.0-or-later, öffentlich. Planung: `docs/00-Ideen.md`, `docs/01-Las
   Eintrag in `crates/dp-l10n/po/en.po` – der Test `alle_texte_im_englischen_katalog` prüft das.
 - Jede automatische Funktion muss abschaltbar sein.
 - Nie in eingelesene Ordner oder auf Speicherkarten schreiben; nur in den Zwischenspeicher
-  (`~/.cache/dashcam-player/`) oder in vom Nutzer gewählte Ziele. Einzige Ausnahme: `dp-import/src/karte_schreiben.rs`
-  (Karte leeren, Begleitdateien auf die Karte) – nur nach ausdrücklichem Opt-in in den Einstellungen und auf Klick.
+  (`~/.cache/dashcam-player/`) oder in vom Nutzer gewählte Ziele. Ausnahmen, je nur nach ausdrücklichem Opt-in in den
+  Einstellungen: `dp-import/src/karte_schreiben.rs` (Karte leeren, Begleitdateien auf die Karte; auf Klick) und
+  Begleitdateien neben die Clips der Bibliotheksordner (`App::begleitdateien_schreiben`, nur wo noch keine liegt).
 - Keine echten Dashcam-Clips, Koordinaten, Kennzeichen oder persönlichen Daten committen. Testdaten in
   `testdaten/` sind synthetisch (erzeugt mit den Skripten in `dashcam-core/werkzeuge/testdaten/`).
 - Ändert sich das Format von `DateiAnalyse`, `AUSWERTER_VERSION` in `dp-bibliothek` erhöhen.

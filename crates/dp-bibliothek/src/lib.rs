@@ -175,6 +175,9 @@ pub struct Optionen {
     /// übrigen Ordner liegen ([`ERGAENZUNG_NAEHE_S`] plus Pause); Fahrten nur aus ihnen entfallen. Einzelne Aufnahmen
     /// ([`Self::einzeln`]), an die ergänzte Dateien anschließen, gehören dann zur ganzen Fahrt.
     pub ergaenzung: Vec<PathBuf>,
+    /// Ergänzende Ordner ganz einlesen (z. B. „nur Speicherkarte“): alle ihre Dateien, und Fahrten nur aus ihnen
+    /// bleiben.
+    pub ergaenzung_ganz: bool,
 }
 
 /// So weit (s, zusätzlich zur längsten Pause einer Fahrt) darf eine ergänzende Datei laut Name von einer Datei der
@@ -193,6 +196,7 @@ impl Default for Optionen {
             ohne_unterordner: Vec::new(),
             einzeln: Vec::new(),
             ergaenzung: Vec::new(),
+            ergaenzung_ganz: false,
         }
     }
 }
@@ -351,10 +355,11 @@ pub fn einlesen_abbrechbar(
         zeiten.sort_by(f64::total_cmp);
         let naehe = optionen.max_luecke_s + ERGAENZUNG_NAEHE_S;
         let nah = |p: &Path| {
-            zeit(p).is_some_and(|t| {
-                let i = zeiten.partition_point(|z| *z < t - naehe);
-                zeiten.get(i).is_some_and(|z| *z <= t + naehe)
-            })
+            optionen.ergaenzung_ganz
+                || zeit(p).is_some_and(|t| {
+                    let i = zeiten.partition_point(|z| *z < t - naehe);
+                    zeiten.get(i).is_some_and(|z| *z <= t + naehe)
+                })
         };
         let eigene: HashSet<PathBuf> = pfade
             .iter()
@@ -558,7 +563,7 @@ pub fn einlesen_abbrechbar(
         c.einordnung.merkmal.starts_with("tesla:").then(|| tesla_events.get(&c.ordner()?).cloned().flatten()).flatten()
     });
     // Fahrten nur aus ergänzten Dateien gehören nicht hierher
-    if !ergaenzt.is_empty() {
+    if !ergaenzt.is_empty() && !optionen.ergaenzung_ganz {
         bib.fahrten.retain(|f| f.spuren.iter().flat_map(|s| &s.teile).any(|t| !ist_ergaenzt(&bib.clips[t.clip])));
     }
     Some(bib)
