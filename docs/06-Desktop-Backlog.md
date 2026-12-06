@@ -176,6 +176,9 @@ Bericht wie D-13.
     es auf kleine Bildschirme (1366×768) und unter Windows mit Skalierung 125/150 %? Einrichtungsassistent: mit
     leerem Konfigurationsordner starten (Linux: `XDG_CONFIG_HOME=$(mktemp -d)`), durchklicken, „Fertig“ – kommt er beim
     nächsten Start nicht wieder? Schließen mit X – kommt er wieder? Sprache im ersten Schritt wechseln.
+25. **Ton bei anderem Tempo (neu):** Eine Fahrt mit Ton bei 0,5×, 2×, 4× und 16× abspielen: Ton hörbar, gleiche
+    Tonhöhe, ohne Knacken, bleibt synchron zum Bild (z. B. Hupe oder Blinker)? Schalter „Ton auch bei Zeitlupe und
+    schnellem Vorlauf“ aus – schweigt er dann? Nach dem Update erscheint der Assistent nur mit „Wiedergabe“.
 
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 

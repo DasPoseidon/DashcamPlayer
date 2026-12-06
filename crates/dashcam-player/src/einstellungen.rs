@@ -52,6 +52,8 @@ pub struct Einstellungen {
     /// Ton der Hauptperspektive abspielen (L-3) und Lautstärke 0–1.
     pub ton: bool,
     pub lautstaerke: f32,
+    /// Ton auch bei Zeitlupe und schnellem Vorlauf (gedehnt, gleiche Tonhöhe).
+    pub ton_bei_tempo: bool,
     /// Verschobene oder vergrößerte Perspektiven-Fenster am Raster einrasten (L-3.2).
     pub einrasten: bool,
     /// Hell, dunkel oder wie das System (Standard).
@@ -177,6 +179,7 @@ impl Default for Einstellungen {
             proxy_modus: crate::proxies::Modus::Auto,
             ton: true,
             lautstaerke: 0.8,
+            ton_bei_tempo: true,
             einrasten: true,
             erscheinungsbild: Default::default(),
             meilen: false,

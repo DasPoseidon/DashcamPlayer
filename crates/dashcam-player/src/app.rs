@@ -1050,6 +1050,8 @@ impl App {
         }
         let t_a = w.zeit();
         let (laeuft, tempo, lautstaerke) = (w.uhr.laeuft(), w.uhr.tempo(), self.einstellungen.lautstaerke);
+        // bei anderem Tempo nur, wenn eingeschaltet
+        let laeuft = laeuft && (self.einstellungen.ton_bei_tempo || (tempo - 1.0).abs() < 0.01);
         let mut zeiten: Vec<Option<f64>> = vec![Some(t_a)];
         for b in &mut vz.andere {
             let t = b.v.zeit_b(t_a);
@@ -2940,7 +2942,14 @@ impl eframe::App for App {
             w.aktualisieren(&ctx);
             // im Vergleich je Fahrt schaltbar
             let ton = self.vergleich.as_ref().map_or(self.einstellungen.ton, |v| v.ton_a);
-            w.ton_aktualisieren(ton, self.einstellungen.lautstaerke);
+            let tempo = w.uhr.tempo();
+            if self.einstellungen.ton_bei_tempo || (tempo - 1.0).abs() < 0.01 {
+                w.ton_aktualisieren(ton, self.einstellungen.lautstaerke);
+            } else {
+                // bei anderem Tempo still, das Gerät bleibt offen
+                let t = w.zeit();
+                w.ton_aktualisieren_bei(ton, self.einstellungen.lautstaerke, t, false, tempo);
+            }
             if w.uhr.laeuft() {
                 ctx.request_repaint();
             }

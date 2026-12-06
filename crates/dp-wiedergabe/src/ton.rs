@@ -1,7 +1,8 @@
 //! Ton der Hauptperspektive (Lastenheft L-3): Dekodieren über FFmpeg, Ausgabe über `cpal`.
 //!
-//! Taktgeber bleibt die [`crate::Uhr`]: Der Ton startet an ihrer Zeit, wird bei Sprüngen neu angesetzt und schweigt
-//! bei Pause, bei Tempo ≠ 1× und beim Einzelbild-Schritt. Ein eigener Faden dekodiert voraus (≈ 0,5 s); der
+//! Taktgeber bleibt die [`crate::Uhr`]: Der Ton startet an ihrer Zeit, wird bei Sprüngen und Tempowechseln neu
+//! angesetzt und schweigt bei Pause und beim Einzelbild-Schritt. Bei Tempo ≠ 1× wird er ohne Änderung der Tonhöhe
+//! gedehnt bzw. gestaucht ([`crate::dehnen`]). Ein eigener Faden dekodiert voraus (≈ 0,5 s); der
 //! Ausgabe-Callback liest aus dem Puffer und richtet sich dabei selbst an der Uhr aus (mit der vom Gerät gemeldeten
 //! Verzögerung bis zum Hören): Liegt der Ton zurück, überspringt er Proben, liegt er voraus, kommt erst Stille.
 
@@ -59,7 +60,6 @@ impl TonKette {
 }
 
 /// Gemeinsamer Puffer zwischen Dekoder-Faden und Ausgabe.
-#[derive(Default)]
 struct Puffer {
     /// Proben (verschränkt); der erste Wert gehört zur Zeit `vorn_t` (s in der Fahrt).
     proben: VecDeque<f32>,
@@ -69,6 +69,14 @@ struct Puffer {
     start: Option<(f64, Instant)>,
     /// Seit dem Start gelesene Bildpunkte (Proben je Kanal).
     gelesen: u64,
+    /// Tempo: so viele Sekunden der Fahrt je Sekunde Ausgabe.
+    tempo: f64,
+}
+
+impl Default for Puffer {
+    fn default() -> Self {
+        Self { proben: VecDeque::new(), vorn_t: 0.0, generation: 0, start: None, gelesen: 0, tempo: 1.0 }
+    }
 }
 
 /// Kleinere Abweichungen zwischen Ton und Uhr bleiben stehen (s).
@@ -80,17 +88,22 @@ impl Puffer {
     /// Gerät holt schneller ab, als es spielt), kommt erst Stille.
     fn lesen(&mut self, rate: u32, kanaele: usize, n: usize, hoerbar: Instant, mut aus: impl FnMut(usize, f32)) {
         let r = f64::from(rate);
+        let tempo = self.tempo;
         let mut stille = n;
         if let Some((t0, w0)) = self.start {
-            let soll =
-                if hoerbar >= w0 { t0 + (hoerbar - w0).as_secs_f64() } else { t0 - (w0 - hoerbar).as_secs_f64() };
+            let soll = if hoerbar >= w0 {
+                t0 + (hoerbar - w0).as_secs_f64() * tempo
+            } else {
+                t0 - (w0 - hoerbar).as_secs_f64() * tempo
+            };
             let vorhanden = self.proben.len() / kanaele;
-            let abw = self.vorn_t - soll;
+            // Abweichung in Sekunden der Ausgabe
+            let abw = (self.vorn_t - soll) / tempo;
             stille = 0;
             if vorhanden > 0 && abw < -TOLERANZ_S {
                 let weg = ((-abw * r).round() as usize).min(vorhanden);
                 self.proben.drain(..weg * kanaele);
-                self.vorn_t += weg as f64 / r;
+                self.vorn_t += weg as f64 * tempo / r;
             } else if vorhanden > 0 && abw > TOLERANZ_S {
                 stille = ((abw * r).round() as usize).min(n);
             }
@@ -102,7 +115,7 @@ impl Puffer {
                 aus(i * kanaele + k, x);
             }
             if !leer {
-                self.vorn_t += 1.0 / r;
+                self.vorn_t += tempo / r;
                 self.gelesen += 1;
             }
         }
@@ -110,7 +123,7 @@ impl Puffer {
 }
 
 enum Befehl {
-    Ab { t: f64, generation: u64 },
+    Ab { t: f64, generation: u64, tempo: f64 },
     Halt,
 }
 
@@ -125,12 +138,16 @@ pub struct Ton {
     stumm: Arc<AtomicBool>,
     /// Zuordnung Uhr ↔ Wanduhr des laufenden Abschnitts; `None` = schweigt.
     start: Option<(f64, Instant)>,
+    tempo: f64,
 }
 
 /// Wie weit der Faden vorausdekodiert (s).
 const VORRAT_S: f64 = 0.5;
 /// Weicht die Uhr um mehr als das von der erwarteten Zeit ab (Sprung), wird neu angesetzt (s).
 const SPRUNG_S: f64 = 0.25;
+/// Bei diesen Tempi gibt es Ton (darüber bzw. darunter schweigt er).
+const TEMPO_MIN: f64 = 0.2;
+const TEMPO_MAX: f64 = 16.0;
 
 impl Ton {
     /// Ausgabe für die Dateien `teile` (Pfad, Beginn in der Fahrt, Dauer). Fehler, wenn es kein Ausgabegerät gibt.
@@ -184,7 +201,7 @@ impl Ton {
             .name("ton".into())
             .spawn(move || dekodieren(TonKette { teile, rate, kanaele, aktuell: None }, empfang, pu))
             .map_err(|e| Fehler(e.to_string()))?;
-        Ok(Self { _strom: strom, puffer, befehle, rate, lautstaerke, stumm, start: None })
+        Ok(Self { _strom: strom, puffer, befehle, rate, lautstaerke, stumm, start: None, tempo: 1.0 })
     }
 
     /// Lautstärke 0–1 und Stummschaltung.
@@ -195,7 +212,15 @@ impl Ton {
 
     /// Jedes Bild aufrufen: Uhrzeit `t`, läuft die Wiedergabe, mit welchem Tempo.
     pub fn aktualisieren(&mut self, t: f64, laeuft: bool, tempo: f64) {
-        let aktiv = laeuft && (tempo - 1.0).abs() < 0.01;
+        let aktiv = laeuft && (TEMPO_MIN..=TEMPO_MAX + 1e-9).contains(&tempo);
+        // anderes Tempo: neu ansetzen (der Dekoder-Faden dehnt ab dort mit dem neuen Tempo)
+        let tempo = if (tempo - 1.0).abs() < 0.01 { 1.0 } else { tempo };
+        if aktiv && self.start.is_some() && (tempo - self.tempo).abs() > 1e-9 {
+            self.tempo = tempo;
+            self.starten(t, Instant::now());
+            return;
+        }
+        self.tempo = tempo;
         let jetzt = Instant::now();
         match (aktiv, self.start) {
             (false, Some(_)) => {
@@ -208,7 +233,7 @@ impl Ton {
             }
             (true, None) => self.starten(t, jetzt),
             (true, Some((t0, w0))) => {
-                if (t0 + (jetzt - w0).as_secs_f64() - t).abs() > SPRUNG_S {
+                if (t0 + (jetzt - w0).as_secs_f64() * tempo - t).abs() > SPRUNG_S * tempo.max(1.0) {
                     self.starten(t, jetzt);
                 }
             }
@@ -223,12 +248,13 @@ impl Ton {
                 p.proben.clear();
                 p.gelesen = 0;
                 p.start = Some((t, jetzt));
+                p.tempo = self.tempo;
                 p.generation
             }
             Err(_) => return,
         };
         self.start = Some((t, jetzt));
-        let _ = self.befehle.send(Befehl::Ab { t, generation });
+        let _ = self.befehle.send(Befehl::Ab { t, generation, tempo: self.tempo });
     }
 }
 
@@ -236,6 +262,13 @@ impl Ton {
 fn dekodieren(mut kette: TonKette, befehle: Receiver<Befehl>, puffer: Arc<Mutex<Puffer>>) {
     let vorrat = (VORRAT_S * f64::from(kette.rate)) as usize * usize::from(kette.kanaele);
     let mut generation = None;
+    let k = usize::from(kette.kanaele);
+    let r = f64::from(kette.rate);
+    // Dehnung des laufenden Abschnitts; Zeit (Fahrt) des ersten Ausgabe-Bildpunkts und Zahl der ausgegebenen
+    let mut dehner = crate::dehnen::Dehner::neu(1.0, kette.rate, k);
+    let mut basis: Option<f64> = None;
+    let mut ausgegeben = 0u64;
+    let mut tempo = 1.0;
     loop {
         // ohne laufenden Abschnitt blockierend warten, sonst nur nachsehen
         let befehl = if generation.is_none() {
@@ -255,9 +288,13 @@ fn dekodieren(mut kette: TonKette, befehle: Receiver<Befehl>, puffer: Arc<Mutex<
                 generation = None;
                 continue;
             }
-            Some(Befehl::Ab { t, generation: g }) => {
+            Some(Befehl::Ab { t, generation: g, tempo: neu }) => {
                 kette.suchen(t);
                 generation = Some(g);
+                tempo = neu;
+                dehner = crate::dehnen::Dehner::neu(tempo, kette.rate, k);
+                basis = None;
+                ausgegeben = 0;
             }
             None => {}
         }
@@ -269,14 +306,18 @@ fn dekodieren(mut kette: TonKette, befehle: Receiver<Befehl>, puffer: Arc<Mutex<
         }
         match kette.naechstes() {
             Some((t, proben)) => {
+                let t0 = *basis.get_or_insert(t);
+                dehner.hinein(&proben);
+                let aus = dehner.heraus();
                 if let Ok(mut p) = puffer.lock()
                     && p.generation == g
                 {
                     if p.proben.is_empty() {
-                        p.vorn_t = t;
+                        p.vorn_t = t0 + ausgegeben as f64 * tempo / r;
                     }
-                    p.proben.extend(proben);
+                    p.proben.extend(aus.iter());
                 }
+                ausgegeben += (aus.len() / k) as u64;
             }
             None => generation = None, // Ende der Fahrt
         }
@@ -385,6 +426,12 @@ mod tests {
         assert!(aus[..50].iter().all(|x| *x == 0.0));
         assert_eq!(aus[50], 0.0);
         assert_eq!(aus[51], 1.0);
+        // Tempo 2: 0,1 s Ausgabe zurück = 0,2 s der Fahrt; jeder Bildpunkt rückt die Fahrtzeit um 2/1000 s vor
+        let mut p = Puffer { tempo: 2.0, ..mono(9.8) };
+        let mut aus = [-1.0; 10];
+        p.lesen(1000, 1, 10, w0, |i, x| aus[i] = x);
+        assert_eq!(aus[0], 100.0);
+        assert!((p.vorn_t - 10.02).abs() < 1e-9, "{}", p.vorn_t);
         // Stereo: Bildpunkte bleiben zusammen; ohne Start nur Stille
         let mut p = Puffer { proben: [1.0, 2.0, 3.0, 4.0].into(), vorn_t: 10.0, ..Default::default() };
         let mut aus = [-1.0; 4];

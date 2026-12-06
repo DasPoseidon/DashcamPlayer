@@ -6,7 +6,7 @@ use super::*;
 
 /// Stand der Einstellungen für den Assistenten: erhöhen, wenn neue Einstellungen dazukommen, und bei den
 /// betroffenen Bereichen in [`Bereich::seit`] eintragen.
-pub const ASSISTENT_STAND: u32 = 1;
+pub const ASSISTENT_STAND: u32 = 2;
 
 /// Bereiche des Einstellungsfensters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,7 +93,11 @@ impl Bereich {
     /// Stand, mit dem der Bereich zuletzt neue Einstellungen bekam (für den Assistenten).
     /// Beispiel für Stand 2: `Bereich::Wiedergabe => 2, _ => 1`.
     fn seit(self) -> u32 {
-        1
+        match self {
+            // Ton bei anderem Tempo
+            Bereich::Wiedergabe => 2,
+            _ => 1,
+        }
     }
 
     /// Bereiche, durch die der Assistent bei Stand `stand` führt (beim ersten Start alle außer „Über“).
@@ -589,6 +593,12 @@ impl App {
                 &mut e.ton,
                 tr.t("Ton abspielen"),
                 tr.t("Ton der gewählten Perspektive; unten in der Leiste schnell ein- und ausschaltbar (Taste M)."),
+            );
+            schalter(
+                ui,
+                &mut e.ton_bei_tempo,
+                tr.t("Ton auch bei Zeitlupe und schnellem Vorlauf"),
+                tr.t("Schneller oder langsamer, aber in gleicher Tonhöhe (bis 16×)."),
             );
             ui.horizontal(|ui| {
                 ui.label(tr.t("Lautstärke"));

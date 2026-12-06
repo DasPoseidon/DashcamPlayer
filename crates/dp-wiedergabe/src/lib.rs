@@ -9,6 +9,7 @@
 //! `ffmpeg`), später MediaCodec (Android) und WebCodecs (Browser). [`Kette`] reiht die Dateien einer Perspektive
 //! (z. B. 1-Minuten-Dateien einer Fahrt) zu einem durchgehenden Strom.
 
+pub mod dehnen;
 mod dekoder;
 mod kette;
 mod strom;

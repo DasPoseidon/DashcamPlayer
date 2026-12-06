@@ -2368,3 +2368,9 @@ msgstr "Version"
 
 msgid "Schritt {n} von {m}"
 msgstr "Step {n} of {m}"
+
+msgid "Ton auch bei Zeitlupe und schnellem Vorlauf"
+msgstr "Audio also in slow motion and fast forward"
+
+msgid "Schneller oder langsamer, aber in gleicher Tonhöhe (bis 16×)."
+msgstr "Faster or slower, but at the same pitch (up to 16×)."
