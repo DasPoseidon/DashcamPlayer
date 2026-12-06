@@ -90,15 +90,18 @@ pub struct Einstellungen {
     pub assistent_stand: u32,
 }
 
-/// Ordner-Ablauf mit frei wählbaren Pfaden: gesicherte Aufnahmen von der Kamera liegen in „Ungesichert“, daraus
+/// Ordner-Ablauf mit frei wählbaren Pfaden: gesicherte Aufnahmen von der Kamera liegen in „Ungesichtet“, daraus
 /// geschnittene Clips im Ziel der Zuschnitte („Clips“), eingesendete Clips in „Eingesendet“ (je Kanal ein
 /// Unterordner). Dateien in diesen Ordnern bleiben für sich (keine Fahrten über Pausen).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Ablauf {
     /// Gesicherte Aufnahmen, die noch gesichtet und geschnitten werden.
-    pub ungesichert: Option<PathBuf>,
-    pub ungesichert_unterordner: bool,
+    /// (Früher „ungesichert“ genannt – ältere Einstellungsdateien bleiben lesbar.)
+    #[serde(alias = "ungesichert")]
+    pub ungesichtet: Option<PathBuf>,
+    #[serde(alias = "ungesichert_unterordner")]
+    pub ungesichtet_unterordner: bool,
     /// Unterordner des Clips-Ordners (Ziel der Zuschnitte) einbeziehen.
     pub clips_unterordner: bool,
     /// Eingesendete Clips, je Kanal ein Unterordner.
@@ -112,8 +115,8 @@ pub struct Ablauf {
 impl Default for Ablauf {
     fn default() -> Self {
         Self {
-            ungesichert: None,
-            ungesichert_unterordner: false,
+            ungesichtet: None,
+            ungesichtet_unterordner: false,
             clips_unterordner: false,
             eingesendet: None,
             eingesendet_unterordner: true,
@@ -146,6 +149,9 @@ pub struct Automatik {
     pub profil_erkennen: bool,
     /// Beim Durchsehen einer Speicherkarte Stellen zum Nachsichern vorschlagen (L-2.6).
     pub nachsichern_vorschlagen: bool,
+    /// Fahrten ergänzen: beim Durchsehen einer Karte mit Aufnahmen aus Bibliothek und „Ungesichtet“, in der Bibliothek
+    /// mit Aufnahmen, die noch auf einer eingesteckten Karte liegen.
+    pub fahrten_ergaenzen: bool,
     /// Nach dem Einlesen die Einblendung neuer Aufnahmen ohne Telemetrie per OCR lesen, wenn die Schrift der Kamera
     /// gelernt ist (L-6) – Standard aus, braucht Rechenzeit.
     pub ocr_beim_einlesen: bool,
@@ -215,6 +221,7 @@ impl Default for Automatik {
             ortsnamen: true,
             profil_erkennen: true,
             nachsichern_vorschlagen: true,
+            fahrten_ergaenzen: true,
             ocr_beim_einlesen: false,
             proxies_erstellen: false,
         }
@@ -227,7 +234,7 @@ impl Einstellungen {
     pub fn ablauf_regeln(&self) -> (Vec<PathBuf>, Vec<PathBuf>) {
         let a = &self.ablauf;
         let ordner = [
-            (a.ungesichert.as_ref(), a.ungesichert_unterordner),
+            (a.ungesichtet.as_ref(), a.ungesichtet_unterordner),
             (self.zuschnitt_ziel.as_ref(), a.clips_unterordner),
             (a.eingesendet.as_ref(), a.eingesendet_unterordner),
         ];
@@ -269,6 +276,15 @@ impl Einstellungen {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn alter_name_des_ordners_ungesichtet() {
+        let e: Einstellungen =
+            serde_json::from_str(r#"{"ablauf":{"ungesichert":"/a/b","ungesichert_unterordner":true}}"#).unwrap();
+        assert_eq!(e.ablauf.ungesichtet.as_deref(), Some(Path::new("/a/b")));
+        assert!(e.ablauf.ungesichtet_unterordner);
+        assert!(serde_json::to_string(&e).unwrap().contains("\"ungesichtet\""));
+    }
 
     #[test]
     fn alte_bremsschwelle_wird_angehoben() {

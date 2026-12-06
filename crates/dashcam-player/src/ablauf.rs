@@ -1,4 +1,4 @@
-//! Ordner-Ablauf: gesicherte Aufnahmen („Ungesichert“) sichten und schneiden, Clips (Ziel der Zuschnitte) aus dem
+//! Ordner-Ablauf: gesicherte Aufnahmen („Ungesichtet“) sichten und schneiden, Clips (Ziel der Zuschnitte) aus dem
 //! Player in andere Programme ziehen und danach nach „Eingesendet/<Kanal>“ verschieben. Originale und verworfene
 //! Aufnahmen gehen in den Papierkorb des Systems.
 //!
@@ -158,7 +158,7 @@ fn name(p: &Path) -> String {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Reiter {
-    Ungesichert,
+    Ungesichtet,
     Clips,
     Eingesendet,
 }
@@ -311,7 +311,7 @@ impl Fenster {
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     for (r, t) in [
-                        (Reiter::Ungesichert, tr.t("Ungesichert")),
+                        (Reiter::Ungesichtet, tr.t("Ungesichtet")),
                         (Reiter::Clips, tr.t("Clips")),
                         (Reiter::Eingesendet, tr.t("Eingesendet")),
                     ] {
@@ -348,7 +348,7 @@ impl Fenster {
                     return;
                 }
                 egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| match self.reiter {
-                    Reiter::Ungesichert => self.reiter_ungesichert(ui, tr, e, bib, darf, &mut aktionen),
+                    Reiter::Ungesichtet => self.reiter_ungesichtet(ui, tr, e, bib, darf, &mut aktionen),
                     Reiter::Clips => self.reiter_clips(ui, tr, e, darf, &mut aktionen),
                     Reiter::Eingesendet => self.reiter_eingesendet(ui, tr, e, darf),
                 });
@@ -360,7 +360,7 @@ impl Fenster {
         aktionen
     }
 
-    fn reiter_ungesichert(
+    fn reiter_ungesichtet(
         &mut self,
         ui: &mut egui::Ui,
         tr: &Uebersetzer,
@@ -369,8 +369,8 @@ impl Fenster {
         darf: bool,
         aktionen: &mut Vec<Aktion>,
     ) {
-        let Some(ordner) = e.ablauf.ungesichert.as_deref() else {
-            ui.label(RichText::new(tr.t("Kein Ordner „Ungesichert“ gewählt (Einstellungen, Ordner-Ablauf).")).weak());
+        let Some(ordner) = e.ablauf.ungesichtet.as_deref() else {
+            ui.label(RichText::new(tr.t("Kein Ordner „Ungesichtet“ gewählt (Einstellungen, Ordner-Ablauf).")).weak());
             return;
         };
         ui.label(RichText::new(ordner.display().to_string()).weak().small());
@@ -381,7 +381,7 @@ impl Fenster {
             return;
         }
         ui.label(tr.tn("{n} Aufnahme", "{n} Aufnahmen", fahrten.len()));
-        egui::Grid::new("ablauf_ungesichert").num_columns(4).striped(true).show(ui, |ui| {
+        egui::Grid::new("ablauf_ungesichtet").num_columns(4).striped(true).show(ui, |ui| {
             for i in fahrten {
                 let f = &bib.fahrten[i];
                 let d = fahrt_dateien(bib, i);

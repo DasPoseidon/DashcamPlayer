@@ -78,6 +78,8 @@ pub struct App {
     /// `None` mit `--ohne-einstellungen`: nichts lesen, nichts schreiben.
     einstellungen_pfad: Option<PathBuf>,
     einstellungen_offen: bool,
+    /// Ordner, die das letzte Einlesen ergänzt haben (eingesteckte Karten bzw. die Bibliothek).
+    ergaenzt: Vec<PathBuf>,
     /// Gewählter Bereich im Einstellungsfenster.
     einstellungen_bereich: einstellungen_seiten::Bereich,
     /// Laufender Einrichtungsassistent.
@@ -163,7 +165,7 @@ pub struct App {
     import: Option<import::Dialog>,
     /// Einsendung an Kanäle (L-14): Dialog, gemerkte Angaben, Historie.
     einsenden: Option<crate::einsenden::Dialog>,
-    /// Ordner-Ablauf: Ungesichert → Clips → Eingesendet.
+    /// Ordner-Ablauf: Ungesichtet → Clips → Eingesendet.
     ablauf: Option<crate::ablauf::Fenster>,
     gemerkt: dp_einsendung::gemerkt::Gemerkt,
     historie: dp_einsendung::Historie,
@@ -285,6 +287,7 @@ impl App {
             einstellungen,
             einstellungen_pfad,
             einstellungen_offen: false,
+            ergaenzt: Vec::new(),
             einstellungen_bereich: einstellungen_seiten::Bereich::Automatiken,
             assistent: None,
             profile_offen: start.fenster.as_deref() == Some("profile"),
@@ -769,6 +772,27 @@ impl App {
         self.lesen(vec![ordner], ctx, false);
     }
 
+    /// Ordner, die die Fahrten ergänzen (abschaltbar): beim Durchsehen einer Karte die Bibliothek samt „Ungesichtet“
+    /// (dorthin verschobene Aufnahmen fehlen sonst in der Fahrt), in der Bibliothek die eingesteckten Karten.
+    fn ergaenzung(&self, ordner: &[PathBuf]) -> Vec<PathBuf> {
+        if !self.einstellungen.automatik.fahrten_ergaenzen {
+            return Vec::new();
+        }
+        let ist_karte = |o: &Path| {
+            self.kartensuche.karten.iter().any(|k| o.starts_with(&k.pfad))
+                || self.import.as_ref().is_some_and(|d| o.starts_with(d.karte_pfad()))
+        };
+        let kandidaten: Vec<PathBuf> = if self.ist_bibliothek {
+            self.kartensuche.karten.iter().map(|k| k.pfad.clone()).collect()
+        } else if ordner.iter().all(|o| ist_karte(o)) {
+            self.bibliotheks_ordner()
+        } else {
+            Vec::new()
+        };
+        // nichts, was schon eingelesen wird (oder es enthält)
+        kandidaten.into_iter().filter(|k| !ordner.iter().any(|o| k.starts_with(o) || o.starts_with(k))).collect()
+    }
+
     /// Alle Bibliotheksordner anzeigen. `auffrischen`: Fahrt und Stelle behalten (nach Änderungen im Ordner).
     fn bibliothek_einlesen(&mut self, ctx: egui::Context, auffrischen: bool) {
         self.ordner = None;
@@ -792,13 +816,16 @@ impl App {
             ocr_ordner: crate::ocr::ordner(),
             korrekturen: self.korrekturen.alle.clone(),
             eingriffe: self.eingriffe.e.clone(),
+            ergaenzung: Vec::new(),
         }
     }
 
     fn lesen(&mut self, ordner: Vec<PathBuf>, ctx: egui::Context, auffrischen: bool) {
         let (tx, rx) = channel();
         let mit_speicher = self.einstellungen.automatik.zwischenspeicher;
-        let optionen = self.optionen();
+        let mut optionen = self.optionen();
+        optionen.ergaenzung = self.ergaenzung(&ordner);
+        self.ergaenzt = optionen.ergaenzung.clone();
         let zuschnitte: Vec<PathBuf> =
             self.zuschnitt_ordner().into_iter().filter(|z| !ordner.iter().any(|o| z.starts_with(o))).collect();
         let abbrechen = Arc::new(AtomicBool::new(false));
@@ -1380,7 +1407,7 @@ impl App {
         }
         if ui
             .add(egui::Button::new(tr.t("Ablage")).selected(self.ablauf.is_some()))
-            .on_hover_text(tr.t("Ungesichert, Clips und Eingesendet: sichten, herausziehen, ablegen"))
+            .on_hover_text(tr.t("Ungesichtet, Clips und Eingesendet: sichten, herausziehen, ablegen"))
             .clicked()
         {
             self.ablauf = if self.ablauf.is_some() { None } else { Some(crate::ablauf::Fenster::neu()) };
@@ -1844,11 +1871,11 @@ impl App {
             .collect()
     }
 
-    /// Ordner der Bibliothek samt dem Ordner „Ungesichert“ des Ablaufs.
+    /// Ordner der Bibliothek samt dem Ordner „Ungesichtet“ des Ablaufs.
     fn bibliotheks_ordner(&self) -> Vec<PathBuf> {
         let e = &self.einstellungen;
         let mut o = e.bibliotheksordner.clone();
-        if let Some(u) = e.ablauf.ungesichert.clone().filter(|u| u.is_dir() && !o.iter().any(|b| u.starts_with(b))) {
+        if let Some(u) = e.ablauf.ungesichtet.clone().filter(|u| u.is_dir() && !o.iter().any(|b| u.starts_with(b))) {
             o.push(u);
         }
         o
@@ -2925,6 +2952,14 @@ impl eframe::App for App {
                 w.suchen(t);
             }
         }
+        // Karte eingesteckt oder entfernt (bzw. erst jetzt erkannt): Fahrten neu ergänzen
+        if self.einlesen.is_none() && self.bibliothek.is_some() {
+            let ordner =
+                if self.ist_bibliothek { self.bibliotheks_ordner() } else { self.ordner.iter().cloned().collect() };
+            if !ordner.is_empty() && self.ergaenzung(&ordner) != self.ergaenzt {
+                self.neu_einlesen = true;
+            }
+        }
         if std::mem::take(&mut self.neu_einlesen) && self.einlesen.is_none() {
             self.auffrischen(&ctx);
         }
@@ -3772,10 +3807,10 @@ impl eframe::App for App {
                                     perspektiven: self.einstellungen.perspektiven.clone(),
                                 },
                             );
-                            // aus „Ungesichert“: danach die Originale auf Wunsch in den Papierkorb
+                            // aus „Ungesichtet“: danach die Originale auf Wunsch in den Papierkorb
                             let ab = &self.einstellungen.ablauf;
                             if ab.dateien_bewegen
-                                && let Some(u) = &ab.ungesichert
+                                && let Some(u) = &ab.ungesichtet
                                 && crate::ablauf::fahrt_in(bib, w.fahrt, u)
                             {
                                 d.originale = crate::ablauf::fahrt_dateien(bib, w.fahrt)

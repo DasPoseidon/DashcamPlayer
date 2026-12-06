@@ -2,17 +2,25 @@
 
 use crate::{Strasse, aus_overpass};
 use dp_bibliothek::GpsPunkt;
-use std::collections::BTreeSet;
+use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, SystemTime};
 
-/// Größe einer Abrufzelle (Grad, ~5 km).
-const ZELLE: f64 = 0.05;
+/// Größe einer Zelle (Grad, ~1 km): nur Zellen, durch die die Fahrt geht, werden geladen – früher waren es 5-km-Zellen
+/// mit allen Straßen darin, in Städten mehrere MB je Zelle.
+const ZELLE: f64 = 0.01;
+/// Rand um jede Zelle (Grad, ~40 m): Straßen knapp außerhalb, die die Zuordnung noch erreicht.
+const RAND: f64 = 0.0004;
+/// So viele Zellen höchstens in einer Abfrage.
+const JE_ABFRAGE: usize = 40;
+/// Unterordner des Zwischenspeichers (Zellen dieser Größe; je Zelle eine Overpass-Antwort mit ihren Straßen).
+const ORDNER: &str = "zellen-0.01";
 /// Zwischengespeicherte Zellen so lange nutzen.
 const MAX_ALTER: Duration = Duration::from_secs(30 * 24 * 3600);
 const DIENST: &str = "https://overpass-api.de/api/interpreter";
-/// Wartezeiten vor erneuten Versuchen einer Zelle (Overpass ist oft kurz überlastet: 429/502/504).
+/// Wartezeiten vor erneuten Versuchen (Overpass ist oft kurz überlastet: 429/502/504).
 const WIEDERHOLEN_NACH: [Duration; 3] = [Duration::from_secs(3), Duration::from_secs(10), Duration::from_secs(30)];
 
 /// Rückmeldung eines laufenden Abrufs.
@@ -29,13 +37,27 @@ pub struct Abruf {
     pub rx: Receiver<Meldung>,
 }
 
-/// Zellen, die die Spur berührt.
-fn zellen(gps: &[GpsPunkt]) -> BTreeSet<(i64, i64)> {
-    gps.iter().map(|p| ((p.lat / ZELLE).floor() as i64, (p.lon / ZELLE).floor() as i64)).collect()
+type Zelle = (i64, i64);
+
+/// Zellen, die die Spur berührt – auch die, deren Rand ein Punkt erreicht.
+fn zellen(gps: &[GpsPunkt]) -> BTreeSet<Zelle> {
+    let mut z = BTreeSet::new();
+    for p in gps {
+        for (dlat, dlon) in [(0.0, 0.0), (-RAND, 0.0), (RAND, 0.0), (0.0, -RAND), (0.0, RAND)] {
+            z.insert((((p.lat + dlat) / ZELLE).floor() as i64, ((p.lon + dlon) / ZELLE).floor() as i64));
+        }
+    }
+    z
 }
 
-fn datei(speicher: &Path, z: (i64, i64)) -> PathBuf {
-    speicher.join(format!("{}_{}.json", z.0, z.1))
+/// Rechteck einer Zelle samt Rand: (Süd, West, Nord, Ost).
+fn rechteck(z: Zelle) -> (f64, f64, f64, f64) {
+    let (s, w) = (z.0 as f64 * ZELLE, z.1 as f64 * ZELLE);
+    (s - RAND, w - RAND, s + ZELLE + RAND, w + ZELLE + RAND)
+}
+
+fn datei(speicher: &Path, z: Zelle) -> PathBuf {
+    speicher.join(ORDNER).join(format!("{}_{}.json", z.0, z.1))
 }
 
 /// Inhalt einer zwischengespeicherten Zelle und ob sie noch frisch ist (jünger als [`MAX_ALTER`]).
@@ -53,19 +75,71 @@ pub fn speicherstand(gps: &[GpsPunkt], speicher: &Path) -> (usize, usize) {
     (da, z.len())
 }
 
-fn abfrage(z: (i64, i64)) -> String {
-    let (s, w) = (z.0 as f64 * ZELLE, z.1 as f64 * ZELLE);
-    let (n, o) = (s + ZELLE, w + ZELLE);
-    let bbox = format!("({s:.4},{w:.4},{n:.4},{o:.4})");
-    format!(
-        "[out:json][timeout:60];(way[\"highway\"][\"maxspeed\"]{bbox};way[\"highway\"][\"maxspeed:forward\"]{bbox};\
-         way[\"highway\"][\"maxspeed:backward\"]{bbox};);out tags geom;"
-    )
+/// Eine Abfrage für mehrere Zellen; nebeneinanderliegende Zellen einer Reihe werden zu einem Rechteck.
+fn abfrage(zellen: &[Zelle]) -> String {
+    let mut reihen: BTreeMap<i64, Vec<i64>> = BTreeMap::new();
+    for z in zellen {
+        reihen.entry(z.0).or_default().push(z.1);
+    }
+    let mut teile = String::new();
+    for (lat, mut lons) in reihen {
+        lons.sort_unstable();
+        let mut i = 0;
+        while i < lons.len() {
+            let mut j = i;
+            while j + 1 < lons.len() && lons[j + 1] == lons[j] + 1 {
+                j += 1;
+            }
+            let (s, w, _, _) = rechteck((lat, lons[i]));
+            let (_, _, n, o) = rechteck((lat, lons[j]));
+            let bbox = format!("({s:.4},{w:.4},{n:.4},{o:.4})");
+            for k in ["maxspeed", "maxspeed:forward", "maxspeed:backward"] {
+                teile.push_str(&format!("way[\"highway\"][\"{k}\"]{bbox};"));
+            }
+            i = j + 1;
+        }
+    }
+    format!("[out:json][timeout:120];({teile});out tags geom;")
+}
+
+/// Wege einer Overpass-Antwort (Kennung → Element).
+fn wege(text: &str) -> Result<Vec<(i64, Value)>, String> {
+    let v: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    let elemente = v.get("elements").and_then(Value::as_array).ok_or("keine „elements“")?;
+    Ok(elemente
+        .iter()
+        .filter(|e| e.get("type").and_then(Value::as_str) == Some("way"))
+        .filter_map(|e| Some((e.get("id")?.as_i64()?, e.clone())))
+        .collect())
+}
+
+/// Berührt der Weg das Rechteck der Zelle (nach seinen Punkten)?
+fn beruehrt(weg: &Value, z: Zelle) -> bool {
+    let (s, w, n, o) = rechteck(z);
+    let Some(g) = weg.get("geometry").and_then(Value::as_array) else { return false };
+    let punkte: Vec<(f64, f64)> =
+        g.iter().filter_map(|p| Some((p.get("lat")?.as_f64()?, p.get("lon")?.as_f64()?))).collect();
+    let (mut ms, mut mw, mut mn, mut mo) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    for (la, lo) in &punkte {
+        (ms, mw, mn, mo) = (ms.min(*la), mw.min(*lo), mn.max(*la), mo.max(*lo));
+    }
+    !punkte.is_empty() && ms <= n && mn >= s && mw <= o && mo >= w
+}
+
+/// Antwort einer Abfrage auf ihre Zellen aufteilen (je Zelle eine Antwort im Overpass-Format).
+fn aufteilen(wege: &[(i64, Value)], zellen: &[Zelle]) -> Vec<(Zelle, String)> {
+    zellen
+        .iter()
+        .map(|z| {
+            let darin: Vec<&Value> = wege.iter().filter(|(_, w)| beruehrt(w, *z)).map(|(_, w)| w).collect();
+            (*z, serde_json::json!({ "elements": darin }).to_string())
+        })
+        .collect()
 }
 
 impl Abruf {
     /// Startet den Abruf. `speicher`: Ordner für den Zwischenspeicher; `user_agent`: Kennung der Anwendung.
-    /// `nachricht` wird nach jeder Zelle aufgerufen (Neuzeichnen anstoßen).
+    /// `nachricht` wird nach jedem Schritt aufgerufen (Neuzeichnen anstoßen).
     pub fn starten(
         gps: &[GpsPunkt],
         speicher: Option<PathBuf>,
@@ -73,87 +147,94 @@ impl Abruf {
         nachricht: impl Fn() + Send + 'static,
     ) -> Self {
         let (tx, rx) = channel();
-        let zellen: Vec<(i64, i64)> = zellen(gps).into_iter().collect();
+        let zellen: Vec<Zelle> = zellen(gps).into_iter().collect();
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .user_agent(user_agent)
-            .timeout_global(Some(Duration::from_secs(90)))
+            .timeout_global(Some(Duration::from_secs(150)))
             .tls_config(ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build())
             .build()
             .into();
         std::thread::spawn(move || {
-            let mut alle = Vec::new();
+            let n = zellen.len();
+            let mut alle: HashMap<i64, Value> = HashMap::new();
             let (mut fehlend, mut letzter_fehler) = (0, String::new());
-            // antwortet der Dienst gar nicht (Zeitüberschreitung, keine Verbindung), die übrigen Zellen nicht auch
-            // noch minutenlang versuchen – sonst stünde die Anzeige ohne Fehler lange auf „0 von n“
-            let mut dienst_aus = false;
-            let _ = tx.send(Meldung::Fortschritt(0, zellen.len()));
+            let mut fertig = 0;
+            let aufnehmen = |text: &str, alle: &mut HashMap<i64, Value>| match wege(text) {
+                Ok(w) => {
+                    alle.extend(w);
+                    true
+                }
+                Err(_) => false,
+            };
+            // erst der Zwischenspeicher; was fehlt oder alt ist, kommt in die Abfragen
+            let mut laden: Vec<(Zelle, Option<String>)> = Vec::new();
+            for z in &zellen {
+                match speicher.as_ref().and_then(|s| gespeichert(&datei(s, *z))) {
+                    Some((t, true)) if aufnehmen(&t, &mut alle) => fertig += 1,
+                    Some((t, _)) => laden.push((*z, Some(t))),
+                    None => laden.push((*z, None)),
+                }
+            }
+            let _ = tx.send(Meldung::Fortschritt(fertig, n));
             nachricht();
-            for (k, z) in zellen.iter().enumerate() {
-                let datei = speicher.as_ref().map(|s| datei(s, *z));
-                let alt = datei.as_deref().and_then(gespeichert);
-                let text = match alt {
-                    Some((t, true)) => t,
-                    // Dienst aus: ältere Fassung nehmen, sonst auslassen
-                    Some((t, false)) if dienst_aus => t,
-                    None if dienst_aus => {
-                        fehlend += 1;
-                        String::new()
-                    }
-                    alt => {
-                        let laden = || {
-                            agent
-                                .post(DIENST)
-                                .send_form([("data", abfrage(*z).as_str())])
-                                .and_then(|mut a| a.body_mut().with_config().limit(50_000_000).read_to_string())
-                        };
-                        // Einzelne Fehler nicht gleich aufgeben: bis zu dreimal mit wachsender Pause wiederholen – außer
-                        // es gibt eine ältere Fassung (z. B. offline): dann gleich diese nehmen
-                        let mut antwort = laden();
-                        for (n, pause) in WIEDERHOLEN_NACH.into_iter().enumerate() {
-                            if antwort.is_ok() || alt.is_some() || dienst_aus {
-                                break;
-                            }
-                            // überlastet (429/5xx): mehrmals; keine Antwort: nur ein zweites Mal
-                            let ueberlastet = matches!(antwort, Err(ureq::Error::StatusCode(_)));
-                            if !ueberlastet && n >= 1 {
-                                break;
-                            }
-                            std::thread::sleep(pause);
-                            antwort = laden();
+            // antwortet der Dienst gar nicht (Zeitüberschreitung, keine Verbindung), die übrigen Abfragen nicht auch
+            // noch minutenlang versuchen
+            let mut dienst_aus = false;
+            for stapel in laden.chunks(JE_ABFRAGE) {
+                let zs: Vec<Zelle> = stapel.iter().map(|(z, _)| *z).collect();
+                let mut antwort = Err(ureq::Error::ConnectionFailed);
+                if !dienst_aus {
+                    let q = abfrage(&zs);
+                    let holen = || {
+                        agent
+                            .post(DIENST)
+                            .send_form([("data", q.as_str())])
+                            .and_then(|mut a| a.body_mut().with_config().limit(200_000_000).read_to_string())
+                    };
+                    antwort = holen();
+                    // überlastet (429/5xx): bis zu dreimal mit wachsender Pause; keine Antwort: nur ein zweites Mal
+                    for (k, pause) in WIEDERHOLEN_NACH.into_iter().enumerate() {
+                        let ueberlastet = matches!(antwort, Err(ureq::Error::StatusCode(_)));
+                        if antwort.is_ok() || (!ueberlastet && k >= 1) {
+                            break;
                         }
-                        match antwort {
-                            Ok(t) => {
-                                if let Some(d) = &datei
-                                    && let Some(o) = d.parent()
-                                    && std::fs::create_dir_all(o).is_ok()
-                                {
-                                    let _ = std::fs::write(d, &t);
-                                }
-                                t
-                            }
-                            Err(_) if alt.is_some() => alt.map(|(t, _)| t).unwrap_or_default(),
-                            Err(e) => {
-                                // diese Zelle auslassen, mit den übrigen weitermachen
-                                dienst_aus |= !matches!(e, ureq::Error::StatusCode(_));
-                                (fehlend, letzter_fehler) = (fehlend + 1, e.to_string());
-                                String::new()
-                            }
-                        }
-                    }
-                };
-                if !text.is_empty() {
-                    match aus_overpass(&text) {
-                        Ok(s) => alle.extend(s),
-                        Err(e) => (fehlend, letzter_fehler) = (fehlend + 1, e),
+                        std::thread::sleep(pause);
+                        antwort = holen();
                     }
                 }
-                let _ = tx.send(Meldung::Fortschritt(k + 1, zellen.len()));
+                match antwort.map_err(|e| e.to_string()).and_then(|t| wege(&t)) {
+                    Ok(w) => {
+                        for (z, text) in aufteilen(&w, &zs) {
+                            if let Some(d) = speicher.as_ref().map(|s| datei(s, z))
+                                && let Some(o) = d.parent()
+                                && std::fs::create_dir_all(o).is_ok()
+                            {
+                                let _ = std::fs::write(&d, text);
+                            }
+                        }
+                        alle.extend(w);
+                    }
+                    Err(e) => {
+                        dienst_aus |= !e.contains("status");
+                        // ältere Fassung nehmen, sonst auslassen
+                        for (_, alt) in stapel {
+                            if !alt.as_deref().is_some_and(|t| aufnehmen(t, &mut alle)) {
+                                fehlend += 1;
+                                letzter_fehler = e.clone();
+                            }
+                        }
+                    }
+                }
+                fertig += stapel.len();
+                let _ = tx.send(Meldung::Fortschritt(fertig, n));
                 nachricht();
             }
-            let _ = tx.send(if fehlend > 0 && fehlend == zellen.len() {
+            let text = serde_json::json!({ "elements": alle.into_values().collect::<Vec<_>>() }).to_string();
+            let strassen = aus_overpass(&text).unwrap_or_default();
+            let _ = tx.send(if fehlend > 0 && fehlend == n {
                 Meldung::Fehler(letzter_fehler)
             } else {
-                Meldung::Fertig(alle, fehlend)
+                Meldung::Fertig(strassen, fehlend)
             });
             nachricht();
         });
@@ -168,12 +249,16 @@ mod tests {
     #[test]
     fn zellen_und_abfrage() {
         let g: Vec<GpsPunkt> = (0..100)
-            .map(|i| GpsPunkt { t_s: i as f64, lat: 51.49 + i as f64 * 0.0003, lon: 7.48, kmh: None, kurs: None })
+            .map(|i| GpsPunkt { t_s: i as f64, lat: 51.49 + i as f64 * 0.0003, lon: 7.485, kmh: None, kurs: None })
             .collect();
+        // 51,49 … 51,5197 bei 7,485: mit Rand die Reihen 5148–5152, Spalte 748
         let z = zellen(&g);
-        assert_eq!(z.len(), 2, "{z:?}");
-        let q = abfrage(*z.iter().next().unwrap());
-        assert!(q.contains("(51.4500,7.4500,51.5000,7.5000)"), "{q}");
+        assert_eq!(z, (5148..=5152).map(|r| (r, 748)).collect(), "{z:?}");
+        // eine Abfrage; nebeneinanderliegende Zellen einer Reihe als ein Rechteck
+        let q = abfrage(&[(5149, 748), (5149, 749), (5150, 748)]);
+        assert!(q.contains("(51.4896,7.4796,51.5004,7.5004)"), "{q}");
+        assert!(q.contains("(51.4996,7.4796,51.5104,7.4904)"), "{q}");
+        assert_eq!(q.matches("way[").count(), 6, "{q}");
         assert!(q.starts_with("[out:json]") && q.ends_with("out tags geom;"));
     }
 
@@ -182,17 +267,34 @@ mod tests {
         let d = std::env::temp_dir().join(format!("dp-tempolimit-speicher-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let g: Vec<GpsPunkt> = (0..100)
-            .map(|i| GpsPunkt { t_s: i as f64, lat: 51.49 + i as f64 * 0.0003, lon: 7.48, kmh: None, kurs: None })
+            .map(|i| GpsPunkt { t_s: i as f64, lat: 51.49 + i as f64 * 0.0003, lon: 7.485, kmh: None, kurs: None })
             .collect();
-        assert_eq!(speicherstand(&g, &d), (0, 2));
+        assert_eq!(speicherstand(&g, &d), (0, 5));
         let z = *zellen(&g).iter().next().unwrap();
+        std::fs::create_dir_all(datei(&d, z).parent().unwrap()).unwrap();
         std::fs::write(datei(&d, z), "{}").unwrap();
-        assert_eq!(speicherstand(&g, &d), (1, 2));
+        assert_eq!(speicherstand(&g, &d), (1, 5));
         // zu alt: zählt nicht als gespeichert, wird aber noch gelesen
         let f = std::fs::File::options().write(true).open(datei(&d, z)).unwrap();
         f.set_modified(SystemTime::now() - MAX_ALTER - Duration::from_secs(60)).unwrap();
-        assert_eq!(speicherstand(&g, &d), (0, 2));
+        assert_eq!(speicherstand(&g, &d), (0, 5));
         assert_eq!(gespeichert(&datei(&d, z)), Some(("{}".into(), false)));
         std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn antwort_auf_zellen_aufteilen() {
+        let antwort = r#"{"elements":[
+            {"type":"way","id":1,"tags":{"highway":"primary","maxspeed":"50"},
+             "geometry":[{"lat":51.4950,"lon":7.4850},{"lat":51.4990,"lon":7.4850}]},
+            {"type":"way","id":2,"tags":{"highway":"primary","maxspeed":"70"},
+             "geometry":[{"lat":51.4990,"lon":7.4850},{"lat":51.5050,"lon":7.4850}]}]}"#;
+        let w = wege(antwort).unwrap();
+        let teile = aufteilen(&w, &[(5149, 748), (5150, 748), (5160, 748)]);
+        let ids = |t: &str| wege(t).unwrap().into_iter().map(|(i, _)| i).collect::<Vec<_>>();
+        assert_eq!(ids(&teile[0].1), [1, 2], "Weg 2 reicht in die Zelle hinein");
+        assert_eq!(ids(&teile[1].1), [2]);
+        assert!(ids(&teile[2].1).is_empty(), "leere Zelle wird trotzdem gespeichert");
+        assert_eq!(aus_overpass(&teile[0].1).unwrap().len(), 2);
     }
 }

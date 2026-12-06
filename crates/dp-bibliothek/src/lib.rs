@@ -167,10 +167,19 @@ pub struct Optionen {
     pub eingriffe: Eingriffe,
     /// Ordner, deren Unterordner nicht mit eingelesen werden.
     pub ohne_unterordner: Vec<PathBuf>,
-    /// Ordner mit einzelnen Aufnahmen (z. B. „Ungesichert“ oder Zuschnitte): Ihre Dateien werden nicht über Pausen zu
+    /// Ordner mit einzelnen Aufnahmen (z. B. „Ungesichtet“ oder Zuschnitte): Ihre Dateien werden nicht über Pausen zu
     /// Fahrten verbunden – nur Perspektiven derselben Aufnahme und lückenlos folgende Dateien gehören zusammen.
     pub einzeln: Vec<PathBuf>,
+    /// Ordner, die die Fahrten der übrigen nur **ergänzen** – etwa die eingesteckte Speicherkarte zur Bibliothek oder
+    /// die Bibliothek samt „Ungesichtet“ zur Karte: Gelesen werden nur ihre Dateien, die zeitlich nahe an denen der
+    /// übrigen Ordner liegen ([`ERGAENZUNG_NAEHE_S`] plus Pause); Fahrten nur aus ihnen entfallen. Einzelne Aufnahmen
+    /// ([`Self::einzeln`]), an die ergänzte Dateien anschließen, gehören dann zur ganzen Fahrt.
+    pub ergaenzung: Vec<PathBuf>,
 }
+
+/// So weit (s, zusätzlich zur längsten Pause einer Fahrt) darf eine ergänzende Datei laut Name von einer Datei der
+/// übrigen Ordner entfernt beginnen – deckt die Länge einer Aufnahme ab.
+pub const ERGAENZUNG_NAEHE_S: f64 = 900.0;
 
 impl Default for Optionen {
     fn default() -> Self {
@@ -183,6 +192,7 @@ impl Default for Optionen {
             eingriffe: Eingriffe::default(),
             ohne_unterordner: Vec::new(),
             einzeln: Vec::new(),
+            ergaenzung: Vec::new(),
         }
     }
 }
@@ -329,7 +339,43 @@ pub fn einlesen_abbrechbar(
     abbrechen: &std::sync::atomic::AtomicBool,
     fortschritt: &mut dyn FnMut(usize, usize),
 ) -> Option<Bibliothek> {
-    let (pfade, nur_telemetrie, fotos) = alle_dateien_und_telemetrie(ordner, &optionen.ohne_unterordner);
+    let (mut pfade, mut nur_telemetrie, mut fotos) = alle_dateien_und_telemetrie(ordner, &optionen.ohne_unterordner);
+    // Ergänzende Ordner: nur Dateien nahe an den übrigen (Zeit aus dem Namen, ohne Auswertung)
+    let mut ergaenzt: HashSet<PathBuf> = HashSet::new();
+    if !optionen.ergaenzung.is_empty() {
+        let zeit = |p: &Path| {
+            let n = p.file_name()?.to_string_lossy();
+            aufnahme_zeit(n.trim_end_matches(dc_begleit::ENDUNG)).map(|t| t as f64)
+        };
+        let mut zeiten: Vec<f64> = pfade.iter().chain(&nur_telemetrie).filter_map(|p| zeit(p)).collect();
+        zeiten.sort_by(f64::total_cmp);
+        let naehe = optionen.max_luecke_s + ERGAENZUNG_NAEHE_S;
+        let nah = |p: &Path| {
+            zeit(p).is_some_and(|t| {
+                let i = zeiten.partition_point(|z| *z < t - naehe);
+                zeiten.get(i).is_some_and(|z| *z <= t + naehe)
+            })
+        };
+        let eigene: HashSet<PathBuf> = pfade
+            .iter()
+            .chain(&nur_telemetrie)
+            .map(|p| std::fs::canonicalize(p).unwrap_or_else(|_| p.clone()))
+            .collect();
+        let neu = |p: &PathBuf| !eigene.contains(&std::fs::canonicalize(p).unwrap_or_else(|_| p.clone()));
+        let (e_pfade, e_begleit, e_fotos) =
+            alle_dateien_und_telemetrie(&optionen.ergaenzung, &optionen.ohne_unterordner);
+        for p in e_pfade.into_iter().filter(|p| nah(p) && neu(p)) {
+            ergaenzt.insert(p.clone());
+            pfade.push(p);
+        }
+        for p in e_begleit.into_iter().filter(|p| nah(p) && neu(p)) {
+            ergaenzt.insert(p.clone());
+            nur_telemetrie.push(p);
+        }
+        fotos.extend(e_fotos);
+        fotos.sort_unstable();
+        fotos.dedup();
+    }
     let namen: Vec<String> =
         pfade.iter().map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()).collect();
     // Telemetrie nur aus einer Perspektive je Aufnahme lesen (Front, sonst die erste) – spart Zeit bei Tesla (4–6 Kameras)
@@ -486,9 +532,35 @@ pub fn einlesen_abbrechbar(
     // Foto beim Sichern (meist der Knopf an der Kamera) – gilt für alle Dateien derselben Sicherung
     fahrt::fotos_auswerten(&mut bib.clips, &fotos);
     bib.fotos = fotos;
-    bib.fahrten = fahrt::bilden(&bib.clips, &bib.fotos, optionen, |c| {
+    let ist_ergaenzt = |c: &Clip| match &c.quelle {
+        Quelle::Datei(p) | Quelle::NurTelemetrie(p) => ergaenzt.contains(p),
+        Quelle::Testbild { .. } => false,
+    };
+    // einzelne Aufnahmen, an die Dateien der anderen Seite (übrige ↔ ergänzende Ordner) anschließen: ganze Fahrt
+    let mut verbinden: HashSet<usize> = HashSet::new();
+    if !ergaenzt.is_empty() {
+        let spanne = |c: &Clip| c.start_s.map(|s| (s, s + c.analyse.dauer_s.unwrap_or(0.0)));
+        for (i, c) in bib.clips.iter().enumerate() {
+            let Some((a, e)) = spanne(c).filter(|_| fahrt::ist_einzeln(c, &optionen.einzeln)) else { continue };
+            let seite = ist_ergaenzt(c);
+            let nah = bib.clips.iter().any(|d| {
+                d.duplikat_von.is_none()
+                    && ist_ergaenzt(d) != seite
+                    && spanne(d)
+                        .is_some_and(|(da, de)| da <= e + optionen.max_luecke_s && de >= a - optionen.max_luecke_s)
+            });
+            if nah {
+                verbinden.insert(i);
+            }
+        }
+    }
+    bib.fahrten = fahrt::bilden(&bib.clips, &bib.fotos, optionen, &verbinden, |c| {
         c.einordnung.merkmal.starts_with("tesla:").then(|| tesla_events.get(&c.ordner()?).cloned().flatten()).flatten()
     });
+    // Fahrten nur aus ergänzten Dateien gehören nicht hierher
+    if !ergaenzt.is_empty() {
+        bib.fahrten.retain(|f| f.spuren.iter().flat_map(|s| &s.teile).any(|t| !ist_ergaenzt(&bib.clips[t.clip])));
+    }
     Some(bib)
 }
 

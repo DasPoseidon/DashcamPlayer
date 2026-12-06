@@ -168,6 +168,11 @@ impl Drop for Dialog {
 }
 
 impl Dialog {
+    /// Ort der Karte.
+    pub fn karte_pfad(&self) -> &std::path::Path {
+        &self.karte.pfad
+    }
+
     pub fn neu(
         karte: Karte,
         ziel: Option<PathBuf>,

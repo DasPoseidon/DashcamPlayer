@@ -2024,14 +2024,14 @@ msgstr "Hear this drive's audio"
 msgid "Ablage"
 msgstr "Workflow"
 
-msgid "Ungesichert, Clips und Eingesendet: sichten, herausziehen, ablegen"
-msgstr "Unsorted, Clips and Submitted: review, drag out, file away"
+msgid "Ungesichtet, Clips und Eingesendet: sichten, herausziehen, ablegen"
+msgstr "Unreviewed, Clips and Submitted: review, drag out, file away"
 
 msgid "Ordner-Ablauf"
 msgstr "Folder workflow"
 
-msgid "Ungesichert"
-msgstr "Unsorted"
+msgid "Ungesichtet"
+msgstr "Unreviewed"
 
 msgid "Clips"
 msgstr "Clips"
@@ -2066,8 +2066,8 @@ msgstr "Originals moved to the trash."
 msgid "Original in den Papierkorb"
 msgstr "Move original to the trash"
 
-msgid "Die Aufnahme liegt in „Ungesichert“. Was nicht mehr gebraucht wird:"
-msgstr "The recording is in “Unsorted”. What is no longer needed:"
+msgid "Die Aufnahme liegt in „Ungesichtet“. Was nicht mehr gebraucht wird:"
+msgstr "The recording is in “Unreviewed”. What is no longer needed:"
 
 msgid "In den Papierkorb …"
 msgstr "Move to trash …"
@@ -2081,8 +2081,8 @@ msgstr "Dropped. After uploading, file them as submitted:"
 msgid "Herausziehen nicht möglich – den Clip im Dateimanager zeigen"
 msgstr "Dragging out is not possible – show the clip in the file manager"
 
-msgid "Kein Ordner „Ungesichert“ gewählt (Einstellungen, Ordner-Ablauf)."
-msgstr "No “Unsorted” folder chosen (Settings, Folder workflow)."
+msgid "Kein Ordner „Ungesichtet“ gewählt (Einstellungen, Ordner-Ablauf)."
+msgstr "No “Unreviewed” folder chosen (Settings, Folder workflow)."
 
 msgid "Keine Aufnahmen – alles gesichtet."
 msgstr "No recordings – everything reviewed."
@@ -2222,8 +2222,8 @@ msgstr "Language, light or dark appearance and units – independent of each oth
 msgid "Wie Videos dekodiert und die Perspektiven angeordnet werden."
 msgstr "How videos are decoded and the views are arranged."
 
-msgid "Wo deine Aufnahmen liegen und wie sie von „Ungesichert“ über „Clips“ nach „Eingesendet“ wandern."
-msgstr "Where your recordings live and how they move from “Unsorted” via “Clips” to “Submitted”."
+msgid "Wo deine Aufnahmen liegen und wie sie von „Ungesichtet“ über „Clips“ nach „Eingesendet“ wandern."
+msgstr "Where your recordings live and how they move from “Unreviewed” via “Clips” to “Submitted”."
 
 msgid "Was beim Import von der Speicherkarte geschieht. Auf die Karte geschrieben wird nur, was du hier ausdrücklich erlaubst."
 msgstr "What happens when importing from the memory card. Only what you explicitly allow here is written to the card."
@@ -2330,8 +2330,8 @@ msgstr "All folders are read together as the library; the player never writes in
 msgid "Clips erscheinen in der Fahrtenliste neben der Originalfahrt."
 msgstr "Clips appear in the trip list next to the original trip."
 
-msgid "Gesicherte Aufnahmen in „Ungesichert“ sichten und schneiden, Clips herausziehen und nach dem Einsenden je Kanal ablegen. Dateien dieser Ordner bleiben für sich (keine Fahrten über Pausen)."
-msgstr "Review and cut saved recordings in “Unsorted”, drag clips out and file them per channel after submitting. Files in these folders stay separate (no trips across pauses)."
+msgid "Gesicherte Aufnahmen in „Ungesichtet“ sichten und schneiden, Clips herausziehen und nach dem Einsenden je Kanal ablegen. Dateien dieser Ordner bleiben für sich (keine Fahrten über Pausen)."
+msgstr "Review and cut saved recordings in “Unreviewed”, drag clips out and file them per channel after submitting. Files in these folders stay separate (no trips across pauses)."
 
 msgid "Nur auf Klick und nach Rückfrage: Clips nach „Eingesendet“ verschieben, Originale nach dem Schneiden und verworfene Aufnahmen in den Papierkorb legen."
 msgstr "Only on click and after confirmation: move clips to “Submitted”, move originals after cutting and discarded recordings to the trash."
@@ -2383,3 +2383,9 @@ msgstr "{n} dashcam beeps – probably saved"
 
 msgid "Piepton der Dashcam (Zeitpunkt der Sicherung)"
 msgstr "Dashcam beep (moment of saving)"
+
+msgid "Fahrten über Karte und Bibliothek hinweg ganz abspielen"
+msgstr "Play whole trips across memory card and library"
+
+msgid "Beim Durchsehen der Karte kommen Aufnahmen aus Bibliothek und „Ungesichtet“ dazu, die nicht mehr auf der Karte liegen; in der Bibliothek die Aufnahmen, die noch auf einer eingesteckten Karte liegen. Es wird nur gelesen."
+msgstr "When browsing the card, recordings from the library and “Unreviewed” that are no longer on the card are added; in the library, recordings still on an inserted card. Read only."

@@ -6,7 +6,7 @@ use super::*;
 
 /// Stand der Einstellungen für den Assistenten: erhöhen, wenn neue Einstellungen dazukommen, und bei den
 /// betroffenen Bereichen in [`Bereich::seit`] eintragen.
-pub const ASSISTENT_STAND: u32 = 2;
+pub const ASSISTENT_STAND: u32 = 3;
 
 /// Bereiche des Einstellungsfensters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,7 +74,7 @@ impl Bereich {
             }
             Bereich::Wiedergabe => "Wie Videos dekodiert und die Perspektiven angeordnet werden.",
             Bereich::Bibliothek => {
-                "Wo deine Aufnahmen liegen und wie sie von „Ungesichert“ über „Clips“ nach „Eingesendet“ wandern."
+                "Wo deine Aufnahmen liegen und wie sie von „Ungesichtet“ über „Clips“ nach „Eingesendet“ wandern."
             }
             Bereich::Speicherkarte => {
                 "Was beim Import von der Speicherkarte geschieht. Auf die Karte geschrieben wird nur, was du hier ausdrücklich erlaubst."
@@ -96,6 +96,8 @@ impl Bereich {
         match self {
             // Ton bei anderem Tempo
             Bereich::Wiedergabe => 2,
+            // Fahrten mit Aufnahmen von Karte bzw. Bibliothek ergänzen
+            Bereich::Automatiken => 3,
             _ => 1,
         }
     }
@@ -484,6 +486,12 @@ impl App {
                 tr.t("Beim Durchsehen einer Speicherkarte Stellen zum Nachsichern vorschlagen"),
                 tr.t("Sucht in der Telemetrie der Karte nach starkem Bremsen, Ausweichen und G-Spitzen."),
             );
+            schalter(
+                ui,
+                &mut a.fahrten_ergaenzen,
+                tr.t("Fahrten über Karte und Bibliothek hinweg ganz abspielen"),
+                tr.t("Beim Durchsehen der Karte kommen Aufnahmen aus Bibliothek und „Ungesichtet“ dazu, die nicht mehr auf der Karte liegen; in der Bibliothek die Aufnahmen, die noch auf einer eingesteckten Karte liegen. Es wird nur gelesen."),
+            );
         });
         gruppe(ui, tr.t("Wiedergabe"), |ui| {
             schalter(ui, &mut a.sofort_abspielen, tr.t("Fahrt nach Auswahl sofort abspielen"), "");
@@ -685,12 +693,12 @@ impl App {
             );
         });
         gruppe(ui, tr.t("Ordner-Ablauf"), |ui| {
-            hinweis(ui, tr.t("Gesicherte Aufnahmen in „Ungesichert“ sichten und schneiden, Clips herausziehen und nach dem Einsenden je Kanal ablegen. Dateien dieser Ordner bleiben für sich (keine Fahrten über Pausen)."));
+            hinweis(ui, tr.t("Gesicherte Aufnahmen in „Ungesichtet“ sichten und schneiden, Clips herausziehen und nach dem Einsenden je Kanal ablegen. Dateien dieser Ordner bleiben für sich (keine Fahrten über Pausen)."));
             ui.add_space(4.0);
             let a = &mut e.ablauf;
             egui::Grid::new("ablauf_ordner").num_columns(3).spacing([10.0, 8.0]).show(ui, |ui| {
                 for (titel, pfad, unter) in [
-                    (tr.t("Ungesichert"), &mut a.ungesichert, &mut a.ungesichert_unterordner),
+                    (tr.t("Ungesichtet"), &mut a.ungesichtet, &mut a.ungesichtet_unterordner),
                     (tr.t("Clips"), &mut e.zuschnitt_ziel, &mut a.clips_unterordner),
                     (tr.t("Eingesendet"), &mut a.eingesendet, &mut a.eingesendet_unterordner),
                 ] {

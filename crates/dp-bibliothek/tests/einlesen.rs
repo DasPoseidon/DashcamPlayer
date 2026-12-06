@@ -388,3 +388,51 @@ fn ordner_mit_einzelnen_aufnahmen() {
     // Perspektiven derselben Aufnahme bleiben zusammen
     assert_eq!(b.fahrten[0].spuren.len(), 2);
 }
+
+#[test]
+fn ergaenzung_aus_karte_und_ungesichtet() {
+    // „Ungesichtet“ mit einer gesicherten Aufnahme; auf der Karte die ungesicherten davor und danach, dieselbe
+    // gesicherte noch einmal und eine Aufnahme Stunden später
+    let u = ordner("ergaenzung-ungesichtet");
+    let k = ordner("ergaenzung-karte");
+    let kopie = |ziel: &std::path::Path| std::fs::copy(testdatei("novatek_a119s.mp4"), ziel).unwrap();
+    kopie(&u.join("20260314_093000_0002_E_A.MP4"));
+    for name in [
+        "20260314_092655_0001_N_A.MP4",
+        "20260314_093000_0002_E_A.MP4",
+        "20260314_093300_0003_N_A.MP4",
+        "20260314_120000_0009_N_A.MP4",
+    ] {
+        kopie(&k.join(name));
+    }
+    // Bibliothek: die Karte ergänzt die Fahrt – ohne die Kopie und ohne die ferne Aufnahme
+    let optionen = Optionen { einzeln: vec![u.clone()], ergaenzung: vec![k.clone()], ..Optionen::default() };
+    let b = einlesen(&u, None, &optionen, &mut |_, _| {});
+    assert!(!b.clips.iter().any(|c| c.name.contains("120000")), "ferne Aufnahme nicht gelesen");
+    assert_eq!(b.fahrten.len(), 1, "{:?}", b.fahrten.iter().map(|f| f.start_s).collect::<Vec<_>>());
+    let teile: Vec<&str> =
+        b.fahrten[0].spuren.iter().flat_map(|s| &s.teile).map(|t| b.clips[t.clip].name.as_str()).collect();
+    assert_eq!(teile.len(), 3, "{teile:?}");
+    let erste = b.fahrten[0].spuren[0].teile.iter().map(|t| &b.clips[t.clip].quelle).collect::<Vec<_>>();
+    assert!(
+        erste.iter().any(|q| matches!(q, dp_bibliothek::Quelle::Datei(p) if p.starts_with(&u))),
+        "die gesicherte Aufnahme kommt aus „Ungesichtet“"
+    );
+    // ohne Ergänzung bleibt sie für sich
+    let allein = einlesen(&u, None, &Optionen { einzeln: vec![u.clone()], ..Optionen::default() }, &mut |_, _| {});
+    assert_eq!(allein.fahrten[0].spuren[0].teile.len(), 1);
+
+    // Karte ohne die gesicherte Aufnahme (schon nach „Ungesichtet“ verschoben): die Fahrt der Karte bekommt sie zurück
+    std::fs::remove_file(k.join("20260314_093000_0002_E_A.MP4")).unwrap();
+    let optionen = Optionen { einzeln: vec![u.clone()], ergaenzung: vec![u.clone()], ..Optionen::default() };
+    let b = einlesen(&k, None, &optionen, &mut |_, _| {});
+    assert_eq!(b.fahrten.len(), 2, "die Fahrt am Vormittag und die ferne Aufnahme");
+    let teile: Vec<&str> =
+        b.fahrten[0].spuren.iter().flat_map(|s| &s.teile).map(|t| b.clips[t.clip].name.as_str()).collect();
+    assert_eq!(teile, ["20260314_092655_0001_N_A.MP4", "20260314_093000_0002_E_A.MP4", "20260314_093300_0003_N_A.MP4"]);
+    // „Ungesichtet“ ohne Anschluss an die Karte: keine eigene Fahrt
+    let leer = ordner("ergaenzung-leer");
+    kopie(&leer.join("20250101_080000_0001_N_A.MP4"));
+    let b = einlesen(&leer, None, &optionen, &mut |_, _| {});
+    assert_eq!(b.fahrten.len(), 1);
+}

@@ -395,7 +395,7 @@ impl Dialog {
         self.offen = offen;
     }
 
-    /// Nach dem Schneiden: Originale (aus „Ungesichert“) auf Wunsch in den Papierkorb – je Datei wählbar, mit
+    /// Nach dem Schneiden: Originale (aus „Ungesichtet“) auf Wunsch in den Papierkorb – je Datei wählbar, mit
     /// Rückfrage.
     fn originale_zeigen(&mut self, ui: &mut egui::Ui, tr: &Uebersetzer) {
         if self.originale.is_empty() || self.lauf.is_some() || self.ergebnisse.is_empty() {
@@ -410,7 +410,7 @@ impl Dialog {
         ui.separator();
         ui.label(RichText::new(tr.t("Original in den Papierkorb")).strong());
         ui.label(
-            RichText::new(tr.t("Die Aufnahme liegt in „Ungesichert“. Was nicht mehr gebraucht wird:")).weak().small(),
+            RichText::new(tr.t("Die Aufnahme liegt in „Ungesichtet“. Was nicht mehr gebraucht wird:")).weak().small(),
         );
         for (r, p, g) in &mut self.originale {
             let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();

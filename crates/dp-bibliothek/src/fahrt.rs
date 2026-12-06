@@ -110,7 +110,7 @@ fn foto_in(fotos: &[i64], von: f64, bis: f64) -> Option<f64> {
 }
 
 /// Liegt der Clip in einem Ordner mit einzelnen Aufnahmen ([`crate::Optionen::einzeln`])?
-fn ist_einzeln(c: &Clip, einzeln: &[std::path::PathBuf]) -> bool {
+pub(crate) fn ist_einzeln(c: &Clip, einzeln: &[std::path::PathBuf]) -> bool {
     match &c.quelle {
         crate::Quelle::Datei(p) | crate::Quelle::NurTelemetrie(p) => einzeln.iter().any(|o| p.starts_with(o)),
         crate::Quelle::Testbild { .. } => false,
@@ -121,6 +121,7 @@ pub(crate) fn bilden(
     clips: &[Clip],
     fotos: &[i64],
     optionen: &crate::Optionen,
+    verbinden: &std::collections::HashSet<usize>,
     tesla_event: impl Fn(&Clip) -> Option<TeslaEreignis>,
 ) -> Vec<Fahrt> {
     let (schwellen, eingriffe) = (&optionen.schwellen, &optionen.eingriffe);
@@ -129,7 +130,12 @@ pub(crate) fn bilden(
         // Duplikate (dieselbe Aufnahme an anderem Ort) nicht doppelt in die Fahrten
         let Some(start_s) = c.start_s.filter(|_| c.duplikat_von.is_none()) else { continue };
         let clip = fahrten::Clip { id: i, start_s, dauer_s: c.analyse.dauer_s.unwrap_or(0.0) };
-        if ist_einzeln(c, &optionen.einzeln) { einzeln.push(clip) } else { verbunden.push(clip) }
+        // `verbinden`: einzelne Aufnahme, an die ergänzte Dateien anschließen – gehört zur ganzen Fahrt
+        if ist_einzeln(c, &optionen.einzeln) && !verbinden.contains(&i) {
+            einzeln.push(clip)
+        } else {
+            verbunden.push(clip)
+        }
     }
     let mut gruppen = fahrten::bilden_mit(&verbunden, optionen.max_luecke_s, eingriffe);
     // Einzelne Aufnahmen: nur was lückenlos folgt (eine Sicherung über mehrere Dateien), nicht über Pausen

@@ -161,11 +161,11 @@ Bericht wie D-13.
 20. **Eine Sicherung = ein Ereignis (Vantrue):** Ordner mit Vantrue-Aufnahmen, einmal manuell gesichert: Steht in der
     Fahrt nur noch **ein** „Gesichert: manuell“ (zur Zeit des Fotos) statt „G-Sensor“ und 30 s später „manuell“?
     Eine echte G-Sensor-Sicherung (Klopfen) ohne Foto: „Grund unbekannt“ (der Ordner `Event` verrät ihn nicht).
-21. **Ordner-Ablauf (neu):** Einstellungen → „Ordner-Ablauf“: „Ungesichert“, „Clips“ und „Eingesendet“ wählen,
-    „Verschieben und Papierkorb … erlauben“ einschalten. Liegen die Aufnahmen in „Ungesichert“ jetzt einzeln (nicht mehr
+21. **Ordner-Ablauf (neu):** Einstellungen → „Ordner-Ablauf“: „Ungesichtet“, „Clips“ und „Eingesendet“ wählen,
+    „Verschieben und Papierkorb … erlauben“ einschalten. Liegen die Aufnahmen in „Ungesichtet“ jetzt einzeln (nicht mehr
     über Pausen zu einer Fahrt verbunden)? Eine schneiden (Feld „Freier Text“, ggf. „{text} anhängen“), danach im
     Zuschnitt-Dialog „Original in den Papierkorb“ – landen die Dateien im Papierkorb des Systems und lassen sich
-    zurückholen? Eine andere über „Ablage“ → „Ungesichert“ → „Verwerfen …“.
+    zurückholen? Eine andere über „Ablage“ → „Ungesichtet“ → „Verwerfen …“.
 22. **Herausziehen (neu):** „Ablage“ → „Clips“ → Clips wählen → „Herausziehen“. Linux: Es öffnet sich ein kleines
     Fenster „Clips herausziehen“ – von dort in ein Upload-Feld im Browser (Firefox und Chromium) und in den Dateimanager
     ziehen. Klappt das unter Wayland und unter X11? Windows: direkt mit gedrückter Maus vom Knopf „Herausziehen“ ins
@@ -182,6 +182,13 @@ Bericht wie D-13.
 26. **Piepton der Dashcam (neu):** Gesicherte Aufnahmen (Knopf und G-Sensor, je Kamera) mit „Interessante Stellen
     vorschlagen“ öffnen: Erscheint „Piepton der Dashcam – vermutlich gesichert“ genau am Piep? Falsche Treffer
     (Blinker, Musik, Warnton des Autos)? Tonhöhe und Länge des Pieps je Kamera notieren (für die Schwellen).
+27. **Fahrten über Karte und Bibliothek (neu):** Gesicherte Aufnahmen nach „Ungesichtet“ verschieben, Karte eingesteckt
+    lassen. Bibliothek: Erscheint die ganze Fahrt mit den ungesicherten Aufnahmen der Karte davor und danach? Karte
+    durchsehen: Sind die verschobenen Aufnahmen wieder Teil der Fahrt? Karte ziehen – wird neu eingelesen, ohne Fehler?
+    Wie lange dauert das Ergänzen bei einer vollen Karte?
+28. **Tempolimits schneller (neu):** Tempolimits für eine längere Fahrt (Stadt und Land) abrufen: Wie lange dauert es
+    jetzt (vorher „absurd langsam“)? Stimmen die Limits weiterhin, auch an Zellgrenzen? Zwischenspeicher liegt jetzt
+    unter `~/.cache/dashcam-player/tempolimits/zellen-0.01/`.
 
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 
