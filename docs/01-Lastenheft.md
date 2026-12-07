@@ -205,6 +205,10 @@ gesichert hat, lässt sich auf der Karte durchsehen und **nachsichern**.*
 - L-10.2 Anzeige der Unterschiede: Tempo an derselben Stelle, Zeitdifferenz laufend.
 - L-10.3 Einstieg aus „Was war hier?" (L-9) oder aus zwei markierten Fahrten.
 - L-10.4 Ohne Video auf einer Seite wird nur die Telemetrie verglichen (Tempo, Zeitdifferenz, Karte).
+- L-10.5 Während des Vergleichs läuft das Video **nur im Vergleich** (die Hauptansicht zeigt dann kein Video).
+  Außer dem Frontbild lassen sich weitere Perspektiven je Fahrt zuschalten.
+- L-10.6 Der **gemeinsame Startpunkt** (ab dem Zeitdifferenz und Strecke zählen) lässt sich an der jetzigen Stelle
+  selbst setzen.
 
 ### L-11 Gefahren vs. erlaubt
 - L-11.1 Anzeige des **zulässigen Tempos** neben dem gefahrenen (Schild im HUD, Linie im Tempodiagramm).

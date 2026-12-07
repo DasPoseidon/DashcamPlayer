@@ -61,6 +61,8 @@ pub struct Perspektive {
     pub zeitversatz: f64,
     /// Zeigt gerade den Proxy statt des Originals (L-3.6).
     pub proxy: bool,
+    /// Ruht: wird nicht gezeigt und nicht dekodiert (z. B. im Vergleich nicht gewählt).
+    pub ruht: bool,
     quellen: Quellen,
 }
 
@@ -193,6 +195,7 @@ impl Wiedergabe {
                     versatz: egui::Vec2::ZERO,
                     zeitversatz: 0.0,
                     proxy: false,
+                    ruht: false,
                     quellen,
                 })
             })
@@ -265,7 +268,7 @@ impl Wiedergabe {
                     Modus::Proxy => true,
                     Modus::Auto => laeuft && hoch && fokus != Some(i),
                 };
-            if soll == p.proxy {
+            if soll == p.proxy || p.ruht {
                 continue;
             }
             p.proxy = soll;
@@ -277,14 +280,28 @@ impl Wiedergabe {
         }
     }
 
-    /// Nur das Frontbild dekodieren (weitere Fahrten im Vergleich zeigen nur dieses); der Ton bleibt wählbar.
-    pub fn nur_front(&mut self) {
-        let k = self.perspektiven.iter().position(|p| p.rolle == Rolle::Front).unwrap_or(0);
-        let mut i = 0;
-        self.perspektiven.retain(|_| {
-            i += 1;
-            i - 1 == k
-        });
+    /// Nur diese Perspektiven dekodieren (`None`: alle) – das Frontbild (bzw. ohne Front das erste) immer. Die übrigen
+    /// ruhen: ihr Strom endet, beim Wiederaufnehmen startet er an der jetzigen Stelle neu. Der Ton bleibt wählbar.
+    pub fn nur_rollen(&mut self, rollen: Option<&[Rolle]>) {
+        let haupt = self.perspektiven.iter().position(|p| p.rolle == Rolle::Front).unwrap_or(0);
+        let t = self.zeit();
+        for (i, p) in self.perspektiven.iter_mut().enumerate() {
+            let an = i == haupt || rollen.is_none_or(|r| r.contains(&p.rolle));
+            if an != p.ruht {
+                continue;
+            }
+            p.ruht = !an;
+            if an {
+                p.strom = strom_starten(&p.quellen, p.proxy, self.hardware, self.max_breite);
+                if let Ok(s) = &mut p.strom {
+                    s.suchen((t - p.zeitversatz).max(0.0));
+                }
+            } else {
+                p.strom = Err(dp_wiedergabe::Fehler("ruht".into()));
+                p.textur = None;
+            }
+            p.gezeigt = -1.0;
+        }
     }
 
     /// Andere Auflösung: die Ströme der Originale neu starten (an derselben Stelle).
@@ -296,7 +313,7 @@ impl Wiedergabe {
         self.max_breite = max;
         let t = self.zeit();
         for p in &mut self.perspektiven {
-            if p.proxy {
+            if p.proxy || p.ruht {
                 continue;
             }
             p.strom = strom_starten(&p.quellen, false, self.hardware, max);

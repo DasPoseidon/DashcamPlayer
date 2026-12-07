@@ -2483,3 +2483,24 @@ msgstr "The camera's beep is usually so loud that it clips (close to 0 dBFS). In
 
 msgid "Bremsen, Ausweichen, G-Spitzen, Tempoüberschreitung, Hupe und Piepton der Dashcam – einzeln wählbar."
 msgstr "Braking, swerving, g-force peaks, speeding, horn and dashcam beep – each selectable."
+
+msgid "Weitere Perspektiven"
+msgstr "More views"
+
+msgid "Unter jeder Fahrt zusätzlich zeigen – braucht mehr Rechenzeit."
+msgstr "Also show below each drive – needs more computing time."
+
+msgid "Das Video läuft im Fenster „Durchfahrten vergleichen“."
+msgstr "The video is playing in the “Compare passes” window."
+
+msgid "Zeitabstand zur ersten Fahrt: so viel länger bzw. kürzer hat diese Fahrt vom gemeinsamen Punkt bis hierher gebraucht."
+msgstr "Time gap to the first drive: how much longer or shorter this drive took from the common point to here."
+
+msgid "Vergleich beenden"
+msgstr "End comparison"
+
+msgid "Hier als Startpunkt"
+msgstr "Start point here"
+
+msgid "Die jetzige Stelle wird der gemeinsame Punkt: Zeitabstände und Strecke zählen ab hier. Fahrten, die hier nicht vorbeikommen, fallen heraus."
+msgstr "The current position becomes the common point: time gaps and distance count from here. Drives that don't pass here are dropped."

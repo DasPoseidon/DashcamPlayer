@@ -239,6 +239,10 @@ Bericht wie D-13.
     den Bericht)? Die ersten Fahrten nach dem Update werten den Ton einmal neu aus.
 42. **Diagramme ziehen (neu):** Diagramme Tempo und G-Kraft einschalten, am Strich über einem Diagramm nach oben
     ziehen: wird es höher, bleibt die Höhe nach einem Neustart, setzt ein Doppelklick sie zurück?
+43. **Vergleich (geändert):** Zwei echte Durchfahrten vergleichen. Zeigt die Hauptansicht nur den Hinweis (kein Video,
+    Last spürbar geringer als vorher)? „Weitere Perspektiven“ → Heck: erscheint es klein unter jeder Fahrt und läuft
+    synchron? „Hier als Startpunkt“ an einer Ampel: stehen die Zeitabstände dort auf 0,0 s und zählen ab dort? Nach
+    „Vergleich beenden“: sind die Perspektiven in der Hauptansicht wieder da?
 
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 

@@ -1147,10 +1147,22 @@ impl App {
         }
         let t_a = w.zeit();
         let (laeuft, tempo, lautstaerke) = (w.uhr.laeuft(), w.uhr.tempo(), self.einstellungen.lautstaerke);
+        // weitere Perspektiven: welche es in einer der Fahrten gibt und welche gewählt sind
+        let namen = self.einstellungen.vergleich_perspektiven.clone();
+        let eigene_namen = self.einstellungen.perspektiven.clone();
+        let mut extra: Vec<Rolle> = Vec::new();
+        for p in w.perspektiven.iter().chain(vz.andere.iter().flat_map(|b| b.w.perspektiven.iter())) {
+            if p.rolle != Rolle::Front && !extra.contains(&p.rolle) {
+                extra.push(p.rolle);
+            }
+        }
+        let gewaehlt: Vec<Rolle> = extra.iter().copied().filter(|r| namen.iter().any(|n| n == r.name())).collect();
+        let mut namen_neu: Option<Vec<String>> = None;
         // bei anderem Tempo nur, wenn eingeschaltet
         let laeuft = laeuft && (self.einstellungen.ton_bei_tempo || (tempo - 1.0).abs() < 0.01);
         let mut zeiten: Vec<Option<f64>> = vec![Some(t_a)];
         for b in &mut vz.andere {
+            b.w.nur_rollen(Some(&gewaehlt));
             let t = b.v.zeit_b(t_a);
             b.t = t;
             if let Some(tb) = t {
@@ -1173,6 +1185,7 @@ impl App {
         let mut sprung = None;
         let mut umschalten = false;
         let mut leiten: Option<usize> = None;
+        let mut start_hier = false;
         let spalten = if zeiten.len() > 2 { 2 } else { zeiten.len() };
         let mut offen = true;
         egui::Window::new(tr.t("Durchfahrten vergleichen"))
@@ -1182,6 +1195,26 @@ impl App {
             .default_pos(ctx.content_rect().center())
             .default_size(vec2(900.0, if zeiten.len() > 2 { 640.0 } else { 360.0 }))
             .show(ctx, |ui| {
+                if !extra.is_empty() {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(tr.t("Weitere Perspektiven"));
+                        for r in &extra {
+                            let mut an = gewaehlt.contains(r);
+                            if ui
+                                .toggle_value(&mut an, texte::rolle(tr, *r, &eigene_namen))
+                                .on_hover_text(tr.t("Unter jeder Fahrt zusätzlich zeigen – braucht mehr Rechenzeit."))
+                                .changed()
+                            {
+                                let mut n = namen.clone();
+                                n.retain(|x| x != r.name());
+                                if an {
+                                    n.push(r.name().to_owned());
+                                }
+                                namen_neu = Some(n);
+                            }
+                        }
+                    });
+                }
                 let breite = (ui.available_width() - 8.0 * (spalten as f32 - 1.0)) / spalten as f32;
                 let hoehe = breite * 9.0 / 16.0;
                 let kacheln: Vec<(usize, Option<f64>, &Wiedergabe, Option<f64>)> =
@@ -1229,6 +1262,33 @@ impl App {
                                 let (platz, klick) = ui.allocate_exact_size(vec2(breite, hoehe), egui::Sense::click());
                                 umschalten |= klick.clicked();
                                 bild_in(ui, platz, front(w2));
+                                // weitere Perspektiven klein darunter
+                                if !gewaehlt.is_empty() {
+                                    let k = gewaehlt.len() as f32;
+                                    let bb = ((breite - 4.0 * (k - 1.0)) / k).min(breite / 2.0);
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 4.0;
+                                        for r in &gewaehlt {
+                                            let (klein, klick) =
+                                                ui.allocate_exact_size(vec2(bb, bb * 9.0 / 16.0), egui::Sense::click());
+                                            umschalten |= klick.clicked();
+                                            let p = w2.perspektiven.iter().find(|p| p.rolle == *r && !p.ruht);
+                                            bild_in(ui, klein, p);
+                                            let text = if p.is_some() {
+                                                texte::rolle(tr, *r, &eigene_namen)
+                                            } else {
+                                                format!("{} –", texte::rolle(tr, *r, &eigene_namen))
+                                            };
+                                            ui.painter_at(klein).text(
+                                                klein.left_top() + vec2(4.0, 2.0),
+                                                egui::Align2::LEFT_TOP,
+                                                text,
+                                                egui::FontId::proportional(11.0),
+                                                Color32::from_gray(220),
+                                            );
+                                        }
+                                    });
+                                }
                                 if front(w2).is_none() {
                                     ui.painter_at(platz).text(
                                         platz.center(),
@@ -1253,7 +1313,10 @@ impl App {
                                             RichText::new(text)
                                                 .strong()
                                                 .color(crate::farben::fb(ui, if d >= 0.0 { ROT } else { GRUEN })),
-                                        );
+                                        )
+                                        .on_hover_text(tr.t(
+                                            "Zeitabstand zur ersten Fahrt: so viel länger bzw. kürzer hat diese Fahrt vom gemeinsamen Punkt bis hierher gebraucht.",
+                                        ));
                                     }
                                     if !erste
                                         && t.is_some()
@@ -1272,9 +1335,19 @@ impl App {
                     });
                 }
                 let jetzt = vz.andere.first().and_then(|b| b.v.strecke(t_a));
-                if let Some(s) = jetzt {
-                    ui.label(RichText::new(tr.tf("{m} m ab dem gemeinsamen Punkt", &[("m", tr.zahl(s, 0))])).weak());
-                }
+                ui.horizontal(|ui| {
+                    if let Some(s) = jetzt {
+                        ui.label(
+                            RichText::new(tr.tf("{m} m ab dem gemeinsamen Punkt", &[("m", tr.zahl(s, 0))])).weak(),
+                        );
+                    }
+                    start_hier = ui
+                        .add_enabled(zeiten[1..].iter().any(Option::is_some), egui::Button::new(tr.t("Hier als Startpunkt")))
+                        .on_hover_text(tr.t(
+                            "Die jetzige Stelle wird der gemeinsame Punkt: Zeitabstände und Strecke zählen ab hier. Fahrten, die hier nicht vorbeikommen, fallen heraus.",
+                        ))
+                        .clicked();
+                });
                 // Tempo über der Strecke (L-10.2): Klick springt an die Stelle
                 let kurven: Vec<(&[(f64, f64)], Color32)> = std::iter::once((&vz.kurve_a[..], crate::karte::BLAU))
                     .chain(
@@ -1318,6 +1391,32 @@ impl App {
             }
             return;
         }
+        // eigener Startpunkt: alle Fahrten ab ihrer Zeit an der jetzigen Stelle neu vergleichen
+        if start_hier && let Some(vz) = &self.vergleich {
+            let teile: Vec<(usize, f64)> = std::iter::once((vz.a_fahrt, t_a))
+                .chain(vz.andere.iter().zip(&zeiten[1..]).filter_map(|(b, t)| Some((b.fahrt, (*t)?))))
+                .collect();
+            let (toene_alt, laeuft) = (toene.clone(), self.wiedergabe.as_ref().is_some_and(|w| w.uhr.laeuft()));
+            let fahrten_alt: Vec<usize> =
+                std::iter::once(vz.a_fahrt).chain(vz.andere.iter().map(|b| b.fahrt)).collect();
+            if teile.len() >= 2 && self.vergleich_starten(teile, false).is_some() {
+                // Ton je Fahrt übernehmen; die Wiedergabe bleibt an der Stelle
+                if let Some(vz) = &mut self.vergleich {
+                    let an = |f: usize| fahrten_alt.iter().position(|x| *x == f).is_some_and(|i| toene_alt[i]);
+                    vz.ton_a = an(vz.a_fahrt);
+                    for b in &mut vz.andere {
+                        b.ton = an(b.fahrt);
+                    }
+                }
+                if let Some(w) = &mut self.wiedergabe {
+                    w.suchen(t_a);
+                    if w.uhr.laeuft() != laeuft {
+                        w.umschalten();
+                    }
+                }
+            }
+            return;
+        }
         if let (Some(nr), Some(vz)) = (ton_schalten, &mut self.vergleich) {
             match nr.checked_sub(1) {
                 None => vz.ton_a = !vz.ton_a,
@@ -1327,6 +1426,10 @@ impl App {
                     }
                 }
             }
+        }
+        if let Some(n) = namen_neu {
+            self.einstellungen.vergleich_perspektiven = n;
+            self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
         }
         if !offen {
             self.vergleich = None;
@@ -1340,7 +1443,7 @@ impl App {
         if sortieren {
             teile.sort_by(|x, y| (bib.fahrten[x.0].start_s + x.1).total_cmp(&(bib.fahrten[y.0].start_s + y.1)));
         }
-        // mehrere Fahrten gleichzeitig: kleinere Auflösung, von den weiteren nur das Frontbild
+        // mehrere Fahrten gleichzeitig: kleinere Auflösung, nur die im Vergleich gewählten Perspektiven
         let aufloesung = self.einstellungen.aufloesung.kleinere(self.einstellungen.aufloesung_vergleich);
         let (&(a, a0), rest) = teile.split_first()?;
         let andere: Vec<VergleichAndere> = rest
@@ -1354,7 +1457,7 @@ impl App {
                     crate::proxies::ordner().as_deref(),
                     aufloesung,
                 );
-                w.nur_front();
+                w.nur_rollen(Some(&vergleich_rollen(&w, &self.einstellungen.vergleich_perspektiven)));
                 w.suchen(t);
                 // B über der Strecke von A (ortsgleich) – getrennte Wege bleiben Lücken
                 let kurve = v.kurve_b(&bib.fahrten[f].gps);
@@ -2718,6 +2821,11 @@ fn begleit_kandidaten(
 }
 
 /// Front-Perspektive (sonst die erste) einer Wiedergabe.
+/// Perspektiven einer Wiedergabe, die im Vergleich außer dem Frontbild laufen sollen.
+fn vergleich_rollen(w: &Wiedergabe, namen: &[String]) -> Vec<Rolle> {
+    w.perspektiven.iter().map(|p| p.rolle).filter(|r| namen.iter().any(|n| n == r.name())).collect()
+}
+
 fn front(w: &Wiedergabe) -> Option<&crate::wiedergabe::Perspektive> {
     w.perspektiven.iter().find(|p| p.rolle == Rolle::Front).or(w.perspektiven.first())
 }
@@ -3087,6 +3195,10 @@ impl eframe::App for App {
         self.tasten(&ctx);
         if let Some(w) = &mut self.wiedergabe {
             w.zeitversatz_setzen(&self.einstellungen.ausrichtung);
+            // im Vergleich läuft das Video nur dort: nur die dort gezeigten Perspektiven dekodieren
+            let rollen =
+                self.vergleich.as_ref().map(|_| vergleich_rollen(w, &self.einstellungen.vergleich_perspektiven));
+            w.nur_rollen(rollen.as_deref());
             // im Vergleich laufen mehrere Fahrten gleichzeitig: höchstens die Auflösung für den Vergleich
             let mut aufloesung = self.einstellungen.aufloesung;
             if self.vergleich.is_some() {
@@ -4150,6 +4262,26 @@ impl eframe::App for App {
         // ---- Mitte: Perspektiven (in der schmalen Ansicht nur im Bereich „Video“)
         if schmal && self.bereich == Bereich::Karte {
             egui::CentralPanel::default_margins().show(ui, |_| {});
+        } else if self.vergleich.is_some() {
+            // im Vergleich läuft das Video nur dort
+            let mut beenden = false;
+            egui::CentralPanel::default_margins().show(ui, |ui| {
+                ui.centered_and_justified(|ui| {
+                    ui.vertical_centered(|ui| {
+                        ui.add_space(ui.available_height() / 3.0);
+                        ui.label(
+                            RichText::new(tr.t("Das Video läuft im Fenster „Durchfahrten vergleichen“."))
+                                .weak()
+                                .size(16.0),
+                        );
+                        ui.add_space(8.0);
+                        beenden = ui.button(tr.t("Vergleich beenden")).clicked();
+                    });
+                });
+            });
+            if beenden {
+                self.vergleich = None;
+            }
         } else {
             egui::CentralPanel::default_margins().show(ui, |ui| {
                 let flaeche = ui.max_rect();
