@@ -1425,7 +1425,9 @@ impl App {
         d.profile = profile;
         d.profil = profil;
         d.profil_vorher = self.einstellungen.profil.clone();
-        d.bibliothek.clone_from(&self.einstellungen.bibliotheksordner);
+        // Wo Kopien liegen können (L-2.12): Bibliothek, „Ungesichtet“, „Eingesendet“ und der gerade offene Ordner.
+        d.bibliothek = self.bibliotheks_ordner();
+        d.bibliothek.extend(self.einstellungen.ablauf.eingesendet.iter().chain(&self.ordner).cloned());
         d.begleit_erlaubt = self.einstellungen.karte_begleitdateien_erlaubt;
         self.import = Some(d);
     }

@@ -247,7 +247,14 @@ impl Dialog {
         let mut bibliothek = self.bibliothek.clone();
         bibliothek.extend(self.ziel.clone());
         bibliothek.sort();
-        bibliothek.dedup();
+        // Ordner in anderen Ordnern der Liste nur einmal durchsuchen
+        let mut ohne_doppelte: Vec<PathBuf> = Vec::new();
+        for o in bibliothek {
+            if !ohne_doppelte.iter().any(|b| o.starts_with(b)) {
+                ohne_doppelte.push(o);
+            }
+        }
+        let bibliothek = ohne_doppelte;
         let (karte, ctx) = (self.karte.pfad.clone(), ctx.clone());
         let (tx, rx) = channel();
         std::thread::spawn(move || {
