@@ -75,6 +75,8 @@ pub struct App {
     aspekte_zuletzt: Vec<f32>,
     /// Eine Perspektive füllt die ganze Fläche (Doppelklick).
     maximiert: Option<usize>,
+    /// Das Programmfenster ist im Vollbild, weil eine Perspektive maximiert ist.
+    vollbild: bool,
     tempo: f64,
     foto: Option<Arc<AtomicBool>>,
     meldung: Option<String>,
@@ -294,6 +296,7 @@ impl App {
             flaeche: None,
             aspekte_zuletzt: Vec::new(),
             maximiert: None,
+            vollbild: false,
             tempo: 1.0,
             foto: None,
             meldung: None,
@@ -1072,6 +1075,11 @@ impl App {
             if let Err(e) = self.lesezeichen.setzen(s + w.zeit().floor(), &notiz) {
                 self.meldung = Some(e);
             }
+        }
+        // Esc: Vollbild einer Perspektive beenden
+        if self.maximiert.is_some() && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.maximiert = None;
+            self.layout_stand += 1;
         }
         // M: Ton an/aus
         if ctx.input(|i| i.key_pressed(egui::Key::M)) {
@@ -2826,6 +2834,27 @@ fn vergleich_rollen(w: &Wiedergabe, namen: &[String]) -> Vec<Rolle> {
     w.perspektiven.iter().map(|p| p.rolle).filter(|r| namen.iter().any(|n| n == r.name())).collect()
 }
 
+/// Knopf mit vier Ecken nach außen (Vollbild) bzw. nach innen (zurück) in `r`, über `flaeche` gelegt. `true` bei Klick.
+fn vollbild_knopf(ui: &mut egui::Ui, flaeche: Rect, r: Rect, an: bool, hinweis: &str) -> bool {
+    // eigene Kind-Ebene: `put` verschiebt sonst den Layout-Cursor; darf außerhalb des Inhalts liegen (Titelleiste)
+    let mut ebene = ui.new_child(egui::UiBuilder::new().max_rect(flaeche));
+    ebene.set_clip_rect(flaeche);
+    let ui = &mut ebene;
+    let geklickt = ui.put(r, egui::Button::new("").frame_when_inactive(false)).on_hover_text(hinweis).clicked();
+    let strich = egui::Stroke::new(1.5, ui.visuals().text_color());
+    let mi = r.center();
+    for (sx, sy) in [(-1.0f32, -1.0f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+        let (c, rx, ry) = if an {
+            (mi + vec2(sx, sy) * 2.0, vec2(sx * 4.0, 0.0), vec2(0.0, sy * 4.0))
+        } else {
+            (mi + vec2(sx, sy) * 6.0, vec2(-sx * 4.0, 0.0), vec2(0.0, -sy * 4.0))
+        };
+        ui.painter().line_segment([c, c + rx], strich);
+        ui.painter().line_segment([c, c + ry], strich);
+    }
+    geklickt
+}
+
 fn front(w: &Wiedergabe) -> Option<&crate::wiedergabe::Perspektive> {
     w.perspektiven.iter().find(|p| p.rolle == Rolle::Front).or(w.perspektiven.first())
 }
@@ -3193,6 +3222,12 @@ impl eframe::App for App {
         #[cfg(feature = "online-karte")]
         self.limits_vorab_pruefen();
         self.tasten(&ctx);
+        // maximierte Perspektive: Programmfenster im Vollbild, sonst wieder wie vorher
+        let vollbild = self.maximiert.is_some() && self.vergleich.is_none();
+        if vollbild != self.vollbild {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(vollbild));
+            self.vollbild = vollbild;
+        }
         if let Some(w) = &mut self.wiedergabe {
             w.zeitversatz_setzen(&self.einstellungen.ausrichtung);
             // im Vergleich läuft das Video nur dort: nur die dort gezeigten Perspektiven dekodieren
@@ -4361,8 +4396,9 @@ impl eframe::App for App {
                     if p.proxy {
                         titel = format!("{titel} · {}", tr.t("Proxy"));
                     }
+                    let fenster_id = Id::unique(("perspektive", i, self.layout_stand));
                     egui::Window::new(titel)
-                        .id(Id::unique(("perspektive", i, self.layout_stand)))
+                        .id(fenster_id)
                         .default_rect(Rect::from_min_size(r.min, r.size() + FENSTER_EXTRA))
                         .constrain_to(flaeche)
                         .collapsible(false)
@@ -4512,6 +4548,26 @@ impl eframe::App for App {
                                         FontId::proportional(20.0),
                                         Color32::GRAY,
                                     );
+                                }
+                            }
+                            // Vollbild-Knopf rechts in der Titelleiste (wie Doppelklick); Lage des Fensters aus dem
+                            // letzten Bild
+                            let leiste = ui.ctx().memory(|m| m.area_rect(fenster_id)).map(|aussen| {
+                                Rect::from_min_max(aussen.min, pos2(aussen.max.x, rect.top() - 6.0))
+                            });
+                            let an = maximiert == Some(i);
+                            let hinweis = if an {
+                                tr.t("Vollbild beenden (Esc)")
+                            } else {
+                                tr.t("Vollbild (Doppelklick ins Bild)")
+                            };
+                            if let Some(leiste) = leiste.filter(|l| l.height() >= 14.0) {
+                                let knopf = Rect::from_center_size(
+                                    pos2(leiste.right() - 20.0, leiste.center().y),
+                                    vec2(24.0, (leiste.height() - 6.0).min(22.0)),
+                                );
+                                if vollbild_knopf(ui, leiste, knopf, an, hinweis) {
+                                    aktionen.push((i, PerspektivAktion::Maximieren));
                                 }
                             }
                         });

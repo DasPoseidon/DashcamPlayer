@@ -2504,3 +2504,9 @@ msgstr "Start point here"
 
 msgid "Die jetzige Stelle wird der gemeinsame Punkt: Zeitabstände und Strecke zählen ab hier. Fahrten, die hier nicht vorbeikommen, fallen heraus."
 msgstr "The current position becomes the common point: time gaps and distance count from here. Drives that don't pass here are dropped."
+
+msgid "Vollbild beenden (Esc)"
+msgstr "Exit full screen (Esc)"
+
+msgid "Vollbild (Doppelklick ins Bild)"
+msgstr "Full screen (double-click the picture)"

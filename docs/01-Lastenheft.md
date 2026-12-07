@@ -128,7 +128,8 @@ gesichert hat, lässt sich auf der Karte durchsehen und **nachsichern**.*
 ### L-3 Mehrperspektiven-Wiedergabe
 - L-3.1 Alle Perspektiven einer Gruppe spielen **bildgenau synchron** – Start, Pause, Spulen, Tempo, Einzelbild.
 - L-3.2 Die Perspektiven sind **frei anordenbar**: verschieben, Größe ändern, an einem Raster einrasten,
-  übereinanderlegen (Bild-im-Bild), tauschen, einzelne ausblenden, eine maximieren.
+  übereinanderlegen (Bild-im-Bild), tauschen, einzelne ausblenden, eine maximieren – über einen sichtbaren
+  **Vollbild-Knopf** in der Titelleiste jedes Perspektiven-Fensters (auch Doppelklick; Esc beendet).
 - L-3.3 **Layout-Vorlagen** (z. B. „Front groß + Rest klein", „2×2", „Tesla 6"), eigene Layouts speicherbar,
   je Profil ein Standardlayout.
 - L-3.4 **Spiegeln** einzelner Perspektiven (Heckkamera) und Drehen in 90°-Schritten.
