@@ -71,6 +71,8 @@ pub struct App {
     ziehen_schritt: u32,
     /// Größe der Fläche für die Perspektiven beim letzten Anordnen.
     flaeche: Option<Rect>,
+    /// Seitenverhältnisse, mit denen die Fenster zuletzt angeordnet wurden – das erste echte Bild kann ein anderes haben.
+    aspekte_zuletzt: Vec<f32>,
     /// Eine Perspektive füllt die ganze Fläche (Doppelklick).
     maximiert: Option<usize>,
     tempo: f64,
@@ -179,7 +181,7 @@ pub struct App {
     historie: dp_einsendung::Historie,
     /// OCR-Rückfall (L-6.5): Dialog und gelernte Schriften.
     ocr: Option<crate::ocr::Dialog>,
-    /// Laute Stellen und Hupen der gewählten Fahrt (L-12), im Hintergrund ausgewertet.
+    /// Hupen und Pieptöne der gewählten Fahrt (L-12), im Hintergrund ausgewertet.
     tonsignale: Option<crate::tonsignale::TonSignale>,
     schriften: crate::ocr::Schriften,
     /// Einstellungen (Tesseract an, Pfad, ocrs an, Modelle-Stand), nach denen der Textleser zuletzt gewählt wurde.
@@ -290,6 +292,7 @@ impl App {
             raster_bewegt: Vec::new(),
             ziehen_schritt: 0,
             flaeche: None,
+            aspekte_zuletzt: Vec::new(),
             maximiert: None,
             tempo: 1.0,
             foto: None,
@@ -482,6 +485,7 @@ impl App {
                 g: d.contains(&"g"),
                 gaspedal: d.contains(&"gaspedal"),
                 lenkung: d.contains(&"lenkung"),
+                ..app.einstellungen.diagramme
             };
         }
         app.karte_quelle(&cc.egui_ctx);
@@ -2742,6 +2746,8 @@ enum PerspektivAktion {
     Drehen,
     /// Zeitversatz in ms; `true` = fertig eingestellt (speichern).
     Versatz(i32, bool),
+    /// Rückspiegel: Streifen der Heckkamera um so viel (Anteil der Bildhöhe) nach unten; `true` = fertig (speichern).
+    Ausschnitt(f32, bool),
     Standbild,
     Gesamtbild,
 }
@@ -2787,7 +2793,8 @@ fn layout_rects(layout: Layout, aspekte: &[f32], flaeche: Rect, heck: Option<usi
     let r = flaeche.shrink(6.0);
     let abstand = 6.0;
     let n = aspekte.len();
-    let a = |i: usize| aspekte[i].clamp(0.3, 4.0);
+    // breit genug für den Streifen des Rückspiegels (16:9 × 3)
+    let a = |i: usize| aspekte[i].clamp(0.2, 6.0);
     match (layout, n) {
         (_, 0) => vec![],
         (_, 1) => {
@@ -2865,8 +2872,8 @@ fn layout_rects(layout: Layout, aspekte: &[f32], flaeche: Rect, heck: Option<usi
             let haupt = Rect::from_min_size(r.min, gross);
             let innen = Rect::from_min_size(haupt.min, gross + FENSTER_EXTRA).shrink(10.0);
             let mut v = vec![haupt; n];
-            // Spiegel oben in der Mitte
-            let sp = einpassen(vec2(gross.x * 0.36, gross.y * 0.3) + FENSTER_EXTRA, a(h));
+            // Spiegel oben in der Mitte: ein breiter, flacher Streifen
+            let sp = einpassen(vec2(gross.x * 0.6, gross.y * 0.3) + FENSTER_EXTRA, a(h));
             let mitte = innen.center().x;
             v[h] = Rect::from_min_size(pos2(mitte - (sp.x + FENSTER_EXTRA.x) / 2.0, innen.top() + 30.0), sp);
             // übrige klein in die Ecken, erst unten
@@ -3516,10 +3523,6 @@ impl eframe::App for App {
                                             "{um} km/h zu schnell (erlaubt {g})",
                                             &[("um", tr.zahl(*um_kmh, 0)), ("g", tr.zahl(*limit_kmh, 0))],
                                         ),
-                                        VArt::Ton(dc_analyse::ton::TonArt::Laut { ueber_db }) => tr.tf(
-                                            "Laute Stelle (+{db} dB)",
-                                            &[("db", tr.zahl(f64::from(*ueber_db), 0))],
-                                        ),
                                         VArt::Ton(dc_analyse::ton::TonArt::Hupe { dauer_s }) => tr.tf(
                                             "Hupe oder Signalton ({s} s)",
                                             &[("s", tr.zahl(f64::from(*dauer_s), 1))],
@@ -4015,17 +4018,21 @@ impl eframe::App for App {
                         }
                     });
                     let erlaubt = self.limits.as_ref().map(|l| l.verlauf(fahrt)).unwrap_or_default();
-                    if let Some(z) = crate::diagramme::zeichnen(
+                    let e = crate::diagramme::zeichnen(
                         ui,
                         &tr,
-                        self.einstellungen.diagramme,
+                        &mut self.einstellungen.diagramme,
                         fahrt,
                         t,
                         &erlaubt,
                         self.einstellungen.meilen,
                         aus,
-                    ) {
+                    );
+                    if let Some(z) = e.sprung {
                         sprung = Some(z);
+                    }
+                    if e.hoehe_geaendert {
+                        self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
                     }
                     ui.add_space(6.0);
                 });
@@ -4154,13 +4161,14 @@ impl eframe::App for App {
                 }
                 let ausrichtungen = self.einstellungen.ausrichtung.clone();
                 let ausr = |r: Rolle| ausrichtungen.get(r.name()).copied().unwrap_or_default();
-                // Rückspiegel: die Heckkamera gespiegelt und nur ihr mittlerer Ausschnitt
+                // Rückspiegel: die Heckkamera gespiegelt und nur ein breiter Streifen (verschiebbar)
                 let spiegel = self.layout == Layout::Rueckspiegel;
                 let heck = w.perspektiven.iter().position(|p| p.rolle == Rolle::Heck);
+                let rs_oben = self.einstellungen.rueckspiegel_oben;
                 let gezeigt = |r: Rolle| {
                     let a = ausr(r);
                     if spiegel && r == Rolle::Heck {
-                        (crate::ansicht::Ausrichtung { spiegeln: true, ..a }, crate::ansicht::RUECKSPIEGEL)
+                        (crate::ansicht::Ausrichtung { spiegeln: true, ..a }, crate::ansicht::rueckspiegel(rs_oben))
                     } else {
                         (a, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)))
                     }
@@ -4173,6 +4181,15 @@ impl eframe::App for App {
                         a.aspekt(p.seitenverhaeltnis) * aus.width() / aus.height()
                     })
                     .collect();
+                let gleich = |a: &[f32], b: &[f32]| {
+                    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (x / y - 1.0).abs() < 0.02)
+                };
+                if !gleich(&aspekte, &self.aspekte_zuletzt) {
+                    if !self.aspekte_zuletzt.is_empty() {
+                        self.layout_stand += 1;
+                    }
+                    self.aspekte_zuletzt.clone_from(&aspekte);
+                }
                 let rects = match self.maximiert.filter(|m| *m < aspekte.len()) {
                     // maximiert: diese Perspektive über die ganze Fläche, die übrigen bleiben verborgen
                     Some(m) => {
@@ -4318,6 +4335,19 @@ impl eframe::App for App {
                                     }
                                     if antwort.dragged() && p.zoom > 1.0 {
                                         p.versatz += antwort.drag_delta();
+                                    } else if spiegel && p.rolle == Rolle::Heck && p.zoom <= 1.0 && bild.height() > 0.0 {
+                                        // Rückspiegel: Ziehen schiebt den Streifen nach oben bzw. unten (wie das Bild
+                                        // unter der Maus)
+                                        if antwort.hovered() || antwort.dragged() {
+                                            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
+                                        }
+                                        if antwort.dragged() {
+                                            let um = -antwort.drag_delta().y / bild.height() * aus.height();
+                                            aktionen.push((i, PerspektivAktion::Ausschnitt(um, false)));
+                                        }
+                                        if antwort.drag_stopped() {
+                                            aktionen.push((i, PerspektivAktion::Ausschnitt(0.0, true)));
+                                        }
                                     }
                                     let rand = bild.size() * (p.zoom - 1.0) / 2.0;
                                     p.versatz = p.versatz.clamp(-rand, rand);
@@ -4430,6 +4460,14 @@ impl eframe::App for App {
                         }
                         PerspektivAktion::Spiegeln(sp) => a.spiegeln = sp,
                         PerspektivAktion::Drehen => a.drehung = (a.drehung + 1) % 4,
+                        PerspektivAktion::Ausschnitt(um, fertig) => {
+                            let o = &mut self.einstellungen.rueckspiegel_oben;
+                            *o = (*o + um).clamp(0.0, 2.0 / 3.0);
+                            if fertig {
+                                self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
+                            }
+                            continue;
+                        }
                         PerspektivAktion::Versatz(ms, fertig) => {
                             a.versatz_ms = ms;
                             self.einstellungen.ausrichtung.insert(name, a);
@@ -4689,7 +4727,7 @@ mod tests {
     #[test]
     fn rueckspiegel_oben_mittig() {
         let f = Rect::from_min_size(pos2(0.0, 0.0), vec2(1000.0, 600.0));
-        let r = layout_rects(Layout::Rueckspiegel, &[16.0 / 9.0, 16.0 / 9.0 * 2.0 / 3.0, 16.0 / 9.0], f, Some(1));
+        let r = layout_rects(Layout::Rueckspiegel, &[16.0 / 9.0, 16.0 / 9.0 * 3.0, 16.0 / 9.0], f, Some(1));
         let front = Rect::from_min_size(r[0].min, r[0].size() + FENSTER_EXTRA);
         let mitte = r[1].min.x + (r[1].width() + FENSTER_EXTRA.x) / 2.0;
         assert!((mitte - front.center().x).abs() < 1.0, "{r:?}");

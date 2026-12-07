@@ -510,7 +510,7 @@ impl App {
                 ui,
                 &mut a.vorschlaege,
                 tr.t("Interessante Stellen vorschlagen"),
-                tr.t("Bremsen, Ausweichen, G-Spitzen, Tempoüberschreitung, laute Stellen, Hupe und Piepton der Dashcam – einzeln wählbar."),
+                tr.t("Bremsen, Ausweichen, G-Spitzen, Tempoüberschreitung, Hupe und Piepton der Dashcam – einzeln wählbar."),
             );
             if a.vorschlaege {
                 let s = &mut e.signale;
@@ -524,16 +524,18 @@ impl App {
                     });
                     let h = tr.t("Wertet den Ton der gewählten Fahrt im Hintergrund aus (einmal je Datei).");
                     ui.horizontal(|ui| {
-                        ui.checkbox(&mut s.laut, tr.t("Laute Stelle im Ton ab")).on_hover_text(h);
+                        ui.checkbox(&mut s.piep, tr.t("Piepton der Dashcam (Zeitpunkt der Sicherung), Spitze ab"))
+                            .on_hover_text(h);
                         ui.add(
-                            egui::DragValue::new(&mut s.ton_schwellen.laut_ueber_db)
-                                .range(6.0..=40.0)
+                            egui::DragValue::new(&mut s.ton_schwellen.piep_spitze_dbfs)
+                                .range(-20.0..=0.0)
                                 .speed(0.5)
-                                .suffix(" dB"),
+                                .suffix(" dBFS"),
                         )
-                        .on_hover_text(tr.t("über dem Grundpegel der Umgebung"));
+                        .on_hover_text(tr.t(
+                            "Der Piepton der Kamera ist meist so laut, dass er übersteuert (nahe 0 dBFS). Blinker, Scheibenwischer und andere Töne im Auto bleiben darunter. Niedriger: findet auch leisere Pieptöne, aber mehr Fehlalarme.",
+                        ));
                     });
-                    ui.checkbox(&mut s.piep, tr.t("Piepton der Dashcam (Zeitpunkt der Sicherung)")).on_hover_text(h);
                     ui.horizontal(|ui| {
                         ui.checkbox(&mut s.hupe, tr.t("Hupe oder Signalton ab")).on_hover_text(h);
                         ui.add(

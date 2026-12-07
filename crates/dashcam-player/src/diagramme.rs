@@ -1,20 +1,37 @@
 //! Zuschaltbare Diagramme unter der Zeitleiste (Lastenheft L-4.4): Tempo (mit erlaubtem Tempo, L-11.1),
-//! G-Kraft, Gaspedal und Lenkung (Tesla). Gleiche Zeitachse wie die Zeitleiste; Klicken/Ziehen springt.
+//! G-Kraft, Gaspedal und Lenkung (Tesla). Gleiche Zeitachse wie die Zeitleiste; Klicken/Ziehen springt. Die Höhe
+//! jedes Diagramms lässt sich am Griff über ihm ziehen (nach oben: größer – der Bereich wächst nach oben).
 
 use dp_bibliothek::Fahrt;
 use dp_l10n::Uebersetzer;
 use egui::{Color32, Sense, Stroke, pos2, vec2};
 use serde::{Deserialize, Serialize};
 
-/// Welche Diagramme gezeigt werden (alle aus: nichts zusätzlich).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+/// Welche Diagramme gezeigt werden (alle aus: nichts zusätzlich) und wie hoch.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Diagramme {
     pub tempo: bool,
     pub g: bool,
     pub gaspedal: bool,
     pub lenkung: bool,
+    /// Höhe je Diagramm in Punkten (Tempo, G-Kraft, Gaspedal, Lenkung).
+    pub hoehen: [f32; 4],
 }
+
+impl Default for Diagramme {
+    fn default() -> Self {
+        Self { tempo: false, g: false, gaspedal: false, lenkung: false, hoehen: [HOEHE; 4] }
+    }
+}
+
+/// Anfangshöhe eines Diagramms (Punkte).
+const HOEHE: f32 = 46.0;
+/// Kleinste und größte Höhe beim Ziehen.
+const HOEHE_MIN: f32 = 30.0;
+const HOEHE_MAX: f32 = 400.0;
+/// Höhe des Griffs über jedem Diagramm.
+const GRIFF: f32 = 6.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Art {
@@ -42,6 +59,15 @@ impl Art {
             Art::G => &mut d.g,
             Art::Gaspedal => &mut d.gaspedal,
             Art::Lenkung => &mut d.lenkung,
+        }
+    }
+
+    fn index(self) -> usize {
+        match self {
+            Art::Tempo => 0,
+            Art::G => 1,
+            Art::Gaspedal => 2,
+            Art::Lenkung => 3,
         }
     }
 
@@ -82,22 +108,30 @@ pub fn auswahl(ui: &mut egui::Ui, tr: &Uebersetzer, d: &mut Diagramme, fahrt: &F
     *d != vorher
 }
 
-/// Die eingeschalteten Diagramme zeichnen; liefert die gewünschte Zeit bei Klick/Ziehen.
+/// Was beim Zeichnen geschah.
+#[derive(Debug, Default)]
+pub struct Ergebnis {
+    /// Gewünschte Zeit nach Klick/Ziehen ins Diagramm.
+    pub sprung: Option<f64>,
+    /// Eine Höhe wurde fertig gezogen (Einstellungen speichern).
+    pub hoehe_geaendert: bool,
+}
+
+/// Die eingeschalteten Diagramme zeichnen, je mit einem Griff darüber zum Ändern der Höhe.
 #[allow(clippy::too_many_arguments)]
 pub fn zeichnen(
     ui: &mut egui::Ui,
     tr: &Uebersetzer,
-    d: Diagramme,
+    d: &mut Diagramme,
     fahrt: &Fahrt,
     t: f64,
     erlaubt: &[(f64, Option<f64>)],
     meilen: bool,
     aus: &mut crate::zeitleiste::Ausschnitt,
-) -> Option<f64> {
-    let mut sprung = None;
+) -> Ergebnis {
+    let mut ergebnis = Ergebnis::default();
     for a in Art::ALLE {
-        let mut an = d;
-        if !*a.an(&mut an) {
+        if !*a.an(d) {
             continue;
         }
         let werte = a.werte(fahrt);
@@ -105,11 +139,36 @@ pub fn zeichnen(
             continue;
         }
         let erlaubt = if a == Art::Tempo { erlaubt } else { &[] };
-        if let Some(z) = streifen(ui, tr, a, fahrt, &werte, t, erlaubt, meilen, aus) {
-            sprung = Some(z);
+        let h = &mut d.hoehen[a.index()];
+        *h = h.clamp(HOEHE_MIN, HOEHE_MAX);
+        ergebnis.hoehe_geaendert |= griff(ui, tr, h);
+        if let Some(z) = streifen(ui, tr, a, fahrt, &werte, t, erlaubt, meilen, aus, *h) {
+            ergebnis.sprung = Some(z);
         }
     }
-    sprung
+    ergebnis
+}
+
+/// Griff über einem Diagramm: nach oben ziehen vergrößert, nach unten verkleinert; Doppelklick setzt die Höhe zurück.
+/// `true`, wenn fertig geändert.
+fn griff(ui: &mut egui::Ui, tr: &Uebersetzer, h: &mut f32) -> bool {
+    let (rect, antwort) = ui.allocate_exact_size(vec2(ui.available_width(), GRIFF), Sense::click_and_drag());
+    let antwort = antwort
+        .on_hover_cursor(egui::CursorIcon::ResizeVertical)
+        .on_hover_text(tr.t("Ziehen ändert die Höhe, Doppelklick setzt sie zurück."));
+    let aktiv = antwort.hovered() || antwort.dragged();
+    let v = ui.visuals();
+    let farbe = if aktiv { v.strong_text_color() } else { v.weak_text_color().gamma_multiply(0.5) };
+    let c = rect.center();
+    ui.painter().line_segment([pos2(c.x - 16.0, c.y), pos2(c.x + 16.0, c.y)], Stroke::new(2.0, farbe));
+    if antwort.dragged() {
+        *h = (*h - antwort.drag_delta().y).clamp(HOEHE_MIN, HOEHE_MAX);
+    }
+    if antwort.double_clicked() {
+        *h = HOEHE;
+        return true;
+    }
+    antwort.drag_stopped()
 }
 
 /// Einheit und Umrechnung der Anzeige.
@@ -134,8 +193,9 @@ fn streifen(
     erlaubt: &[(f64, Option<f64>)],
     meilen: bool,
     aus: &mut crate::zeitleiste::Ausschnitt,
+    hoehe: f32,
 ) -> Option<f64> {
-    let (rect, antwort) = ui.allocate_exact_size(vec2(ui.available_width(), 46.0), Sense::click_and_drag());
+    let (rect, antwort) = ui.allocate_exact_size(vec2(ui.available_width(), hoehe), Sense::click_and_drag());
     let p = ui.painter_at(rect);
     let v = ui.visuals();
     let dunkel = v.dark_mode;
@@ -182,7 +242,8 @@ fn streifen(
     if let Some(j) = jetzt {
         text.push_str(&format!("  {} {einh}", zahl(j)));
     }
-    let font = egui::FontId::proportional(10.0);
+    // größere Diagramme: etwas größere Schrift
+    let font = egui::FontId::proportional(if hoehe >= 100.0 { 12.0 } else { 10.0 });
     p.text(rect.left_top() + vec2(4.0, 2.0), egui::Align2::LEFT_TOP, text, font.clone(), v.text_color());
     p.text(
         rect.right_top() + vec2(-4.0, 2.0),
@@ -225,5 +286,10 @@ mod tests {
         let mut d = Diagramme::default();
         *Art::G.an(&mut d) = true;
         assert!(d.g && !d.tempo);
+        assert_eq!(d.hoehen, [HOEHE; 4]);
+        assert_eq!(Art::ALLE.map(Art::index), [0, 1, 2, 3]);
+        // ältere Einstellungen ohne Höhen
+        let alt: Diagramme = serde_json::from_str(r#"{"tempo":true}"#).unwrap();
+        assert!(alt.tempo && alt.hoehen == [HOEHE; 4]);
     }
 }

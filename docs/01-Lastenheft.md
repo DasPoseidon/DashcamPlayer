@@ -148,7 +148,8 @@ gesichert hat, lässt sich auf der Karte durchsehen und **nachsichern**.*
   Abschnitte ohne Video werden beim Abspielen übersprungen; Karte und Diagramme laufen durch.
 - L-4.3 Ereignisse (L-7), interessante Stellen (L-12), Lesezeichen (L-15) und Tempoüberschreitungen (L-11)
   erscheinen als Marker; Klick springt hin.
-- L-4.4 Unter der Zeitleiste zuschaltbare **Diagramme**: Tempo, G-Kräfte, Höhe, bei Tesla Pedale/Lenkung.
+- L-4.4 Unter der Zeitleiste zuschaltbare **Diagramme**: Tempo, G-Kräfte, Höhe, bei Tesla Pedale/Lenkung; die Höhe
+  jedes Diagramms ist ziehbar.
 - L-4.5 In-/Out-Punkte für den Zuschnitt werden direkt auf der Zeitleiste gesetzt (L-13).
 
 ### L-5 GPS & Karte
@@ -213,7 +214,8 @@ gesichert hat, lässt sich auf der Karte durchsehen und **nachsichern**.*
 
 ### L-12 Interessante Stellen erkennen
 - L-12.1 Das Programm schlägt **Kandidaten** vor: starkes Bremsen, hohe G-Kraft, Ausweichbewegung,
-  Hupe (Tesla), deutliche Tempoüberschreitung, lautes Geräusch.
+  Hupe, deutliche Tempoüberschreitung, Piepton der Dashcam (Zeitpunkt der Sicherung; nur übersteuerte Töne, damit
+  Blinker oder Scheibenwischer nicht zählen).
 - L-12.2 Kandidaten erscheinen in einer Liste und auf der Zeitleiste; übernehmen → Lesezeichen,
   verwerfen → verschwindet.
 - L-12.3 Signale einzeln ein-/ausschaltbar, Empfindlichkeit einstellbar.
@@ -385,6 +387,7 @@ Zweite Stufe (Vorschlag): BlackVue (NMEA-Begleitdatei), GoPro (GPMF), 70mai, Thi
 | 2026-12-03 | Auf die Speicherkarte schreiben nur auf Klick; Begleitdateien auf die Karte (L-1.6) zusätzlich nur als ausdrückliches Opt-in. |
 | 2026-12-06 | Begleitdateien neben Clips in Bibliotheksordnern (L-1.6) nur als Opt-in, standardmäßig aus. |
 | 2026-12-06 | Nachsichern mit Grund (L-2.5) und Markierungen im Bild (L-15.2) gestrichen – in dieser Form nicht sinnvoll. |
+| 2026-12-07 | Laute Stellen als Vorschlag gestrichen (trafen nicht); Piepton nur, wenn er übersteuert. Layout „Rückspiegel“: Heck als breiter, verschiebbarer Streifen über die volle Breite. |
 | 2026-12-07 | „Karte leeren“ wird „Gesicherte Videos löschen“ (L-2.12): nur aus Gesichert-Ordnern, Kopie irgendwo in der Bibliothek, Knopf immer sichtbar, ohne Einstellung, aber erst nach bestätigter Warnung. |
 | 2026-12-03 | Katalog: kein SQLite – der Analyse-Zwischenspeicher je Datei (JSON nach Inhalt) bleibt, siehe Projektplan §3. |
 

@@ -2471,3 +2471,15 @@ msgstr "Only videos from the card's saved folders (e.g. RO, Event, SavedClips) w
 
 msgid "Gelöschte Dateien lassen sich nicht wiederherstellen."
 msgstr "Deleted files cannot be recovered."
+
+msgid "Ziehen ändert die Höhe, Doppelklick setzt sie zurück."
+msgstr "Drag to change the height, double-click to reset it."
+
+msgid "Piepton der Dashcam (Zeitpunkt der Sicherung), Spitze ab"
+msgstr "Dashcam beep (moment of saving), peak from"
+
+msgid "Der Piepton der Kamera ist meist so laut, dass er übersteuert (nahe 0 dBFS). Blinker, Scheibenwischer und andere Töne im Auto bleiben darunter. Niedriger: findet auch leisere Pieptöne, aber mehr Fehlalarme."
+msgstr "The camera's beep is usually so loud that it clips (close to 0 dBFS). Indicators, wipers and other sounds in the car stay below. Lower: also finds quieter beeps, but more false alarms."
+
+msgid "Bremsen, Ausweichen, G-Spitzen, Tempoüberschreitung, Hupe und Piepton der Dashcam – einzeln wählbar."
+msgstr "Braking, swerving, g-force peaks, speeding, horn and dashcam beep – each selectable."

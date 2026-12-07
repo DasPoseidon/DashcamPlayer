@@ -1,4 +1,4 @@
-//! Laute Stellen, Hupen und Pieptöne der Dashcam aus dem Ton (L-12): je Datei ein Profil im Hintergrund berechnen (Ton dekodieren,
+//! Hupen und Pieptöne der Dashcam aus dem Ton (L-12): je Datei ein Profil im Hintergrund berechnen (Ton dekodieren,
 //! 16 kHz mono) und im Zwischenspeicher ablegen (`ton/<Schlüssel>.json`); die Stellen selbst kommen daraus mit
 //! den eingestellten Schwellen – ändern sie sich, wird nichts neu ausgewertet.
 
@@ -91,8 +91,9 @@ fn profil_holen(video: &Path, ordner: Option<&Path>) -> Option<TonProfil> {
     let ablage = ordner.zip(dp_bibliothek::schluessel(video)).map(|(o, k)| o.join(format!("{k:016x}.json")));
     if let Some(a) = &ablage
         && let Some(p) = std::fs::read_to_string(a).ok().and_then(|t| serde_json::from_str::<TonProfil>(&t).ok())
-        // ältere Profile ohne Tonhöhe bzw. ohne hohes Band (Piepton) neu berechnen
-        && ((p.hz.len() == p.tonal.len() && p.piep.len() == p.tonal.len()) || p.tonal.is_empty())
+        // ältere Profile ohne Tonhöhe, ohne hohes Band oder ohne Spitzen (Piepton) neu berechnen
+        && ((p.hz.len() == p.tonal.len() && p.piep.len() == p.tonal.len() && p.spitze_db.len() == p.tonal.len())
+            || p.tonal.is_empty())
     {
         return Some(p);
     }
@@ -195,7 +196,7 @@ mod tests {
         let d = std::env::temp_dir().join(format!("dp-piep-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let clip = d.join("piep.mp4");
-        // 8 s Fahrgeräusch, bei 4 s ein Doppelpiep (2 × 0,12 s, 3 kHz, AAC wie in der Kamera)
+        // 8 s Fahrgeräusch, bei 4 s ein übersteuerter Doppelpiep (2 × 0,12 s, 3 kHz, AAC wie in der Kamera)
         let ok = Command::new("ffmpeg")
             .args(["-hide_banner", "-v", "error", "-y", "-f", "lavfi", "-i"])
             .arg("anoisesrc=color=brown:amplitude=0.03:duration=8")
@@ -203,7 +204,7 @@ mod tests {
             .args(["-f", "lavfi", "-i", "sine=frequency=3000:duration=0.12"])
             .args([
                 "-filter_complex",
-                "[1]adelay=4000|4000[a];[2]adelay=4300|4300[b];[a][b]amix=inputs=2:normalize=0,volume=2[p];\
+                "[1]adelay=4000|4000[a];[2]adelay=4300|4300[b];[a][b]amix=inputs=2:normalize=0,volume=12[p];\
                  [0][p]amix=inputs=2:duration=first:normalize=0",
                 "-c:a",
                 "aac",

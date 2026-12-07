@@ -47,9 +47,15 @@ pub struct Ausrichtung {
     pub versatz_ms: i32,
 }
 
-/// Layout „Rückspiegel“: von der Heckkamera nur das mittlere Drittel der Breite und die mittlere Hälfte der Höhe –
-/// etwa, was ein Innenspiegel zeigt.
-pub const RUECKSPIEGEL: Rect = Rect { min: pos2(1.0 / 3.0, 0.25), max: pos2(2.0 / 3.0, 0.75) };
+/// Layout „Rückspiegel“: von der Heckkamera die volle Breite, aber nur ein Drittel der Höhe – ein breiter Streifen wie
+/// im Innenspiegel. `oben` ist der obere Rand (Anteil der Bildhöhe, 0 bis 2/3), standardmäßig das mittlere Drittel.
+pub fn rueckspiegel(oben: f32) -> Rect {
+    let oben = oben.clamp(0.0, 2.0 / 3.0);
+    Rect { min: pos2(0.0, oben), max: pos2(1.0, oben + 1.0 / 3.0) }
+}
+
+/// Oberer Rand des Rückspiegel-Ausschnitts ohne eigene Einstellung: das mittlere Drittel.
+pub const RUECKSPIEGEL_OBEN: f32 = 1.0 / 3.0;
 
 impl Ausrichtung {
     /// Seitenverhältnis nach dem Drehen.
@@ -133,13 +139,16 @@ mod tests {
 
     #[test]
     fn ausschnitt_gespiegelt() {
-        // gespiegelt: der linke Rand der Anzeige ist der rechte der Textur; Ausschnitt mittleres Drittel
+        // gespiegelt: der linke Rand der Anzeige ist der rechte der Textur; Ausschnitt mittleres Drittel der Höhe
         let a = Ausrichtung { spiegeln: true, ..Default::default() };
-        let uv = a.uv_ausschnitt(RUECKSPIEGEL);
+        let uv = a.uv_ausschnitt(rueckspiegel(RUECKSPIEGEL_OBEN));
         let nah = |a: Pos2, b: Pos2| (a - b).length() < 1e-5;
-        assert!(nah(uv[0], pos2(2.0 / 3.0, 0.25)), "{uv:?}");
-        assert!(nah(uv[1], pos2(1.0 / 3.0, 0.25)), "{uv:?}");
-        assert!(nah(uv[2], pos2(1.0 / 3.0, 0.75)), "{uv:?}");
+        assert!(nah(uv[0], pos2(1.0, 1.0 / 3.0)), "{uv:?}");
+        assert!(nah(uv[1], pos2(0.0, 1.0 / 3.0)), "{uv:?}");
+        assert!(nah(uv[2], pos2(0.0, 2.0 / 3.0)), "{uv:?}");
+        // verschoben und begrenzt: ganz nach unten höchstens bis zum unteren Rand
+        assert_eq!(rueckspiegel(0.0).min.y, 0.0);
+        assert!(nah(rueckspiegel(5.0).max, pos2(1.0, 1.0)));
         // ganzes Bild wie bisher
         assert_eq!(a.uv_ausschnitt(Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0))), a.uv());
     }

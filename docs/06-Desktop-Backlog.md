@@ -219,9 +219,10 @@ Bericht wie D-13.
     Koordinaten gelesen (ggf. nach Lernen an einem Bild)? Nur Zahlen in den Bericht, keine Bilder mit Koordinaten.
 37. **Karte „Alle Fahrten“ (neu):** Mit vielen Fahrten (auch solchen mit OCR-GPS) „Alle Fahrten“ einschalten. Laufen
     noch Striche quer über die Karte? Ist der Knopf eingeschaltet deutlich gefärbt (hell und dunkel)?
-38. **Layout „Rückspiegel“ (neu):** Fahrt mit Front und Heck, Layout „Rückspiegel“. Steht das Heckbild gespiegelt oben
-    in der Mitte und zeigt nur den mittleren Ausschnitt? Passt der Ausschnitt zu echter Heckkamera, oder sollte er
-    größer/kleiner sein? Bei eingeschaltetem „Spiegeln“ für Heck: bleibt es gespiegelt (nicht doppelt)?
+38. **Layout „Rückspiegel“ (geändert):** Fahrt mit Front und Heck, Layout „Rückspiegel“. Steht das Heckbild gespiegelt
+    oben in der Mitte als breiter Streifen (volle Breite, mittleres Drittel der Höhe)? Lässt er sich durch Ziehen im
+    Heckbild nach oben/unten verschieben, und bleibt die Lage nach einem Neustart? Ist der Streifen groß genug? Bei
+    eingeschaltetem „Spiegeln“ für Heck: bleibt es gespiegelt (nicht doppelt)?
 39. **Overpass (neu):** Tempolimits für eine lange Fahrt und gleichzeitig „Vorab laden“ starten. Laufen die Abfragen
     nacheinander (nie zwei zugleich), und gibt es weniger 429-Fehler? Bei 429: wartet der Player die von
     `/api/status` genannte Zeit?
@@ -232,6 +233,12 @@ Bericht wie D-13.
     verschobenen Kopien gefunden? Danach: fehlen nur Videos aus den Gesichert-Ordnern (RO/Event/SavedClips), bleiben
     Daueraufnahmen, Parkmodus und Fotos? Unter Windows: werden schreibgeschützte (RO) Dateien gelöscht? Nimmt die
     Kamera danach normal auf?
+41. **Piepton der Dashcam (geändert):** Fahrten mit Blinker, Scheibenwischer und gesicherten Aufnahmen (Knopf bzw.
+    G-Sensor), Vorschläge an. Erscheint „Piepton der Dashcam“ nur noch beim echten Sichern, nicht mehr beim Blinken
+    oder Wischen? Falls ein echter Piepton fehlt: ab welcher Einstellung „Spitze ab … dBFS“ wird er gefunden (Zahl in
+    den Bericht)? Die ersten Fahrten nach dem Update werten den Ton einmal neu aus.
+42. **Diagramme ziehen (neu):** Diagramme Tempo und G-Kraft einschalten, am Strich über einem Diagramm nach oben
+    ziehen: wird es höher, bleibt die Höhe nach einem Neustart, setzt ein Doppelklick sie zurück?
 
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 
