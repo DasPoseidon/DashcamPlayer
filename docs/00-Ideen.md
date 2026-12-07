@@ -71,7 +71,7 @@ Die Kombination, die es **nirgends** gibt:
 | F6 | Filter nach Fahrt, Tag, Ort | L-8 |
 | F7 | Verlustfreier Zuschnitt zum Ablegen | L-13 |
 | F8 | Automatischer Import von der Speicherkarte – nur Gesichertes, Nachsichern möglich | L-2 |
-| F9 | Einsendung an Kanäle, Integrationen nachrüstbar (YouTube gestrichen 2026-12-03) | L-14 |
+| F9 | Einsendung an Kanäle, Integrationen nachrüstbar | L-14 |
 | F10 | Mehrsprachige Oberfläche | L-18 |
 
 ### 2.2 Vorschläge und was daraus wurde
@@ -88,7 +88,7 @@ Die Kombination, die es **nirgends** gibt:
 | Offline-Karten | übernommen (L-5.7) |
 | Export GPX/KML/CSV, Standbilder | übernommen (L-16) |
 | Profile für mehrere Fahrzeuge/Kamerasets | übernommen (L-19) |
-| Anonymisieren vor dem Teilen über einen Blur-Dienst | übernommen, optional (L-14.9) |
+| Anonymisieren vor dem Teilen über einen Blur-Dienst | gestrichen |
 | Overlay-Export (Tacho, Karte ins Bild), Aufbewahrungsregeln | zweite Stufe (L-16.3, L-20) |
 | Statistik (km, Heatmap), CLI, Plugin-System für Kameraformate | in Planung (Kern: `dc-cli`, Format-Erweiterungen) |
 | Kamera-Zeitabgleich per Audio-Kreuzkorrelation | **gestrichen** – setzt mehrere unabhängige Dashcams voraus |

@@ -97,7 +97,7 @@ Python, CLI) läuft in CI gegen dieselben Vektoren. Herkunft:
 | Hintergrundarbeit | Arbeiter-Threads; Fortsetzen nach Abbruch über den Zwischenspeicher (schon ausgewertete Dateien werden übersprungen, L-1.7) | |
 | Zuschnitt | Desktop: libav-Remux (`-c copy`-Äquivalent); Android: `MediaExtractor` + `MediaMuxer`. Zeitenplanung immer aus `dc-schnitt` | |
 | Proxies | libav-Kodierung mit Hardware-Encoder (VideoToolbox, NVENC, QSV, VA-API, AMF, MediaCodec), Rückfall Software | Lizenz siehe §8 |
-| Kanal-Integrationen | eingebaut: **Einsende-App des Autors**, **Webformular per Beschreibungsdatei**, wiederaufnehmbarer Upload (tus), E-Mail (YouTube gestrichen); nachrüstbar: **WASM-Erweiterungen** in einer Sandbox (nur freigegebene Hosts, nur das Clip-Paket) | läuft auf allen Zielen inkl. Android, ohne den Player neu zu bauen; Laufzeit wasmtime oder wasmi – Spike S5 |
+| Kanal-Integrationen | eingebaut: **Einsende-App des Autors**, **Webformular per Beschreibungsdatei**, wiederaufnehmbarer Upload (tus), E-Mail; nachrüstbar: **WASM-Erweiterungen** in einer Sandbox (nur freigegebene Hosts, nur das Clip-Paket) | läuft auf allen Zielen inkl. Android, ohne den Player neu zu bauen; Laufzeit wasmtime oder wasmi – Spike S5 |
 | Übersetzung | gettext-PO, Quelltext = Schlüssel | Kataloge des Kerns von allen Anwendungen des Kerns geteilt |
 | Pakete | `cargo-packager`/`cargo-dist` (MSI/NSIS, DMG, AppImage/deb), Android-APK/AAB | |
 
@@ -208,12 +208,6 @@ Größen relativ (S < M < L < XL); belastbare Zeitschätzung erst nach M0.
 
 Danach (zweite Stufe): Overlay-Export (L-16.3), Aufbewahrung (L-20), weitere Kameras (BlackVue, GoPro, 70mai,
 Thinkware, Nextbase).
-
-**Ganz am Ende der Prioritäten** (Entscheidung 2026-12-03): **Markierungen mitführen** (L-14.9/L-15.2). Zwei
-Markierungen desselben Objekts zu verschiedenen Zeiten werden verbunden; Mitte und Größe gleiten dazwischen linear
-mit, sodass ein durchs Bild wanderndes Kennzeichen mit wenigen Klicks durchgehend verpixelt ist. Umfang: Markierung
-bekommt eine optionale Objekt-Kennung („gehört zu …“, beim Setzen kurz nach einer anderen vorgeschlagen), Zeitleiste
-zeigt die Spanne, Export und Einsendung rechnen die Zwischenstellen aus; ohne Modell, ohne Netz. Größe S–M.
 
 ---
 

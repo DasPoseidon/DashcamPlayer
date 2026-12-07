@@ -1,9 +1,10 @@
 //! Import von der Dashcam-Speicherkarte (Lastenheft L-2).
 //!
 //! Grundsätze:
-//! - **Auf die Karte wird nicht geschrieben** – Quellen werden nur zum Lesen geöffnet. Einzige Ausnahmen, beide nur
-//!   nach ausdrücklichem Einschalten und auf Klick, im Modul `karte_schreiben`: Karte leeren (L-2.12) und
-//!   Begleitdateien neben die Videos schreiben.
+//! - **Auf die Karte wird nicht geschrieben** – Quellen werden nur zum Lesen geöffnet. Einzige Ausnahmen, beide nie
+//!   automatisch, nur auf Klick, im Modul `karte_schreiben`: gesicherte Videos löschen, die schon in der Bibliothek
+//!   liegen (L-2.12, nach bestätigter Warnung), und – nach ausdrücklichem Einschalten – Begleitdateien neben die
+//!   Videos schreiben.
 //! - Standard: **nur gesicherte** Aufnahmen (Event/RO/Locked/Parken, Tesla `SavedClips`/`SentryClips`, Schreibschutz).
 //! - Jede Kopie wird **gegen das Original geprüft** (BLAKE3), erst dann umbenannt; vorher heißt sie `*.teil`.
 //! - Schon importierte Dateien werden übersprungen → ein abgebrochener Import setzt einfach wieder an.

@@ -49,8 +49,9 @@ kein Zusammenhang. Ziel ist ein **Player für Dashcam-Material**, der
 - L-0.2 **Video nativ:** Die Wiedergabe läuft über native, hardwarebeschleunigte Dekodierung – nicht über
   ein Browser-`<video>` in einer Webview.
 - L-0.3 **Originale sind unantastbar.** Das Programm verändert, verschiebt oder löscht Originaldateien nie
-  ohne ausdrückliche Bestätigung im Einzelfall. Speicherkarten werden nur gelesen – Ausnahmen nur nach
-  ausdrücklichem Einschalten: Karte leeren (L-2.12) und Begleitdateien auf die Karte (L-1.6).
+  ohne ausdrückliche Bestätigung im Einzelfall. Speicherkarten werden nur gelesen – Ausnahmen, je nur auf Klick:
+  gesicherte Videos löschen (L-2.12, erst nach bestätigter Warnung) und Begleitdateien auf die Karte (L-1.6,
+  zusätzlich nur nach ausdrücklichem Einschalten).
 - L-0.4 **Lokal zuerst.** Keine Cloud, kein Konto. Netzzugriffe (Kartenkacheln, Ortsnamen, Tempolimits,
   Einsendung) nur mit Zustimmung und einzeln abschaltbar; ohne Netz bleibt alles außer diesen Teilen benutzbar.
 - L-0.5 **Jede Automatik ist abschaltbar.** Alles, was ohne ausdrücklichen Klick läuft, hat einen eigenen
@@ -108,9 +109,11 @@ gesichert hat, lässt sich auf der Karte durchsehen und **nachsichern**.*
 - L-2.9 Jede kopierte Datei wird **gegen das Original geprüft** (Prüfsumme). Erst danach gilt sie als importiert.
 - L-2.10 Bereits importierte Dateien werden **übersprungen** (Duplikaterkennung, L-1.4).
 - L-2.11 Fortschritt, Restzeit, Abbruch; ein abgebrochener Import ist fortsetzbar.
-- L-2.12 **Gesicherte Aufnahmen nach dem Import von der Karte löschen** nur, wenn ausdrücklich eingeschaltet,
-  nur nach erfolgreicher Prüfung und **immer mit Rückfrage**. Ungesicherte Aufnahmen bleiben immer (die Kamera
-  verwaltet sie selbst).
+- L-2.12 **Gesicherte Videos löschen:** Knopf im Fenster der Speicherkarte, **nie automatisch**. Gelöscht werden nur
+  Videos aus den Gesichert-Ordnern der Karte (z. B. RO, Event, SavedClips), deren Kopie schon in der Bibliothek
+  liegt – auch wenn sie dort inzwischen verschoben wurde. Vorher erscheint **immer eine Warnung**, die bestätigt
+  werden muss; jede Datei wird unmittelbar vor dem Löschen mit ihrer Kopie verglichen (Größe, Prüfsumme) und
+  bleibt bei Abweichung. Daueraufnahmen, Parkmodus und Fotos bleiben immer (die Kamera verwaltet sie selbst).
 - L-2.13 Mehrere Kameras/Fahrzeuge: der Import ordnet die Karte einem **Profil** zu (L-19).
 - L-2.14 Android: Import und Durchsehen über USB-OTG-Kartenleser bzw. Speicherzugriff des Systems.
 - L-2.15 *(Langzeitziel, Android zuerst)* **Import über das WLAN der Kamera:** Handy verbindet sich mit dem
@@ -235,17 +238,13 @@ gesichert hat, lässt sich auf der Karte durchsehen und **nachsichern**.*
   Zuschnitt-Versatz und der Telemetrie-Begleitdatei (Letzteres erfordert eine kleine Erweiterung auf der
   Empfängerseite).
 - L-14.3 Weitere Integrationstypen: einfaches Webformular (beschrieben per Konfigurationsdatei, ohne Code),
-  wiederaufnehmbarer Upload (tus), E-Mail. *(Gestrichen 2026-12-03: Hochladen auf einen eigenen YouTube-Kanal.)*
+  wiederaufnehmbarer Upload (tus), E-Mail.
 - L-14.4 Vor dem Senden: **Bedingungen des Kanals anzeigen und bestätigen**; die bestätigte Version wird gespeichert.
 - L-14.5 Vor dem Hochladen prüft die Integration die Vorgaben des Kanals (Länge, Größe, Format) und meldet
   Probleme verständlich.
 - L-14.6 Angaben (Name, E-Mail, anonym, Ort, Wünsche, Gewinnspiel) werden **je Kanal gemerkt** und vorbelegt.
 - L-14.7 **Einsendehistorie:** was wann wohin, mit Status/Quittung.
 - L-14.8 Nichts wird ohne ausdrücklichen Klick gesendet. Abbrüche sind wiederaufnehmbar.
-- L-14.9 *(Gestrichen, 2026-12-06.)* Optional vor dem Senden **anonymisieren** (Kennzeichen/Gesichter): die Markierungen (L-15.2) werden
-  lokal verpixelt, ohne fremden Dienst; dafür wird neu kodiert, der Nutzer wird darauf hingewiesen.
-  *(Letzte Priorität: Markierungen eines Objekts zwischen zwei Zeitpunkten mitführen, damit sich bewegende
-  Kennzeichen mit wenigen Markierungen abgedeckt sind – siehe Projektplan §6.)*
 
 ### L-15 Lesezeichen, Notizen, Tags
 - L-15.1 Lesezeichen an Zeitpunkten, Notizen und Tags an Fahrten, Gruppen und Zeitpunkten.
@@ -280,7 +279,6 @@ gesichert hat, lässt sich auf der Karte durchsehen und **nachsichern**.*
 | Nur gesicherte Aufnahmen kopieren | an | aus = alles kopieren |
 | Telemetrie ungesicherter Aufnahmen übernehmen | an | wenige MB; hält Karte/Fahrten vollständig |
 | Vorschläge zum Nachsichern berechnen | an | nur Telemetrie, kein Video |
-| Gesicherte Aufnahmen nach Import von der Karte löschen | aus | immer mit Rückfrage (L-2.12) |
 | Begleitdateien neben Clips schreiben | an | nie auf Speicherkarten |
 | Verbesserte Auswerter: betroffene Daten neu lesen | an | |
 | Aufbewahrung/automatisches Löschen | aus | L-20 |
@@ -368,8 +366,7 @@ Zweite Stufe (Vorschlag): BlackVue (NMEA-Begleitdatei), GoPro (GPMF), 70mai, Thi
 - Kein Cloud-Speicher, kein Konto.
 - Kein Kamera-Zeitabgleich per Audio-Kreuzkorrelation (setzt mehrere unabhängige Dashcams voraus).
 - Kein Vorfallbericht als PDF.
-- Keine automatische Objekterkennung als Hauptfunktion (Anonymisieren über von Hand gesetzte Markierungen, L-14.9).
-- Kein Hochladen auf YouTube (gestrichen 2026-12-03).
+- Keine automatische Objekterkennung.
 
 ## 9. Getroffene Entscheidungen
 
@@ -385,11 +382,10 @@ Zweite Stufe (Vorschlag): BlackVue (NMEA-Begleitdatei), GoPro (GPMF), 70mai, Thi
 | 2026-12-01 | Import: standardmäßig nur gesicherte Aufnahmen; Ungesichertes auf der Karte durchsehen und nachsichern. |
 | 2026-12-01 | Langzeitziel Android: Import über das WLAN der Kamera. |
 | 2026-12-01 | Player und Kern sind öffentlich, AGPL-3.0-or-later. |
-| 2026-12-03 | YouTube-Upload gestrichen. |
-| 2026-12-03 | Auf die Speicherkarte schreiben nur als ausdrückliches Opt-in: Karte leeren (L-2.12) und Begleitdateien (L-1.6). |
-| 2026-12-03 | Anonymisieren lokal über Markierungen (L-14.9) statt über einen Blur-Dienst; Mitführen der Markierungen als letzte Priorität. |
+| 2026-12-03 | Auf die Speicherkarte schreiben nur auf Klick; Begleitdateien auf die Karte (L-1.6) zusätzlich nur als ausdrückliches Opt-in. |
 | 2026-12-06 | Begleitdateien neben Clips in Bibliotheksordnern (L-1.6) nur als Opt-in, standardmäßig aus. |
-| 2026-12-06 | Nachsichern mit Grund (L-2.5), Markierungen im Bild (L-15.2) und das Verpixeln darüber (L-14.9) gestrichen – in dieser Form nicht sinnvoll. |
+| 2026-12-06 | Nachsichern mit Grund (L-2.5) und Markierungen im Bild (L-15.2) gestrichen – in dieser Form nicht sinnvoll. |
+| 2026-12-07 | „Karte leeren“ wird „Gesicherte Videos löschen“ (L-2.12): nur aus Gesichert-Ordnern, Kopie irgendwo in der Bibliothek, Knopf immer sichtbar, ohne Einstellung, aber erst nach bestätigter Warnung. |
 | 2026-12-03 | Katalog: kein SQLite – der Analyse-Zwischenspeicher je Datei (JSON nach Inhalt) bleibt, siehe Projektplan §3. |
 
 ## 10. Offen

@@ -29,9 +29,9 @@ Lizenz AGPL-3.0-or-later, öffentlich. Planung: `docs/00-Ideen.md`, `docs/01-Las
 - `crates/dp-schnitt` – verlustfreier Zuschnitt über libav; Test `vergleich` prüft paketgenau gegen die
   ffmpeg-Kommandozeile (Spike S6). `unsafe` nur im Modul `roh`.
 - `crates/dp-export` – Videoexport mit Neukodierung: Leinwand (tiny-skia, Text über ab_glyph), Perspektiven
-  zusammensetzen, Verpixeln, Kodieren als MP4 (Feature `ffmpeg`; libx264 → Hardware/System-H.264 → MPEG-4).
+  zusammensetzen, Kodieren als MP4 (Feature `ffmpeg`; libx264 → Hardware/System-H.264 → MPEG-4).
 - `crates/dp-import` – Speicherkarte erkennen, nur gesicherte Aufnahmen kopieren und prüfen (BLAKE3); schreibt nur
-  nach Opt-in auf die Karte (Modul `karte_schreiben`).
+  auf Klick auf die Karte (Modul `karte_schreiben`).
 - `crates/dp-kacheln` – Kartenkacheln (Web-Mercator, Laden, Zwischenspeicher); Netz nur nach Zustimmung.
 - `crates/dp-vektorkarte` – Offline-Karte: PMTiles lesen/schreiben, MVT dekodieren, mit tiny-skia zeichnen, Gebiet
   (Streifen um Fahrten) aus dem Protomaps-Build per HTTP-Teilabruf übernehmen.
@@ -48,9 +48,10 @@ Lizenz AGPL-3.0-or-later, öffentlich. Planung: `docs/00-Ideen.md`, `docs/01-Las
   Eintrag in `crates/dp-l10n/po/en.po` – der Test `alle_texte_im_englischen_katalog` prüft das.
 - Jede automatische Funktion muss abschaltbar sein.
 - Nie in eingelesene Ordner oder auf Speicherkarten schreiben; nur in den Zwischenspeicher
-  (`~/.cache/dashcam-player/`) oder in vom Nutzer gewählte Ziele. Ausnahmen, je nur nach ausdrücklichem Opt-in in den
-  Einstellungen: `dp-import/src/karte_schreiben.rs` (Karte leeren, Begleitdateien auf die Karte; auf Klick) und
-  Begleitdateien neben die Clips der Bibliotheksordner (`App::begleitdateien_schreiben`, nur wo noch keine liegt).
+  (`~/.cache/dashcam-player/`) oder in vom Nutzer gewählte Ziele. Ausnahmen, je nur auf Klick:
+  `dp-import/src/karte_schreiben.rs` – gesicherte Videos löschen (nur nach bestätigter Warnung) und Begleitdateien
+  auf die Karte (zusätzlich nur nach Opt-in in den Einstellungen) – sowie, nach Opt-in, Begleitdateien neben die
+  Clips der Bibliotheksordner (`App::begleitdateien_schreiben`, nur wo noch keine liegt).
 - Keine echten Dashcam-Clips, Koordinaten, Kennzeichen oder persönlichen Daten committen. Testdaten in
   `testdaten/` sind synthetisch (erzeugt mit den Skripten in `dashcam-core/werkzeuge/testdaten/`).
 - Ändert sich das Format von `DateiAnalyse`, `AUSWERTER_VERSION` in `dp-bibliothek` erhöhen.

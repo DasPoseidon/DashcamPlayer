@@ -1,6 +1,7 @@
 //! Import-Fenster: Speicherkarte durchsehen oder gesicherte Aufnahmen in die Bibliothek kopieren (L-2).
-//! Kartensuche im Hintergrund (abschaltbar). Auf die Karte wird nur geschrieben, wenn es in den Einstellungen
-//! ausdrücklich erlaubt ist, und nur auf Klick: Karte leeren (L-2.12, mit Rückfrage) und Begleitdateien schreiben.
+//! Kartensuche im Hintergrund (abschaltbar). Auf die Karte wird nie automatisch geschrieben, nur auf Klick:
+//! gesicherte Videos löschen (L-2.12, erst nach einer Warnung, die bestätigt werden muss) und – wenn in den
+//! Einstellungen erlaubt – Begleitdateien schreiben.
 
 use dp_import::{Bericht, Fortschritt, Karte, KartenBericht, Kartenart, Kopie, Optionen, Plan, Schaetzung, Struktur};
 use dp_l10n::Uebersetzer;
@@ -77,7 +78,7 @@ enum Schritt {
     Fertig(Bericht),
 }
 
-/// Schreiben auf die Karte (nur nach Opt-in).
+/// Schreiben auf die Karte (nur auf Klick).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Aktion {
     Leeren,
@@ -92,8 +93,8 @@ enum KartenSchritt {
 enum Schreiben {
     /// Was gelöscht würde, wird gesucht (liest nur).
     Suchen(Receiver<Vec<Kopie>>),
-    /// Rückfrage vor dem Löschen.
-    Rueckfrage(Vec<Kopie>),
+    /// Warnung vor dem Löschen: was gelöscht würde und ob der Nutzer bestätigt hat, dass er es verstanden hat.
+    Rueckfrage(Vec<Kopie>, bool),
     Laeuft {
         aktion: Aktion,
         rx: Receiver<KartenSchritt>,
@@ -152,8 +153,10 @@ pub struct Dialog {
     vorschlaege: Option<Vec<dp_bibliothek::nachsichern::Vorschlag>>,
     vorschlaege_rx: Option<Receiver<Vec<dp_bibliothek::nachsichern::Vorschlag>>>,
     vorschlaege_halt: Arc<AtomicBool>,
-    /// In den Einstellungen ausdrücklich erlaubt.
-    pub leeren_erlaubt: bool,
+    /// Bibliotheksordner (und Importziel): dort wird nach den Kopien gesucht, bevor gesicherte Videos von der
+    /// Karte gelöscht werden.
+    pub bibliothek: Vec<PathBuf>,
+    /// Begleitdateien auf die Karte schreiben – in den Einstellungen ausdrücklich erlaubt.
     pub begleit_erlaubt: bool,
     schreiben: Option<Schreiben>,
     schreiben_halt: Arc<AtomicBool>,
@@ -204,7 +207,7 @@ impl Dialog {
             vorschlaege: None,
             vorschlaege_rx: None,
             vorschlaege_halt: Arc::new(AtomicBool::new(false)),
-            leeren_erlaubt: false,
+            bibliothek: Vec::new(),
             begleit_erlaubt: false,
             schreiben: None,
             schreiben_halt: Arc::new(AtomicBool::new(false)),
@@ -220,11 +223,7 @@ impl Dialog {
         match &mut self.schreiben {
             Some(Schreiben::Suchen(rx)) => {
                 if let Ok(v) = rx.try_recv() {
-                    self.schreiben = Some(if v.is_empty() {
-                        Schreiben::Fertig { aktion: Aktion::Leeren, bericht: KartenBericht::default() }
-                    } else {
-                        Schreiben::Rueckfrage(v)
-                    });
+                    self.schreiben = Some(Schreiben::Rueckfrage(v, false));
                 }
             }
             Some(Schreiben::Laeuft { aktion, rx, stand }) => {
@@ -243,19 +242,16 @@ impl Dialog {
         }
     }
 
-    /// Löschbare suchen: gesicherte Aufnahmen, die schon in der Bibliothek liegen.
+    /// Löschbare suchen: Videos aus den Gesichert-Ordnern der Karte, die schon in der Bibliothek liegen (liest nur).
     fn loeschbare_suchen(&mut self, ctx: &egui::Context) {
-        let Some(ziel) = self.ziel.clone() else { return };
-        let optionen = Optionen {
-            nur_gesicherte: true,
-            telemetrie_ungesichert: false,
-            struktur: self.struktur,
-            ohne_telemetrie: None,
-        };
+        let mut bibliothek = self.bibliothek.clone();
+        bibliothek.extend(self.ziel.clone());
+        bibliothek.sort();
+        bibliothek.dedup();
         let (karte, ctx) = (self.karte.pfad.clone(), ctx.clone());
         let (tx, rx) = channel();
         std::thread::spawn(move || {
-            let _ = tx.send(dp_import::loeschbare(&dp_import::planen(&karte, &ziel, &optionen)));
+            let _ = tx.send(dp_import::loeschbare(&karte, &bibliothek));
             ctx.request_repaint();
         });
         self.schreiben = Some(Schreiben::Suchen(rx));
@@ -283,25 +279,22 @@ impl Dialog {
         self.schreiben = Some(Schreiben::Laeuft { aktion, rx, stand: (0, 0) });
     }
 
-    /// Abschnitt „Auf die Karte schreiben“ – nur, wenn in den Einstellungen erlaubt.
+    /// Abschnitt „Speicherkarte“: gesicherte Videos löschen (immer da), Begleitdateien schreiben (nur, wenn in den
+    /// Einstellungen erlaubt). Beides nur auf Klick.
     fn schreiben_zeigen(&mut self, ui: &mut egui::Ui, tr: &Uebersetzer, import_laeuft: bool) {
-        if !self.leeren_erlaubt && !self.begleit_erlaubt {
-            return;
-        }
         ui.separator();
-        ui.label(RichText::new(tr.t("Auf die Karte schreiben")).strong());
         let frei =
-            !import_laeuft && !self.schreiben_laeuft() && !matches!(self.schreiben, Some(Schreiben::Rueckfrage(_)));
+            !import_laeuft && !self.schreiben_laeuft() && !matches!(self.schreiben, Some(Schreiben::Rueckfrage(..)));
         let mut aktion = None;
+        let bibliothek_da = self.ziel.is_some() || !self.bibliothek.is_empty();
         ui.horizontal(|ui| {
-            if self.leeren_erlaubt
-                && ui
-                    .add_enabled(frei && self.ziel.is_some(), egui::Button::new(tr.t("Karte leeren …")))
-                    .on_hover_text(tr.t(
-                        "Gesicherte Aufnahmen löschen, die schon unverändert in der Bibliothek liegen. Ungesicherte bleiben.",
-                    ))
-                    .clicked()
-            {
+            let knopf = ui
+                .add_enabled(frei && bibliothek_da, egui::Button::new(tr.t("Gesicherte Videos löschen …")))
+                .on_hover_text(tr.t(
+                    "Löscht Videos aus den Gesichert-Ordnern der Karte, die schon in der Bibliothek liegen – erst nach einer Warnung, die du bestätigen musst.",
+                ))
+                .on_disabled_hover_text(tr.t("Erst einen Bibliotheksordner bzw. ein Importziel wählen."));
+            if knopf.clicked() {
                 aktion = Some(Aktion::Leeren);
             }
             if self.begleit_erlaubt
@@ -319,33 +312,64 @@ impl Dialog {
             None => {}
         }
         let mut weiter = None;
-        match &self.schreiben {
+        match &mut self.schreiben {
             None => {}
+            // Warnung: eigenes Fenster über allem, das bestätigt werden muss
             Some(Schreiben::Suchen(_)) => {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label(RichText::new(tr.t("Prüft, was schon in der Bibliothek liegt …")).weak());
-                });
-            }
-            Some(Schreiben::Rueckfrage(v)) => {
-                let bytes: u64 = v.iter().map(|k| k.groesse).sum();
-                ui.label(
-                    RichText::new(
-                        tr.tn("{n} Datei ({g}) von der Karte löschen?", "{n} Dateien ({g}) von der Karte löschen?", v.len())
-                            .replace("{g}", &tr.groesse(bytes))
-                            + " "
-                            + tr.t("Jede wird vorher noch einmal gegen ihre Kopie in der Bibliothek geprüft; gelöscht ist endgültig."),
-                    )
-                    .color(fb(ui, ORANGE)),
-                );
-                ui.horizontal(|ui| {
-                    if ui.button(RichText::new(tr.t("Endgültig löschen")).strong()).clicked() {
-                        weiter = Some(true);
-                    }
+                let _ = egui::Modal::new(egui::Id::unique("gesicherte_loeschen")).show(ui.ctx(), |ui| {
+                    warnung_kopf(ui, tr);
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label(RichText::new(tr.t("Prüft, was schon in der Bibliothek liegt …")).weak());
+                    });
                     if ui.button(tr.t("Abbrechen")).clicked() {
                         weiter = Some(false);
                     }
                 });
+            }
+            Some(Schreiben::Rueckfrage(v, verstanden)) => {
+                let antwort = egui::Modal::new(egui::Id::unique("gesicherte_loeschen")).show(ui.ctx(), |ui| {
+                    warnung_kopf(ui, tr);
+                    if v.is_empty() {
+                        ui.label(tr.t(
+                            "Nichts zu löschen – kein Video aus einem Gesichert-Ordner der Karte liegt schon in der Bibliothek.",
+                        ));
+                        if ui.button(tr.t("Schließen")).clicked() {
+                            weiter = Some(false);
+                        }
+                        return;
+                    }
+                    let bytes: u64 = v.iter().map(|k| k.groesse).sum();
+                    ui.label(
+                        RichText::new(
+                            tr.tn(
+                                "{n} Datei ({g}) wird von der Karte gelöscht.",
+                                "{n} Dateien ({g}) werden von der Karte gelöscht.",
+                                v.len(),
+                            )
+                            .replace("{g}", &tr.groesse(bytes)),
+                        )
+                        .strong(),
+                    );
+                    ui.add_space(4.0);
+                    ui.checkbox(verstanden, tr.t("Ich habe verstanden, dass diese Dateien endgültig von der Karte gelöscht werden."));
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        let loeschen = egui::Button::new(
+                            RichText::new(tr.t("Endgültig löschen")).strong().color(Color32::WHITE),
+                        )
+                        .fill(Color32::from_rgb(198, 40, 40));
+                        if ui.add_enabled(*verstanden, loeschen).clicked() {
+                            weiter = Some(true);
+                        }
+                        if ui.button(tr.t("Abbrechen")).clicked() {
+                            weiter = Some(false);
+                        }
+                    });
+                });
+                if antwort.should_close() && weiter.is_none() {
+                    weiter = Some(false);
+                }
             }
             Some(Schreiben::Laeuft { stand: (i, n), .. }) => {
                 ui.horizontal(|ui| {
@@ -359,9 +383,6 @@ impl Dialog {
             Some(Schreiben::Fertig { aktion, bericht: b }) => {
                 let farbe = fb(ui, if b.fehler.is_empty() && !b.abgebrochen { GRUEN } else { ORANGE });
                 let text = match aktion {
-                    Aktion::Leeren if b.dateien.is_empty() && b.fehler.is_empty() && !b.abgebrochen => {
-                        tr.t("Nichts zu löschen – keine gesicherte Aufnahme liegt schon in der Bibliothek.").to_owned()
-                    }
                     Aktion::Leeren => tr
                         .tn("{n} Datei gelöscht ({g} frei).", "{n} Dateien gelöscht ({g} frei).", b.dateien.len())
                         .replace("{g}", &tr.groesse(b.bytes)),
@@ -382,10 +403,11 @@ impl Dialog {
         }
         match weiter {
             Some(true) => {
-                if let Some(Schreiben::Rueckfrage(v)) = self.schreiben.take() {
+                if let Some(Schreiben::Rueckfrage(v, true)) = self.schreiben.take() {
                     self.schreiben_starten(ui.ctx(), Aktion::Leeren, v);
                 }
             }
+            // abbrechen; eine laufende Suche liest nur und darf zu Ende laufen
             Some(false) => self.schreiben = None,
             None => {}
         }
@@ -840,4 +862,18 @@ fn schaetzung_zeigen(ui: &mut egui::Ui, tr: &Uebersetzer, s: &Schaetzung) {
         _ => tr.t("Zu wenige Aufnahmen, um die Restzeit zu schätzen.").to_owned(),
     };
     ui.label(RichText::new(text).weak());
+}
+
+/// Kopf der Warnung vor dem Löschen von der Karte.
+fn warnung_kopf(ui: &mut egui::Ui, tr: &Uebersetzer) {
+    ui.set_max_width(520.0);
+    ui.label(RichText::new(tr.t("Gesicherte Videos von der Karte löschen")).heading().color(fb(ui, ROT)));
+    ui.add_space(4.0);
+    ui.label(tr.t(
+        "Gelöscht werden nur Videos aus den Gesichert-Ordnern der Karte (z. B. RO, Event, SavedClips), deren Kopie schon in der Bibliothek liegt – auch wenn sie dort inzwischen verschoben wurde. Jede Datei wird unmittelbar vorher mit ihrer Kopie verglichen; weicht sie ab, bleibt sie auf der Karte. Daueraufnahmen, Parkmodus und Fotos bleiben immer.",
+    ));
+    ui.label(
+        RichText::new(tr.t("Gelöschte Dateien lassen sich nicht wiederherstellen.")).strong().color(fb(ui, ORANGE)),
+    );
+    ui.add_space(6.0);
 }

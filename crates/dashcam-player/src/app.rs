@@ -1425,7 +1425,7 @@ impl App {
         d.profile = profile;
         d.profil = profil;
         d.profil_vorher = self.einstellungen.profil.clone();
-        d.leeren_erlaubt = self.einstellungen.karte_leeren_erlaubt;
+        d.bibliothek.clone_from(&self.einstellungen.bibliotheksordner);
         d.begleit_erlaubt = self.einstellungen.karte_begleitdateien_erlaubt;
         self.import = Some(d);
     }

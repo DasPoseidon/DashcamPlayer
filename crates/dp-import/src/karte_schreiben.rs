@@ -1,14 +1,16 @@
-//! Die einzigen Schreibzugriffe auf die Karte – beide nur nach ausdrücklichem Einschalten in den Einstellungen und
-//! auf Klick:
+//! Die einzigen Schreibzugriffe auf die Karte – beide nie automatisch, nur auf Klick:
 //!
-//! - **Karte leeren** (L-2.12): gesicherte Aufnahmen löschen, die nachweislich unverändert in der Bibliothek liegen
-//!   (Größe und BLAKE3 von Karte und Bibliothek gleich, unmittelbar vor dem Löschen geprüft). Ungesicherte bleiben
-//!   immer – die verwaltet die Kamera selbst.
-//! - **Begleitdateien schreiben**: Telemetrie als `.gps.json` neben die Videos auf der Karte (nur wo noch keine liegt).
+//! - **Gesicherte Videos löschen** (L-2.12, nach einer Warnung, die bestätigt werden muss): Dateien aus den
+//!   Gesichert-Ordnern der Karte löschen, deren Kopie irgendwo in der Bibliothek liegt (Größe und BLAKE3 von Karte
+//!   und Kopie gleich, unmittelbar vor dem Löschen geprüft). Alles andere bleibt – Daueraufnahmen und Parkmodus
+//!   verwaltet die Kamera selbst.
+//! - **Begleitdateien schreiben** (nur nach ausdrücklichem Einschalten in den Einstellungen): Telemetrie als
+//!   `.gps.json` neben die Videos auf der Karte (nur wo noch keine liegt).
 
 use crate::ist_video;
-use crate::plan::{Kopie, Plan};
-use dc_format::ereignis::Sicherung;
+use crate::plan::Kopie;
+use dc_format::ereignis::{Sicherung, einordnen};
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -49,16 +51,94 @@ fn zugehoerige_videos(beifang: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Was „Karte leeren“ löschen würde: gesicherte Videos (auch Parkmodus), die schon in der Bibliothek liegen, und ihr
-/// Beifang (auch mitkopierte Fotos), wenn alle zugehörigen Videos mitgehen. Liest nur. `plan` aus [`crate::planen`]
-/// für dieselbe Karte.
-pub fn loeschbare(plan: &Plan) -> Vec<Kopie> {
-    let videos: Vec<&Kopie> =
-        plan.schon_da.iter().filter(|k| k.video && k.sicherung != Sicherung::Ungesichert).collect();
-    let mut aus: Vec<Kopie> = videos.iter().map(|k| (*k).clone()).collect();
-    for b in plan.schon_da.iter().filter(|k| !k.video) {
-        if zugehoerige_videos(&b.quelle).iter().all(|v| videos.iter().any(|k| &k.quelle == v)) {
-            aus.push(b.clone());
+/// Liegt die Datei (Pfad relativ zur Karte) in einem Ordner, in den die Kamera gesicherte Aufnahmen legt (`RO`,
+/// `Event`, `Locked`, Tesla `SavedClips` …)? Parkmodus, Tesla-Wächtermodus und Sicherungen, die nur am Dateinamen
+/// oder am Schreibschutz erkennbar sind (sie liegen zwischen den Daueraufnahmen), zählen nicht.
+fn im_gesichert_ordner(rel: &Path) -> bool {
+    let e = einordnen(rel, false);
+    e.sicherung == Sicherung::Gesichert
+        && (e.merkmal.starts_with("ordner:") || e.merkmal == "tesla:SavedClips" || e.merkmal == "tesla:TrackMode")
+}
+
+/// Alle Dateien unter den Ordnern (ohne versteckte), nach (Name klein, Größe).
+fn bibliotheksdateien(ordner: &[PathBuf], ausser: &Path) -> HashMap<(String, u64), Vec<PathBuf>> {
+    let mut aus: HashMap<(String, u64), Vec<PathBuf>> = HashMap::new();
+    let mut stapel: Vec<PathBuf> = ordner.iter().filter(|o| !o.starts_with(ausser)).cloned().collect();
+    while let Some(o) = stapel.pop() {
+        let Ok(rd) = std::fs::read_dir(&o) else { continue };
+        for e in rd.flatten() {
+            let (p, name) = (e.path(), e.file_name().to_string_lossy().to_lowercase());
+            let Ok(t) = e.file_type() else { continue };
+            if name.starts_with('.') || p.starts_with(ausser) {
+                continue;
+            }
+            if t.is_dir() {
+                stapel.push(p);
+            } else if t.is_file()
+                && let Ok(m) = e.metadata()
+            {
+                aus.entry((name, m.len())).or_default().push(p);
+            }
+        }
+    }
+    aus
+}
+
+/// Wie viele Pfadteile von hinten gleich sind (Name, Ordner, Ordner darüber …, ohne Groß-/Kleinschreibung) – so
+/// gewinnt bei gleichnamigen Dateien (Tesla `event.json`) die Kopie aus dem passenden Ordner.
+fn gleiche_enden(a: &Path, b: &Path) -> usize {
+    a.iter()
+        .rev()
+        .zip(b.iter().rev())
+        .take_while(|(x, y)| x.to_string_lossy().eq_ignore_ascii_case(&y.to_string_lossy()))
+        .count()
+}
+
+/// Was „Gesicherte Videos löschen“ löschen würde: Videos in Gesichert-Ordnern der Karte, deren Kopie irgendwo in
+/// den Bibliotheksordnern liegt (gleicher Name und gleiche Größe – auch wenn sie dort verschoben wurde; den Inhalt
+/// prüft [`leeren`] unmittelbar vor dem Löschen), dazu Beifang im selben Ordner (Tesla `event.json`/`thumb.png`,
+/// gleichnamige Telemetrie), wenn alle zugehörigen Videos mitgehen. Liest nur.
+pub fn loeschbare(karte: &Path, bibliothek: &[PathBuf]) -> Vec<Kopie> {
+    let index = bibliotheksdateien(bibliothek, karte);
+    let mut alle = Vec::new();
+    let mut stapel = vec![karte.to_path_buf()];
+    while let Some(o) = stapel.pop() {
+        let Ok(rd) = std::fs::read_dir(&o) else { continue };
+        for e in rd.flatten() {
+            let (p, name) = (e.path(), e.file_name().to_string_lossy().into_owned());
+            let Ok(t) = e.file_type() else { continue };
+            if name.starts_with('.') || name.eq_ignore_ascii_case("System Volume Information") {
+                continue;
+            }
+            if t.is_dir() {
+                stapel.push(p);
+            } else if t.is_file() && im_gesichert_ordner(p.strip_prefix(karte).unwrap_or(&p)) {
+                alle.push(p);
+            }
+        }
+    }
+    alle.sort();
+    let kopie = |p: &Path| -> Option<Kopie> {
+        let m = std::fs::metadata(p).ok()?;
+        let name = p.file_name()?.to_string_lossy().to_lowercase();
+        let ziel = index.get(&(name, m.len()))?.iter().max_by_key(|z| gleiche_enden(p, z))?.clone();
+        Some(Kopie {
+            quelle: p.to_path_buf(),
+            ziel,
+            groesse: m.len(),
+            geaendert: m.modified().ok(),
+            video: ist_video(p),
+            sicherung: Sicherung::Gesichert,
+            schreibschutz: m.permissions().readonly(),
+        })
+    };
+    let videos: Vec<Kopie> = alle.iter().filter(|p| ist_video(p)).filter_map(|p| kopie(p)).collect();
+    let mut aus = videos.clone();
+    for b in alle.iter().filter(|p| !ist_video(p)) {
+        if zugehoerige_videos(b).iter().all(|v| videos.iter().any(|k| &k.quelle == v))
+            && let Some(k) = kopie(b)
+        {
+            aus.push(k);
         }
     }
     aus
@@ -94,7 +174,7 @@ fn entfernen(p: &Path) -> std::io::Result<()> {
     }
 }
 
-/// Karte leeren: jede Datei unmittelbar vorher gegen ihre Kopie prüfen, dann löschen. Leere Tesla-Ereignisordner
+/// Gesicherte Videos löschen: jede Datei unmittelbar vorher gegen ihre Kopie prüfen, dann löschen. Leere Tesla-Ereignisordner
 /// (unter `SavedClips`/`SentryClips`) gehen mit; andere Ordner bleiben, die Kamera erwartet sie.
 pub fn leeren(
     karte: &Path,

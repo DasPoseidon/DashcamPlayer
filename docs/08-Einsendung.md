@@ -88,10 +88,4 @@ Server-Bausteine (z. B. tusd) können das.
 - Jede Einsendung landet in der Historie (Datenordner `einsendungen.json`) mit Status und Antwort des Kanals
   (z. B. Eingangsnummer) – L-14.7. Doppelte Einsendungen werden angezeigt.
 - E-Mail-Ziel: öffnet das E-Mail-Programm mit Betreff und Text; das Video hängt man selbst an.
-- Anonymisieren (L-14.9): Liegen in der gewählten Perspektive Markierungen (Kennzeichen, Gesichter – von Hand
-  gesetzt), bietet der Dialog „Markierungen verpixeln (neu kodiert)“ an. Die verpixelte Fassung entsteht im
-  Zwischenspeicher (`einsenden/`, nur die jeweils letzte bleibt liegen) in Originalgröße, mit Ton, sofern das
-  Original welchen hat; gesendet bzw. zum Anhängen genannt wird dann sie. In die Videodatei eingebettete Telemetrie
-  geht dabei verloren, die Begleitdatei wird weiter mitgesendet, wenn der Kanal sie will.
-- Noch offen: Erweiterungen per WASM (Spike S5); ganz zuletzt Markierungen zwischen zwei Zeitpunkten mitführen.
-  YouTube ist gestrichen.
+- Noch offen: Erweiterungen per WASM (Spike S5).

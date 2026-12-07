@@ -245,10 +245,10 @@ fn schreibschutz_und_aufnahmen_ohne_telemetrie() {
     }
 }
 
-/// Karte leeren (L-2.12): nur gesicherte, nachweislich kopierte Aufnahmen gehen; ungesicherte, Fotos und alles, was
-/// von der Kopie abweicht, bleibt.
+/// Gesicherte Videos löschen (L-2.12): nur Dateien aus Gesichert-Ordnern, deren Kopie in der Bibliothek liegt (auch
+/// verschoben); Daueraufnahmen, Parkmodus, Fotos und alles, was von der Kopie abweicht, bleiben.
 #[test]
-fn karte_leeren_nur_gesicherte_und_gepruefte() {
+fn gesicherte_videos_loeschen_nur_aus_gesichert_ordnern() {
     let o = ordner("leeren");
     let (karte, bib) = (o.0.join("karte"), o.0.join("bibliothek"));
     viofo(&karte);
@@ -260,42 +260,58 @@ fn karte_leeren_nur_gesicherte_und_gepruefte() {
     std::fs::set_permissions(&ro, r).unwrap();
 
     // vor dem Import ist nichts zu löschen
-    assert!(loeschbare(&planen(&karte, &bib, &Optionen::default())).is_empty());
+    assert!(loeschbare(&karte, std::slice::from_ref(&bib)).is_empty());
     let plan = planen(&karte, &bib, &Optionen::default());
     assert!(ausfuehren(&plan, &AtomicBool::new(false), &mut |_| {}).fehler.is_empty());
 
-    let nach = planen(&karte, &bib, &Optionen::default());
-    let weg = loeschbare(&nach);
-    assert_eq!(weg.len(), 9, "{weg:#?}");
+    // eine Kopie in der Bibliothek woandershin verschieben: wird trotzdem gefunden
+    let f = plan.kopien.iter().find(|k| k.quelle.ends_with("RO/2026_1128_174306_0002F.MP4")).unwrap();
+    let verschoben = bib.join("Clips/Unfall/2026_1128_174306_0002F.MP4");
+    std::fs::create_dir_all(verschoben.parent().unwrap()).unwrap();
+    std::fs::rename(&f.ziel, &verschoben).unwrap();
+
+    let weg = loeschbare(&karte, std::slice::from_ref(&bib));
+    let namen: Vec<String> = weg.iter().map(|k| k.quelle.file_name().unwrap().to_string_lossy().into_owned()).collect();
+    assert_eq!(weg.len(), 7, "{namen:?}");
+    assert!(weg.iter().any(|k| k.ziel == verschoben));
+    assert!(!namen.iter().any(|n| n.contains("0003P") || n.ends_with(".JPG")), "kein Parkmodus, keine Fotos");
     // eine Kopie in der Bibliothek verfälschen (gleiche Größe): das Original muss bleiben
-    let parken = weg.iter().find(|k| k.quelle.to_string_lossy().contains("Parking")).unwrap();
-    let mut inhalt = std::fs::read(&parken.ziel).unwrap();
+    let falsch = weg.iter().find(|k| k.quelle.ends_with("2026-11-29_00-00-30-front.mp4")).unwrap();
+    let mut inhalt = std::fs::read(&falsch.ziel).unwrap();
     inhalt[0] ^= 0xff;
-    std::fs::write(&parken.ziel, inhalt).unwrap();
+    std::fs::write(&falsch.ziel, inhalt).unwrap();
 
     let mut meldungen = 0;
     let b = leeren(&karte, &weg, &AtomicBool::new(false), &mut |_, _| meldungen += 1);
     assert!(meldungen > 0 && !b.abgebrochen);
-    assert_eq!(b.dateien.len(), 8, "{:?}", b.fehler);
+    assert_eq!(b.dateien.len(), 4, "{:?}", b.fehler);
     assert_eq!(b.fehler.len(), 1);
-    assert!(b.fehler[0].0.to_string_lossy().contains("Parking"));
+    assert!(b.fehler[0].0.ends_with("2026-11-29_00-00-30-front.mp4"));
+    // Beifang des Tesla-Ordners bleibt, solange dort noch ein Video liegt
+    assert_eq!(b.uebersprungen, 2);
 
-    let rest: Vec<String> = abbild(&karte).keys().map(|p| p.to_string_lossy().replace('\\', "/")).collect();
+    let mut rest: Vec<String> = abbild(&karte).keys().map(|p| p.to_string_lossy().replace('\\', "/")).collect();
     let mut erwartet = vec![
         "DCIM/Movie/2026_1128_174206_0001F.MP4",
         "DCIM/Movie/2026_1128_174206_0001R.MP4",
         "DCIM/Movie/Parking/2026_1128_230000_0003P.MP4",
+        "DCIM/Photo/2026_1128_174400_0004F.JPG",
         "TeslaCam/RecentClips/2026-11-28_17-40-00-front.mp4",
+        "TeslaCam/SavedClips/2026-11-28_23-59-30/2026-11-29_00-00-30-front.mp4",
+        "TeslaCam/SavedClips/2026-11-28_23-59-30/event.json",
+        "TeslaCam/SavedClips/2026-11-28_23-59-30/thumb.png",
     ];
     erwartet.sort();
-    let mut rest = rest;
     rest.sort();
     assert_eq!(rest, erwartet);
-    // leerer Tesla-Ereignisordner ist weg, Kameraordner bleiben
+    assert!(karte.join("DCIM/Movie/RO").is_dir(), "Kameraordner bleiben");
+
+    // ohne den Tesla-Fehler: Ordner wird ganz geleert und verschwindet
+    std::fs::write(&falsch.ziel, std::fs::read(&falsch.quelle).unwrap()).unwrap();
+    let b = leeren(&karte, &loeschbare(&karte, std::slice::from_ref(&bib)), &AtomicBool::new(false), &mut |_, _| {});
+    assert_eq!((b.dateien.len(), b.fehler.len()), (3, 0), "{:?}", b.fehler);
     assert!(!karte.join("TeslaCam/SavedClips/2026-11-28_23-59-30").exists());
-    assert!(karte.join("TeslaCam/SavedClips").is_dir() && karte.join("DCIM/Movie/RO").is_dir());
-    // Bibliothek unberührt (bis auf die verfälschte Kopie; mit dem Foto zur gesicherten Aufnahme)
-    assert_eq!(abbild(&bib).len(), 9);
+    assert!(karte.join("TeslaCam/SavedClips").is_dir());
 }
 
 /// Begleitdateien auf die Karte (Opt-in): nur neben Videos mit Telemetrie, nur wo noch keine liegt.

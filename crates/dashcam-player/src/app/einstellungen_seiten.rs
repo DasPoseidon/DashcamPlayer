@@ -807,10 +807,9 @@ impl App {
         gruppe(ui, tr.t("Auf die Speicherkarte schreiben"), |ui| {
             hinweis(
                 ui,
-                tr.t("Sonst wird die Karte nur gelesen. Beides geschieht nur auf Klick im Fenster „Speicherkarte“."),
+                tr.t("Sonst wird die Karte nur gelesen. Geschrieben wird nur auf Klick im Fenster „Speicherkarte“. Gesicherte Videos löschen geht dort immer, aber erst nach einer Warnung."),
             );
             ui.add_space(4.0);
-            schalter(ui, &mut e.karte_leeren_erlaubt, tr.t("Gesicherte Aufnahmen nach dem Import von der Karte löschen erlauben"), tr.t("Nur Dateien, die unverändert in der Bibliothek liegen – jede wird vorher erneut gegen ihre Kopie geprüft. Ungesicherte Aufnahmen bleiben immer."));
             schalter(
                 ui,
                 &mut e.karte_begleitdateien_erlaubt,

@@ -2437,3 +2437,37 @@ msgstr "memory card only"
 
 msgid "Nur Fahrten, die noch auf der eingesteckten Speicherkarte liegen und nicht in der Bibliothek."
 msgstr "Only trips that are still on the inserted memory card and not in the library."
+
+# Gesicherte Videos löschen (L-2.12)
+msgid "Sonst wird die Karte nur gelesen. Geschrieben wird nur auf Klick im Fenster „Speicherkarte“. Gesicherte Videos löschen geht dort immer, aber erst nach einer Warnung."
+msgstr "Otherwise the card is only read. Writing happens only on click in the “Memory card” window. Deleting saved videos is always available there, but only after a warning."
+
+msgid "Gesicherte Videos löschen …"
+msgstr "Delete saved videos …"
+
+msgid "Löscht Videos aus den Gesichert-Ordnern der Karte, die schon in der Bibliothek liegen – erst nach einer Warnung, die du bestätigen musst."
+msgstr "Deletes videos from the card's saved folders that are already in the library – only after a warning you have to confirm."
+
+msgid "Erst einen Bibliotheksordner bzw. ein Importziel wählen."
+msgstr "Choose a library folder or an import target first."
+
+msgid "Nichts zu löschen – kein Video aus einem Gesichert-Ordner der Karte liegt schon in der Bibliothek."
+msgstr "Nothing to delete – no video from a saved folder of the card is in the library yet."
+
+msgid "{n} Datei ({g}) wird von der Karte gelöscht."
+msgstr "{n} file ({g}) will be deleted from the card."
+
+msgid "{n} Dateien ({g}) werden von der Karte gelöscht."
+msgstr "{n} files ({g}) will be deleted from the card."
+
+msgid "Ich habe verstanden, dass diese Dateien endgültig von der Karte gelöscht werden."
+msgstr "I understand that these files will be permanently deleted from the card."
+
+msgid "Gesicherte Videos von der Karte löschen"
+msgstr "Delete saved videos from the card"
+
+msgid "Gelöscht werden nur Videos aus den Gesichert-Ordnern der Karte (z. B. RO, Event, SavedClips), deren Kopie schon in der Bibliothek liegt – auch wenn sie dort inzwischen verschoben wurde. Jede Datei wird unmittelbar vorher mit ihrer Kopie verglichen; weicht sie ab, bleibt sie auf der Karte. Daueraufnahmen, Parkmodus und Fotos bleiben immer."
+msgstr "Only videos from the card's saved folders (e.g. RO, Event, SavedClips) whose copy is already in the library are deleted – even if it has been moved there since. Each file is compared with its copy right before; if it differs, it stays on the card. Continuous recordings, parking mode and photos always stay."
+
+msgid "Gelöschte Dateien lassen sich nicht wiederherstellen."
+msgstr "Deleted files cannot be recovered."

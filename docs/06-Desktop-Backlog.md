@@ -225,6 +225,13 @@ Bericht wie D-13.
 39. **Overpass (neu):** Tempolimits für eine lange Fahrt und gleichzeitig „Vorab laden“ starten. Laufen die Abfragen
     nacheinander (nie zwei zugleich), und gibt es weniger 429-Fehler? Bei 429: wartet der Player die von
     `/api/status` genannte Zeit?
+40. **Gesicherte Videos löschen (neu, ersetzt „Karte leeren“ aus Punkt 24):** echte Karte (möglichst Zweitkarte), deren
+    gesicherte Videos schon importiert sind; einige Kopien in der Bibliothek in einen anderen Unterordner
+    verschieben. Im Fenster der Karte „Gesicherte Videos löschen …“ (ohne Einstellung immer da): erscheint erst die
+    Warnung, lässt sich „Endgültig löschen“ erst nach dem Haken drücken? Stimmt die Zahl, werden auch die
+    verschobenen Kopien gefunden? Danach: fehlen nur Videos aus den Gesichert-Ordnern (RO/Event/SavedClips), bleiben
+    Daueraufnahmen, Parkmodus und Fotos? Unter Windows: werden schreibgeschützte (RO) Dateien gelöscht? Nimmt die
+    Kamera danach normal auf?
 
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 
@@ -447,11 +454,9 @@ Ohne echte Clips mit der Demo möglich (Zuschnitt braucht echte Clips).
     Kanal mit `"art": "tus"` anlegen, großes Video senden, mittendrin abbrechen bzw. das Netz trennen. Steht danach
     „Fortsetzen“ im Dialog, geht es an der richtigen Stelle weiter (Fortschrittsbalken), ist die Datei beim Server
     am Ende vollständig (Prüfsumme)? Auch nach Neustart des Players?
-24. Karte leeren und Begleitdateien auf die Karte (echte Karte in einem Kartenleser, möglichst eine Zweitkarte):
-    Einstellungen → Bibliothek → „Auf die Speicherkarte schreiben“ beide erlauben. Importieren, dann „Karte leeren …“:
-    stimmt die Zahl in der Rückfrage, verschwinden nur gesicherte Dateien, bleiben ungesicherte und Fotos? Unter
-    Windows: werden schreibgeschützte (RO) Dateien gelöscht? Kamera danach: nimmt sie normal auf, fehlen keine
-    Ordner? „Begleitdateien schreiben“: liegen `.gps.json` neben den Front-Videos, stört das die Kamera?
+24. Begleitdateien auf die Karte (echte Karte in einem Kartenleser, möglichst eine Zweitkarte; das Löschen prüft
+    jetzt Punkt 40): Einstellungen → Bibliothek → „Auf die Speicherkarte schreiben“ erlauben, dann „Begleitdateien
+    schreiben“: liegen `.gps.json` neben den Front-Videos, stört das die Kamera?
 25. OCR lernen mit einer Kamera, die GPS nur einblendet (Clip, an dem das Lernen bisher an „58 im Bild“
     scheiterte): „GPS aus der Einblendung lesen“. Steht unter der Zeile je Zeichen ein „?“, lässt es sich direkt
     lostippen (ohne vorher zu klicken), erscheint das ausgewählte Zeichen darunter groß? Füllt der Player beim
