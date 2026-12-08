@@ -1211,6 +1211,8 @@ impl App {
                 if (tb - b.letzte_t).abs() > 1.0 || tb < b.letzte_t - 0.05 {
                     b.w.suchen(tb);
                     gesucht = true;
+                } else {
+                    b.w.uhr_stellen(tb);
                 }
                 // steht B an der Stelle, während A dort wartet, schweigt sein Ton
                 let weiter = tb > b.letzte_t;
@@ -1222,11 +1224,14 @@ impl App {
                 b.w.ton_aktualisieren_bei(false, lautstaerke, 0.0, false, tempo);
             }
             if let Some(z) = &mut zeile {
+                // dazu die Zeit des Bildes, das die Front-Perspektive tatsächlich zeigt
+                let gezeigt = front(&b.w).filter(|p| p.gezeigt >= 0.0).map(|p| p.gezeigt + p.zeitversatz);
                 z.push_str(&format!(
-                    ";{};{:?};{};{}",
+                    ";{};{:?};{};{};{}",
                     t.map_or(String::new(), |t| format!("{t:.3}")),
                     folgt.map(|(_, l)| l),
                     faktor.map_or(String::new(), |f| format!("{f:.3}")),
+                    gezeigt.map_or(String::new(), |g| format!("{g:.3}")),
                     if gesucht { "sprung" } else { "" }
                 ));
             }

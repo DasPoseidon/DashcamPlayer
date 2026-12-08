@@ -425,6 +425,13 @@ impl Wiedergabe {
         }
     }
 
+    /// Nur die Uhr auf `t` stellen, ohne die Ströme neu anzusetzen – für Wiedergaben, die von außen geführt werden
+    /// (Vergleich): Ein später neu gestarteter Strom (zugeschaltete Perspektive) beginnt dann an der richtigen Stelle.
+    pub fn uhr_stellen(&mut self, t: f64) {
+        let w = self.wand();
+        self.uhr.suchen(t, w);
+    }
+
     /// Zeitversatz je Perspektive aus den Einstellungen (je Rolle); bei Änderung neu ansetzen.
     pub fn zeitversatz_setzen(
         &mut self,

@@ -263,13 +263,18 @@ Bericht wie D-13.
     den Vergleich mit den gewählten Fahrten.
 47. **Vergleich springt bei einer Tunneldurchfahrt (Fehler, vom Nutzer gemeldet; SD-Karte nötig):** Zwei Fahrten
     durch denselben Tunnel am 07. und 08.12.2026, jeweils vormittags – im Vergleich läuft ein Video nicht sauber
-    synchron, sondern springt. Mit dem neuesten Stand prüfen (seit b1a953b werden Lücken überbrückt):
+    synchron, sondern springt. Kurz danach eine Autobahnausfahrt als Kleeblatt (die Strecke kreuzt sich selbst,
+    Brücke über die Autobahn): dort scheiterte der Abgleich ganz. Außerdem: Nach dem Anhalten sprang das andere
+    Video weiter ständig ein paar Sekunden vor und zurück – das ist im Code nicht nachvollziehbar, bitte im
+    Protokoll festhalten (Spalte „gezeigt“). Mit dem neuesten Stand prüfen (Lücken überbrückt seit b1a953b,
+    Kleeblatt und gleitendes Tempo seit dem Commit nach 58736df):
     - Beide Fahrten von der Karte einlesen (nur lesen), „Fahrten zum Vergleichen suchen“ an der ersten; vergleichen,
       ab etwa 1 km vor dem Tunnel abspielen. Springt es noch? Steht im Tunnel „Anderer Weg“, und welches Tempo zeigt
       „Wiedergabe …×“?
     - Protokoll aufnehmen: `DP_VERGLEICH_PROTOKOLL=/tmp/vergleich.csv` setzen und den Player daraus starten. Je Bild
-      eine Zeile: Zeit der ersten Fahrt; je weitere Zeit, Art (Ortsgleich/Ueberbrueckt/Gestreckt/Frei),
-      Tempoverhältnis, `sprung` bei einem Suchsprung. Die Zeilen um die Sprünge herum in den Bericht.
+      eine Zeile: Zeit der ersten Fahrt; je weitere Sollzeit, Art (Ortsgleich/Ueberbrueckt/Gestreckt/Frei),
+      Tempoverhältnis, Zeit des tatsächlich gezeigten Front-Bildes, `sprung` bei einem Suchsprung. Die Zeilen um die
+      Sprünge herum in den Bericht – auch während angehalten ist (Sollzeit fest, springt „gezeigt“?).
     - Die GPS-Spur im Tunnel beschreiben, **ohne Koordinaten**: Wie lange fehlt GPS (Zeitlücke), liefert die Kamera
       im Tunnel weiter Punkte (eingefroren, driftend, springend – Abstände in m zwischen Folgepunkten), Tempo laut
       Kamera, Länge der Lücke in m zwischen letztem Punkt davor und erstem danach.

@@ -63,6 +63,9 @@ const GLEICHE_STELLE_M: f64 = 60.0;
 const LUECKE_S: f64 = 15.0;
 /// So viele Punkte von B prüft der Abgleich je Punkt von A höchstens (lange Halte mit vielen Punkten).
 const MAX_SUCHE: usize = 20_000;
+/// Über so viele Sekunden (je Seite) wird die Zeit von B geglättet: Das Video wird gleitend schneller und langsamer
+/// statt sekundenweise im Takt der GPS-Punkte.
+const GLAETTEN_S: f64 = 3.0;
 
 /// Abgleich zweier Fahrten an einem gemeinsamen Bezugspunkt (Zeit `a0` in A, `b0` in B – z. B. die größte
 /// Annäherung beider an einen Ort aus „Was war hier?“).
@@ -91,10 +94,6 @@ pub enum Lauf {
     /// Vor der ersten oder nach der letzten gemeinsamen Stelle: B läuft im selben Tempo wie A.
     Frei,
 }
-
-/// Über so viele Sekunden (je Seite) wird das Abspieltempo der zweiten Fahrt gemittelt – die einzelnen GPS-Punkte
-/// liegen zu dicht für eine ruhige Anzeige.
-const TEMPO_FENSTER_S: f64 = 2.0;
 
 /// Punkt `q` auf die Strecke `a`–`b` projizieren: (Abstand m, Anteil 0…1).
 fn projektion(q: &GpsPunkt, a: &GpsPunkt, b: &GpsPunkt) -> (f64, f64) {
@@ -235,7 +234,14 @@ fn abgleichen(a: &[Knoten], b: &[Knoten], i0: usize, j0: usize, vor: bool) -> Ve
                 break;
             }
             let (d, u) = projektion(&pa[i], &pb[k], &q.p);
-            if d <= GLEICHE_STELLE_M && gleiche_richtung(ra, richtung(&pb, k)) && beste.is_none_or(|(bd, ..)| d < bd) {
+            let passt = d <= GLEICHE_STELLE_M && gleiche_richtung(ra, richtung(&pb, k));
+            // die erste passende Stelle entlang B gilt (am nächsten innerhalb dieses Stücks), nicht die nächste im
+            // ganzen Suchfenster: Wo sich die Strecke selbst nahe kommt (Kleeblatt, Kehre), läge ein späteres Stück
+            // von B sonst manchmal näher, und B spränge vor
+            if !passt && beste.is_some() {
+                break;
+            }
+            if passt && beste.is_none_or(|(bd, ..)| d < bd) {
                 // Zeit auf der Strecke: ab der Abfahrt des einen Knotens bis zur Ankunft am anderen
                 let (von, bis) = if vor { (b[k].ab, q.an) } else { (b[k].an, q.ab) };
                 let t = von + (bis - von) * u;
@@ -314,6 +320,30 @@ impl Vergleich {
     /// sind: Dann läuft B gleichmäßig, so dass beide zugleich an der nächsten gemeinsamen Stelle ankommen; vor der
     /// ersten und nach der letzten gemeinsamen Stelle im Tempo von A. `None` nur vor dem Anfang von B.
     pub fn folgen(&self, t_a: f64) -> Option<(f64, Lauf)> {
+        let (roh, lauf) = self.folgen_roh(t_a)?;
+        Some((self.geglaettet(t_a).unwrap_or(roh), lauf))
+    }
+
+    /// Mittel von [`Self::folgen_roh`] über ±[`GLAETTEN_S`] – genau (die Zuordnung ist stückweise linear mit Knicken
+    /// an den abgeglichenen Paaren), so dass [`Self::tempo_b`] genau die Steigung ist, mit der B abgespielt wird.
+    fn geglaettet(&self, t_a: f64) -> Option<f64> {
+        let (von, bis) = (t_a - GLAETTEN_S, t_a + GLAETTEN_S);
+        let i = self.paare.partition_point(|p| p.a <= von);
+        let mut stellen = vec![von];
+        stellen.extend(self.paare[i..].iter().map(|p| p.a).take_while(|a| *a < bis));
+        stellen.push(bis);
+        let mut flaeche = 0.0;
+        let mut vorher = (von, self.folgen_roh(von)?.0);
+        for &x in &stellen[1..] {
+            let y = self.folgen_roh(x)?.0;
+            flaeche += (vorher.1 + y) / 2.0 * (x - vorher.0);
+            vorher = (x, y);
+        }
+        Some(flaeche / (bis - von))
+    }
+
+    /// Ungeglättet: Zeit in B zur Zeit `t_a` in A und wie B folgt (siehe [`Self::folgen`]).
+    fn folgen_roh(&self, t_a: f64) -> Option<(f64, Lauf)> {
         let ortsgleich = if self.ohne_gps { Lauf::Gestreckt } else { Lauf::Ortsgleich };
         if let Some(t) = self.zeit_b(t_a) {
             return Some((t, ortsgleich));
@@ -328,25 +358,19 @@ impl Vergleich {
         (t >= 0.0).then_some((t, lauf))
     }
 
-    /// Abspieltempo von B im Verhältnis zu A an der Stelle `t_a` (1 = gleich schnell, 0 = B steht), gemittelt
-    /// über einige Sekunden.
+    /// Abspieltempo von B im Verhältnis zu A an der Stelle `t_a` (1 = gleich schnell, 0 = B steht): die Steigung
+    /// der geglätteten Zuordnung [`Self::folgen`] – genau das Tempo, mit dem B abgespielt wird.
     pub fn tempo_b(&self, t_a: f64) -> Option<f64> {
-        let (_, lauf) = self.folgen(t_a)?;
-        let t = |x: f64| self.folgen(x).filter(|(_, l)| *l == lauf).map(|(t, _)| t);
-        // nur über den Abschnitt mitteln, in dem B gerade so folgt
-        let (mut von, mut bis) = (t_a - TEMPO_FENSTER_S, t_a + TEMPO_FENSTER_S);
-        while bis - von > 0.1 && (t(von).is_none() || t(bis).is_none()) {
-            if t(von).is_none() {
-                von = (von + t_a) / 2.0;
-            }
-            if t(bis).is_none() {
-                bis = (bis + t_a) / 2.0;
+        let (_, lauf) = self.folgen_roh(t_a)?;
+        let t = |x: f64| self.folgen_roh(x).map(|(t, _)| t);
+        match (t(t_a - GLAETTEN_S), t(t_a + GLAETTEN_S)) {
+            (Some(a), Some(b)) => Some(((b - a) / (2.0 * GLAETTEN_S)).max(0.0)),
+            // am Anfang von B (ungeglättet): Steigung über ein kurzes Stück
+            _ => {
+                let (a, b) = (t(t_a)?, t(t_a + 0.5));
+                Some(b.map_or(if lauf == Lauf::Frei { 1.0 } else { 0.0 }, |b| ((b - a) / 0.5).max(0.0)))
             }
         }
-        if bis - von <= 0.1 {
-            return (lauf == Lauf::Frei).then_some(1.0);
-        }
-        Some(((t(bis)? - t(von)?) / (bis - von)).max(0.0))
     }
 
     /// Zeit in B, zu der B dort war, wo A zur Zeit `t_a` ist; `None`, wo die Wege getrennt sind.
@@ -791,14 +815,74 @@ mod tests {
         assert_eq!(gemeinsame_strecke(&[], &a, 30.0).meter, 0.0);
     }
 
+    /// Spur entlang eines Linienzugs (x Ost, y Nord in m) mit `v` m/s, ein Punkt je Sekunde; `versatz_x` verschiebt
+    /// alles nach Osten, Punkte mit Strecke in `luecke` fehlen (Tunnel).
+    fn linienzug(zug: &[(f64, f64)], v: f64, versatz_x: f64, luecke: (f64, f64)) -> Vec<GpsPunkt> {
+        let grad_je_m = 1.0 / (ERDRADIUS_M.to_radians());
+        let k = 51f64.to_radians().cos();
+        let laenge: f64 = zug.windows(2).map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1)).sum();
+        let mut aus = Vec::new();
+        let mut t = 0.0;
+        while v * t <= laenge {
+            let mut s = v * t;
+            let mut p = zug[0];
+            for w in zug.windows(2) {
+                let l = (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1);
+                if s <= l {
+                    p = (w[0].0 + (w[1].0 - w[0].0) * s / l, w[0].1 + (w[1].1 - w[0].1) * s / l);
+                    break;
+                }
+                s -= l;
+                p = w[1];
+            }
+            if !(luecke.0..luecke.1).contains(&(v * t)) {
+                aus.push(GpsPunkt {
+                    t_s: t,
+                    lat: 51.0 + p.1 * grad_je_m,
+                    lon: 7.0 + (p.0 + versatz_x) * grad_je_m / k,
+                    kmh: Some(v * 3.6),
+                    kurs: None,
+                });
+            }
+            t += 1.0;
+        }
+        aus
+    }
+
+    #[test]
+    fn kleeblatt_nach_tunnel() {
+        // Nach Norden, Tunnel (keine Punkte), dann eine Schleife: Die Strecke kommt danach 15 m neben sich selbst in
+        // gleicher Richtung zurück. A liegt 8 m östlich versetzt – das spätere Stück von B ist A dort näher als das
+        // richtige. B darf trotzdem nicht vorspringen: B (halb so schnell) ist immer bei der doppelten Zeit.
+        let zug = [(0.0, 0.0), (0.0, 600.0), (60.0, 600.0), (60.0, 250.0), (15.0, 250.0), (15.0, 1200.0)];
+        let a = linienzug(&zug, 20.0, 8.0, (150.0, 450.0));
+        let b = linienzug(&zug, 10.0, 0.0, (150.0, 450.0));
+        let v = Vergleich::neu(&a, 0.0, &b, 0.0).unwrap();
+        let ende = a.last().unwrap().t_s;
+        let mut vorher = 0.0;
+        let mut t = 0.0;
+        while t < ende - 4.0 {
+            let (tb, _) = v.folgen(t).unwrap();
+            assert!((tb - 2.0 * t).abs() < 4.0, "bei {t}: B bei {tb} statt {}", 2.0 * t);
+            assert!(tb >= vorher - 1e-9, "rückwärts bei {t}");
+            // das angezeigte Tempo ist die Steigung der Zeit von B
+            let tempo = v.tempo_b(t).unwrap();
+            let steigung = (v.folgen(t + 0.01).unwrap().0 - tb) / 0.01;
+            assert!((tempo - steigung).abs() < 0.05, "bei {t}: Tempo {tempo}, Steigung {steigung}");
+            vorher = tb;
+            t += 0.25;
+        }
+    }
+
     #[test]
     fn ohne_gps_gestreckt() {
         // A 100 s ab 10 s, B 50 s ab 0 s: B läuft halb so schnell und kommt zugleich am Ende an
         let v = Vergleich::gestreckt(&[], 10.0, 110.0, 0.0, 50.0).unwrap();
         assert!(v.ohne_gps);
-        assert_eq!(v.folgen(60.0), Some((25.0, Lauf::Gestreckt)));
+        let (t, lauf) = v.folgen(60.0).unwrap();
+        assert!((t - 25.0).abs() < 1e-9 && lauf == Lauf::Gestreckt);
         assert!((v.tempo_b(60.0).unwrap() - 0.5).abs() < 1e-6);
-        assert_eq!(v.folgen(110.0).unwrap().0, 50.0);
+        assert!((v.folgen(110.0).unwrap().0 - 50.0).abs() < 0.5);
         // davor im Tempo von A, aber nicht vor den Anfang von B
         assert_eq!(v.folgen(8.0), None);
         assert!(v.strecke(60.0).is_none() && v.unterschied(60.0).is_some());

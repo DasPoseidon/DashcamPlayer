@@ -216,7 +216,8 @@ gesichert hat, lässt sich auf der Karte durchsehen und **nachsichern**.*
 - L-10.7 Wo zwei Fahrten zwischendurch **nicht denselben Weg** fahren (oder GPS fehlt), laufen beide Videos weiter,
   gleichmäßig so, dass sie zugleich an der nächsten gemeinsamen Stelle ankommen. Hat eine Fahrt **gar kein GPS**,
   laufen die Videos vom Startpunkt bis zum Ende gleichmäßig gestreckt. Je Video wird angezeigt, mit welchem Tempo
-  es gerade abgespielt wird.
+  es gerade abgespielt wird. Die Videos werden dabei gleitend schneller und langsamer (kein Ruckeln im Takt der
+  GPS-Punkte); die Anzeige ist genau das Tempo, mit dem abgespielt wird.
 - L-10.8 **Fahrten zum Vergleichen suchen** (Rechtsklick auf eine Fahrt): Fahrten, die große Teile ihrer Strecke in
   gleicher Richtung fahren, mit gemeinsamer Strecke und Anteil; gewählte lassen sich gleich vergleichen oder
   vormerken.
