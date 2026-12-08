@@ -44,6 +44,9 @@ fn start() -> Result<Start, String> {
                         "--fenster braucht einstellungen, zuschnitt, import, hier, ereignisse, vergleich, vorgemerkt, kalender, ocr, einsenden, gps, profile, videoexport, karte, ablage, assistent oder einstellungen:BEREICH",
                     )?,
             ),
+            "--eigenes-fenster" => {
+                s.eigenes_fenster = Some(a.next().ok_or("--eigenes-fenster braucht eine Perspektive (z. B. Heck) oder vergleich")?)
+            }
             "--online-karte" => s.online_karte = true,
             "--alle-fahrten" => s.alle_fahrten = true,
             "--offline-karte" => {
@@ -100,7 +103,7 @@ fn start() -> Result<Start, String> {
             "--zeit" => s.zeit = Some(a.next().and_then(|v| v.parse().ok()).ok_or("--zeit braucht eine Zahl")?),
             "-h" | "--hilfe" | "--help" => {
                 println!(
-                    "dashcam-player [ORDNER] [--demo] [--sprache de|en] [--abspielen] [--layout front|raster|bib|rueckspiegel|NAME] [--zeit S] [--marken IN,OUT] [--zeitleiste VON,BIS]\n               [--ohne-einstellungen] [--fenster einstellungen|zuschnitt|import|hier|ereignisse|vergleich|vorgemerkt|kalender|ocr|einsenden|gps|profile|videoexport|karte|ablage|assistent|einstellungen:BEREICH] [--online-karte] [--offline-karte DATEI.pmtiles] [--tempolimits DATEI.json] [--diagramme tempo,g,gaspedal,lenkung]\n               [--bildschirmfoto DATEI.png] [--nach-sekunden S] [--fenstergroesse BxH] [--bereich fahrten|video|karte] [--thema system|hell|dunkel]"
+                    "dashcam-player [ORDNER] [--demo] [--sprache de|en] [--abspielen] [--layout front|raster|bib|rueckspiegel|NAME] [--zeit S] [--marken IN,OUT] [--zeitleiste VON,BIS]\n               [--ohne-einstellungen] [--fenster einstellungen|zuschnitt|import|hier|ereignisse|vergleich|vorgemerkt|kalender|ocr|einsenden|gps|profile|videoexport|karte|ablage|assistent|einstellungen:BEREICH] [--online-karte] [--offline-karte DATEI.pmtiles] [--tempolimits DATEI.json] [--diagramme tempo,g,gaspedal,lenkung]\n               [--bildschirmfoto DATEI.png] [--nach-sekunden S] [--fenstergroesse BxH] [--bereich fahrten|video|karte] [--thema system|hell|dunkel] [--eigenes-fenster PERSPEKTIVE|vergleich]"
                 );
                 std::process::exit(0);
             }

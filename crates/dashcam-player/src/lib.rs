@@ -91,6 +91,8 @@ pub struct Start {
     pub diagramme: Option<String>,
     /// Erscheinungsbild für diesen Lauf: `system`, `hell` oder `dunkel` (sonst aus den Einstellungen).
     pub thema: Option<String>,
+    /// Eine Perspektive (Rollenname, z. B. `Heck`) oder `vergleich` gleich in einem eigenen Programmfenster.
+    pub eigenes_fenster: Option<String>,
 }
 
 /// Startet die Oberfläche (blockiert bis zum Schließen).

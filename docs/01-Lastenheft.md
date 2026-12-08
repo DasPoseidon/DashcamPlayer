@@ -129,7 +129,9 @@ gesichert hat, lässt sich auf der Karte durchsehen und **nachsichern**.*
 - L-3.1 Alle Perspektiven einer Gruppe spielen **bildgenau synchron** – Start, Pause, Spulen, Tempo, Einzelbild.
 - L-3.2 Die Perspektiven sind **frei anordenbar**: verschieben, Größe ändern, an einem Raster einrasten,
   übereinanderlegen (Bild-im-Bild), tauschen, einzelne ausblenden, eine maximieren – über einen sichtbaren
-  **Vollbild-Knopf** in der Titelleiste jedes Perspektiven-Fensters (auch Doppelklick; Esc beendet).
+  **Vollbild-Knopf** in der Titelleiste jedes Perspektiven-Fensters (auch Doppelklick; Esc beendet). Ein zweiter
+  Knopf öffnet eine Perspektive (ebenso den Vergleich) in einem **eigenen Programmfenster**, z. B. für einen zweiten
+  Bildschirm; Schließen holt sie zurück.
 - L-3.3 **Layout-Vorlagen** (z. B. „Front groß + Rest klein", „2×2", „Tesla 6"), eigene Layouts speicherbar,
   je Profil ein Standardlayout.
 - L-3.4 **Spiegeln** einzelner Perspektiven (Heckkamera) und Drehen in 90°-Schritten.
@@ -398,6 +400,7 @@ Zweite Stufe (Vorschlag): BlackVue (NMEA-Begleitdatei), GoPro (GPMF), 70mai, Thi
 | 2026-12-06 | Begleitdateien neben Clips in Bibliotheksordnern (L-1.6) nur als Opt-in, standardmäßig aus. |
 | 2026-12-06 | Nachsichern mit Grund (L-2.5) und Markierungen im Bild (L-15.2) gestrichen – in dieser Form nicht sinnvoll. |
 | 2026-12-07 | Laute Stellen als Vorschlag gestrichen (trafen nicht); Piepton nur, wenn er übersteuert. Layout „Rückspiegel“: Heck als breiter, verschiebbarer Streifen über die volle Breite. |
+| 2026-12-08 | Perspektiven und Vergleich lassen sich in eigene Programmfenster herauslösen (L-3.2). |
 | 2026-12-08 | Vergleich: Bei getrennten Wegen oder fehlendem GPS bleibt das zweite Video nicht stehen, sondern läuft gleichmäßig bis zur nächsten gemeinsamen Stelle (L-10.7); Abspieltempo je Video sichtbar. |
 | 2026-12-07 | „Karte leeren“ wird „Gesicherte Videos löschen“ (L-2.12): nur aus Gesichert-Ordnern, Kopie irgendwo in der Bibliothek, Knopf immer sichtbar, ohne Einstellung, aber erst nach bestätigter Warnung. |
 | 2026-12-03 | Katalog: kein SQLite – der Analyse-Zwischenspeicher je Datei (JSON nach Inhalt) bleibt, siehe Projektplan §3. |

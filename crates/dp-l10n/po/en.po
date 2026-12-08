@@ -2540,3 +2540,9 @@ msgstr "No GPS"
 
 msgid "Ohne GPS-Daten ist nicht bekannt, wo die Fahrten sind: Die Videos laufen vom Startpunkt bis zum Ende gleichmäßig gestreckt, so dass beide zugleich ankommen."
 msgstr "Without GPS data the positions are unknown: the videos are stretched evenly from the start point to the end so that both arrive at the same time."
+
+msgid "In eigenem Fenster öffnen"
+msgstr "Open in a separate window"
+
+msgid "Zurück ins Hauptfenster"
+msgstr "Back to the main window"

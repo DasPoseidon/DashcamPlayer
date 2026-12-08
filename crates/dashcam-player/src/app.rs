@@ -80,6 +80,10 @@ pub struct App {
     vollbild: bool,
     /// Das Vergleichsfenster füllt die Programmfläche (Programmfenster im Vollbild).
     vergleich_vollbild: bool,
+    /// Perspektiven, die in einem eigenen Programmfenster laufen (L-3.2), statt in der Videofläche.
+    eigene_fenster: Vec<Rolle>,
+    /// Vergleich in einem eigenen Programmfenster.
+    vergleich_eigen: bool,
     tempo: f64,
     foto: Option<Arc<AtomicBool>>,
     meldung: Option<String>,
@@ -301,6 +305,11 @@ impl App {
             maximiert: None,
             vollbild: false,
             vergleich_vollbild: false,
+            eigene_fenster: match start.eigenes_fenster.as_deref() {
+                Some(n) => Rolle::aus_name(n).into_iter().collect(),
+                None => Vec::new(),
+            },
+            vergleich_eigen: start.eigenes_fenster.as_deref() == Some("vergleich"),
             tempo: 1.0,
             foto: None,
             meldung: None,
@@ -1217,6 +1226,9 @@ impl App {
         let gross = self.vergleich_vollbild;
         let fenster_id = Id::unique(("vergleich", gross));
         let mut gross_umschalten = false;
+        // eigenes Programmfenster (L-3.2): heraus bzw. zurück
+        let eigen = self.vergleich_eigen;
+        let mut eigen_umschalten = false;
         let mut fenster = egui::Window::new(tr.t("Durchfahrten vergleichen"))
             .id(fenster_id)
             .open(&mut offen)
@@ -1229,8 +1241,22 @@ impl App {
                 .default_pos(ctx.content_rect().center())
                 .default_size(vec2(900.0, if zeiten.len() > 2 { 640.0 } else { 360.0 }))
         };
-        fenster.show(ctx, |ui| {
-                // Vollbild-Knopf in der Titelleiste, links neben dem Schließen-Kreuz
+        let mut inhalt = |ui: &mut egui::Ui| {
+            let hinweis = if gross { tr.t("Vollbild beenden (Esc)") } else { tr.t("Vollbild") };
+            if eigen {
+                // eigenes Programmfenster: Tasten und Vollbild hier, Schließen holt den Vergleich zurück
+                let ctx = ui.ctx();
+                let (leer, esc, zu) = ctx.input(|i| {
+                    (i.key_pressed(egui::Key::Space), i.key_pressed(egui::Key::Escape), i.viewport().close_requested())
+                });
+                umschalten |= leer;
+                gross_umschalten |= esc && gross;
+                eigen_umschalten |= zu;
+                if ctx.input(|i| i.viewport().fullscreen).is_some_and(|v| v != gross) {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(gross));
+                }
+            } else {
+                // Knöpfe in der Titelleiste, links neben dem Schließen-Kreuz
                 let oben = ui.max_rect().top();
                 if let Some(leiste) = ui
                     .ctx()
@@ -1242,55 +1268,61 @@ impl App {
                         pos2(leiste.right() - 46.0, leiste.center().y),
                         vec2(24.0, (leiste.height() - 6.0).min(22.0)),
                     );
-                    let hinweis = if gross { tr.t("Vollbild beenden (Esc)") } else { tr.t("Vollbild") };
                     gross_umschalten = vollbild_knopf(ui, leiste, knopf, gross, hinweis);
+                    eigen_umschalten =
+                        fenster_knopf(ui, leiste, knopf.translate(vec2(-26.0, 0.0)), tr.t("In eigenem Fenster öffnen"));
                 }
-                ui.horizontal_wrapped(|ui| {
-                    // eigene Bedienung – im Vollbild ist die Leiste unten verdeckt
-                    let text = if w.uhr.laeuft() { tr.t("Pause") } else { tr.t("Abspielen") };
-                    umschalten |= ui.button(text).on_hover_text(tr.t("Leertaste oder Klick ins Bild")).clicked();
-                    ui.label(RichText::new(texte::uhrzeit(bib.fahrten[vz.a_fahrt].start_s + t_a)).weak());
-                    if !extra.is_empty() {
-                        ui.separator();
-                        ui.label(tr.t("Weitere Perspektiven"));
-                        for r in &extra {
-                            let mut an = gewaehlt.contains(r);
-                            if ui
-                                .toggle_value(&mut an, texte::rolle(tr, *r, &eigene_namen))
-                                .on_hover_text(tr.t("Unter jeder Fahrt zusätzlich zeigen – braucht mehr Rechenzeit."))
-                                .changed()
-                            {
-                                let mut n = namen.clone();
-                                n.retain(|x| x != r.name());
-                                if an {
-                                    n.push(r.name().to_owned());
-                                }
-                                namen_neu = Some(n);
+            }
+            ui.horizontal_wrapped(|ui| {
+                // eigene Bedienung – im Vollbild ist die Leiste unten verdeckt
+                let text = if w.uhr.laeuft() { tr.t("Pause") } else { tr.t("Abspielen") };
+                umschalten |= ui.button(text).on_hover_text(tr.t("Leertaste oder Klick ins Bild")).clicked();
+                if eigen {
+                    gross_umschalten |= ui.selectable_label(gross, tr.t("Vollbild")).on_hover_text(hinweis).clicked();
+                    eigen_umschalten |= ui.button(tr.t("Zurück ins Hauptfenster")).clicked();
+                }
+                ui.label(RichText::new(texte::uhrzeit(bib.fahrten[vz.a_fahrt].start_s + t_a)).weak());
+                if !extra.is_empty() {
+                    ui.separator();
+                    ui.label(tr.t("Weitere Perspektiven"));
+                    for r in &extra {
+                        let mut an = gewaehlt.contains(r);
+                        if ui
+                            .toggle_value(&mut an, texte::rolle(tr, *r, &eigene_namen))
+                            .on_hover_text(tr.t("Unter jeder Fahrt zusätzlich zeigen – braucht mehr Rechenzeit."))
+                            .changed()
+                        {
+                            let mut n = namen.clone();
+                            n.retain(|x| x != r.name());
+                            if an {
+                                n.push(r.name().to_owned());
                             }
+                            namen_neu = Some(n);
                         }
                     }
-                });
-                let breite = (ui.available_width() - 8.0 * (spalten as f32 - 1.0)) / spalten as f32;
-                let mut hoehe = breite * 9.0 / 16.0;
-                if gross {
-                    // im Vollbild: alle Zeilen samt Tempo-Diagramm passen auf die Fläche
-                    let zeilen = zeiten.len().div_ceil(spalten) as f32;
-                    let klein = if gewaehlt.is_empty() {
-                        0.0
-                    } else {
-                        let k = gewaehlt.len() as f32;
-                        ((breite - 4.0 * (k - 1.0)) / k).min(breite / 2.0) * 9.0 / 16.0 + 4.0
-                    };
-                    let frei = (ui.available_height() - 230.0) / zeilen - klein - 56.0;
-                    hoehe = hoehe.min(frei).max(80.0);
                 }
-                let kacheln: Vec<(usize, Option<f64>, &Wiedergabe, Option<f64>)> =
-                    std::iter::once((vz.a_fahrt, Some(t_a), w, None))
-                        .chain(vz.andere.iter().zip(&zeiten[1..]).map(|(b, t)| (b.fahrt, *t, &b.w, Some(b))))
-                        .map(|(f, t, w2, b)| (f, t, w2, b.and_then(|b| b.v.unterschied(t_a))))
-                        .collect();
-                for (zeile_nr, zeile) in kacheln.chunks(spalten).enumerate() {
-                    ui.horizontal(|ui| {
+            });
+            let breite = (ui.available_width() - 8.0 * (spalten as f32 - 1.0)) / spalten as f32;
+            let mut hoehe = breite * 9.0 / 16.0;
+            if gross {
+                // im Vollbild: alle Zeilen samt Tempo-Diagramm passen auf die Fläche
+                let zeilen = zeiten.len().div_ceil(spalten) as f32;
+                let klein = if gewaehlt.is_empty() {
+                    0.0
+                } else {
+                    let k = gewaehlt.len() as f32;
+                    ((breite - 4.0 * (k - 1.0)) / k).min(breite / 2.0) * 9.0 / 16.0 + 4.0
+                };
+                let frei = (ui.available_height() - 230.0) / zeilen - klein - 56.0;
+                hoehe = hoehe.min(frei).max(80.0);
+            }
+            let kacheln: Vec<(usize, Option<f64>, &Wiedergabe, Option<f64>)> =
+                std::iter::once((vz.a_fahrt, Some(t_a), w, None))
+                    .chain(vz.andere.iter().zip(&zeiten[1..]).map(|(b, t)| (b.fahrt, *t, &b.w, Some(b))))
+                    .map(|(f, t, w2, b)| (f, t, w2, b.and_then(|b| b.v.unterschied(t_a))))
+                    .collect();
+            for (zeile_nr, zeile) in kacheln.chunks(spalten).enumerate() {
+                ui.horizontal(|ui| {
                         for (k, &(fahrt, t, w2, d)) in zeile.iter().enumerate() {
                             let f = &bib.fahrten[fahrt];
                             let erste = fahrt == vz.a_fahrt && k == 0 && d.is_none() && std::ptr::eq(w2, w);
@@ -1426,9 +1458,9 @@ impl App {
                             });
                         }
                     });
-                }
-                let jetzt = vz.andere.first().and_then(|b| b.v.strecke(t_a));
-                ui.horizontal(|ui| {
+            }
+            let jetzt = vz.andere.first().and_then(|b| b.v.strecke(t_a));
+            ui.horizontal(|ui| {
                     if let Some(s) = jetzt {
                         ui.label(
                             RichText::new(tr.tf("{m} m ab dem gemeinsamen Punkt", &[("m", tr.zahl(s, 0))])).weak(),
@@ -1444,25 +1476,37 @@ impl App {
                         ))
                         .clicked();
                 });
-                // Tempo über der Strecke (L-10.2): Klick springt an die Stelle
-                let kurven: Vec<(&[(f64, f64)], Color32)> = std::iter::once((&vz.kurve_a[..], crate::karte::BLAU))
-                    .chain(
-                        vz.andere
-                            .iter()
-                            .enumerate()
-                            .map(|(k, b)| (&b.kurve[..], VERGLEICH_FARBEN[k % VERGLEICH_FARBEN.len()])),
-                    )
-                    .collect();
-                // im Vollbild bekommt das Diagramm den übrigen Platz
-                let d_hoehe = if gross { (ui.available_height() - 30.0).max(120.0) } else { 120.0 };
-                if let Some(s) = tempo_diagramm(ui, tr, &kurven, jetzt, meilen, d_hoehe) {
-                    sprung = vz.andere.first().and_then(|b| b.v.zeit_a(s));
-                }
-                if gross {
-                    // die ganze Fläche füllen
-                    ui.allocate_space(ui.available_size());
-                }
+            // Tempo über der Strecke (L-10.2): Klick springt an die Stelle
+            let kurven: Vec<(&[(f64, f64)], Color32)> = std::iter::once((&vz.kurve_a[..], crate::karte::BLAU))
+                .chain(
+                    vz.andere
+                        .iter()
+                        .enumerate()
+                        .map(|(k, b)| (&b.kurve[..], VERGLEICH_FARBEN[k % VERGLEICH_FARBEN.len()])),
+                )
+                .collect();
+            // im Vollbild bekommt das Diagramm den übrigen Platz
+            let d_hoehe = if gross { (ui.available_height() - 30.0).max(120.0) } else { 120.0 };
+            if let Some(s) = tempo_diagramm(ui, tr, &kurven, jetzt, meilen, d_hoehe) {
+                sprung = vz.andere.first().and_then(|b| b.v.zeit_a(s));
+            }
+            if gross {
+                // die ganze Fläche füllen
+                ui.allocate_space(ui.available_size());
+            }
+        };
+        if eigen {
+            drop(fenster);
+            let bauplan = egui::ViewportBuilder::default()
+                .with_title(format!("{} – DashcamPlayer", tr.t("Durchfahrten vergleichen")))
+                .with_inner_size([1000.0, if zeiten.len() > 2 { 760.0 } else { 520.0 }])
+                .with_min_inner_size([400.0, 300.0]);
+            ctx.show_viewport_immediate(fenster_viewport("vergleich"), bauplan, |ui, _| {
+                egui::CentralPanel::default().show(ui, |ui| inhalt(ui));
             });
+        } else {
+            fenster.show(ctx, |ui| inhalt(ui));
+        }
         if w.uhr.laeuft() {
             ctx.request_repaint();
         }
@@ -1537,6 +1581,10 @@ impl App {
         }
         if gross_umschalten {
             self.vergleich_vollbild = !self.vergleich_vollbild;
+        }
+        if eigen_umschalten {
+            self.vergleich_eigen = !self.vergleich_eigen;
+            self.vergleich_vollbild = false;
         }
         if let Some(n) = namen_neu {
             self.einstellungen.vergleich_perspektiven = n;
@@ -2975,6 +3023,124 @@ fn vollbild_knopf(ui: &mut egui::Ui, flaeche: Rect, r: Rect, an: bool, hinweis: 
     geklickt
 }
 
+/// Knopf „In eigenem Fenster öffnen“ (Fenster mit Pfeil nach rechts oben) in der Titelleiste, wie
+/// [`vollbild_knopf`].
+fn fenster_knopf(ui: &mut egui::Ui, flaeche: Rect, r: Rect, hinweis: &str) -> bool {
+    let mut ebene = ui.new_child(egui::UiBuilder::new().max_rect(flaeche));
+    ebene.set_clip_rect(flaeche);
+    let ui = &mut ebene;
+    let geklickt = ui.put(r, egui::Button::new("").frame_when_inactive(false)).on_hover_text(hinweis).clicked();
+    let strich = egui::Stroke::new(1.5, ui.visuals().text_color());
+    let mi = r.center();
+    let p = ui.painter();
+    // Fenster unten links, oben rechts offen
+    let (l, o, re, u) = (mi.x - 7.0, mi.y - 5.0, mi.x + 6.0, mi.y + 7.0);
+    p.line_segment([pos2(l, o), pos2(mi.x - 1.0, o)], strich);
+    p.line_segment([pos2(l, o), pos2(l, u)], strich);
+    p.line_segment([pos2(l, u), pos2(re, u)], strich);
+    p.line_segment([pos2(re, u), pos2(re, mi.y + 1.0)], strich);
+    // Pfeil hinaus
+    let spitze = pos2(mi.x + 7.0, mi.y - 7.0);
+    p.line_segment([pos2(mi.x - 2.0, mi.y + 2.0), spitze], strich);
+    p.line_segment([spitze, spitze + vec2(-5.0, 0.0)], strich);
+    p.line_segment([spitze, spitze + vec2(0.0, 5.0)], strich);
+    geklickt
+}
+
+/// Id des eigenen Programmfensters einer Perspektive bzw. des Vergleichs.
+fn fenster_viewport(name: &str) -> egui::ViewportId {
+    egui::ViewportId::from_hash_of(("eigenes_fenster", name))
+}
+
+/// Gemeinsames für eigene Programmfenster: Leertaste spielt oder hält an, Doppelklick schaltet das Vollbild, Esc
+/// beendet es. Gibt zurück, ob das Fenster geschlossen werden soll und ob die Wiedergabe umzuschalten ist.
+fn fenster_tasten(ui: &egui::Ui, doppelklick: bool) -> (bool, bool) {
+    let ctx = ui.ctx();
+    let voll = ctx.input(|i| i.viewport().fullscreen).unwrap_or(false);
+    let (leer, esc, zu) = ctx
+        .input(|i| (i.key_pressed(egui::Key::Space), i.key_pressed(egui::Key::Escape), i.viewport().close_requested()));
+    if doppelklick || (esc && voll) {
+        ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!voll));
+    }
+    (zu, leer)
+}
+
+/// Eine Perspektive in ihrem eigenen Programmfenster (L-3.2): Bild mit Zoom, HUD; Klick hält an, Doppelklick
+/// schaltet Vollbild; Schließen holt sie zurück in die Videofläche.
+fn eigenes_fenster(
+    ctx: &egui::Context,
+    tr: &Uebersetzer,
+    titel: &str,
+    p: &mut crate::wiedergabe::Perspektive,
+    a: crate::ansicht::Ausrichtung,
+    aus: Rect,
+    hud: Option<(&HudPunkt, &Uebersetzer, bool, Option<Limit>)>,
+) -> Vec<PerspektivAktion> {
+    let mut aktionen = Vec::new();
+    let asp = a.aspekt(p.seitenverhaeltnis) * aus.width() / aus.height();
+    let groesse = vec2(720.0, 720.0 / asp.max(0.2));
+    let bauplan = egui::ViewportBuilder::default()
+        .with_title(format!("{titel} – DashcamPlayer"))
+        .with_inner_size(groesse)
+        .with_min_inner_size([160.0, 90.0]);
+    ctx.show_viewport_immediate(fenster_viewport(p.rolle.name()), bauplan, |ui, _| {
+        egui::CentralPanel::default().frame(egui::Frame::NONE.fill(Color32::BLACK)).show(ui, |ui| {
+            let rect = ui.max_rect();
+            let antwort = ui.allocate_rect(rect, egui::Sense::click_and_drag());
+            let (zu, leer) = fenster_tasten(ui, antwort.double_clicked());
+            if zu {
+                aktionen.push(PerspektivAktion::EigenesFenster);
+            }
+            if antwort.clicked() || leer {
+                aktionen.push(PerspektivAktion::Umschalten);
+            }
+            antwort.context_menu(|ui| {
+                if ui.button(tr.t("Zurück ins Hauptfenster")).clicked() {
+                    aktionen.push(PerspektivAktion::EigenesFenster);
+                    ui.close();
+                }
+                if ui.add_enabled(p.zoom > 1.0, egui::Button::new(tr.t("Zoom zurücksetzen"))).clicked() {
+                    aktionen.push(PerspektivAktion::ZoomZurueck);
+                    ui.close();
+                }
+            });
+            let Some(tx) = &p.textur else {
+                let text = match &p.strom {
+                    Err(e) => format!("{}: {e}", tr.t("Fehler")),
+                    Ok(_) => "…".to_owned(),
+                };
+                ui.painter().text(
+                    rect.center(),
+                    Align2::CENTER_CENTER,
+                    text,
+                    FontId::proportional(16.0),
+                    Color32::GRAY,
+                );
+                return;
+            };
+            let b = rect.width().min(rect.height() * asp);
+            let bild = Rect::from_center_size(rect.center(), vec2(b, b / asp));
+            if let Some((m, stufen)) = crate::zoom_eingabe(ui, rect, &antwort) {
+                let neu = (p.zoom * 2f32.powf(stufen as f32)).clamp(1.0, 8.0);
+                let um = m - bild.center();
+                p.versatz = (p.versatz - um) * (neu / p.zoom) + um;
+                p.zoom = neu;
+            }
+            if antwort.dragged() && p.zoom > 1.0 {
+                p.versatz += antwort.drag_delta();
+            }
+            let rand = bild.size() * (p.zoom - 1.0) / 2.0;
+            p.versatz = if p.zoom <= 1.0 { egui::Vec2::ZERO } else { p.versatz.clamp(-rand, rand) };
+            let gezoomt = Rect::from_center_size(bild.center() + p.versatz, bild.size() * p.zoom);
+            a.zeichnen_ausschnitt(&ui.painter_at(bild), tx.id(), gezoomt, aus);
+            if let Some((h, tr, meilen, limit)) = hud {
+                hud_zeichnen(ui, bild, h, tr, meilen, limit);
+            }
+        });
+    });
+    aktionen
+}
+
 fn front(w: &Wiedergabe) -> Option<&crate::wiedergabe::Perspektive> {
     w.perspektiven.iter().find(|p| p.rolle == Rolle::Front).or(w.perspektiven.first())
 }
@@ -2998,6 +3164,8 @@ enum PerspektivAktion {
     /// Einfacher Klick ins Bild: Wiedergabe anhalten oder fortsetzen.
     Umschalten,
     Maximieren,
+    /// In ein eigenes Programmfenster heraus bzw. zurück in die Videofläche.
+    EigenesFenster,
     ZoomZurueck,
     Spiegeln(bool),
     Drehen,
@@ -3346,7 +3514,8 @@ impl eframe::App for App {
         if self.vergleich.is_none() {
             self.vergleich_vollbild = false;
         }
-        let vollbild = (self.maximiert.is_some() && self.vergleich.is_none()) || self.vergleich_vollbild;
+        let vollbild = (self.maximiert.is_some() && self.vergleich.is_none())
+            || (self.vergleich_vollbild && !self.vergleich_eigen);
         if vollbild != self.vollbild {
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(vollbild));
             self.vollbild = vollbild;
@@ -4433,6 +4602,11 @@ impl eframe::App for App {
                                 .size(16.0),
                         );
                         ui.add_space(8.0);
+                        // Fenster verloren (anderer Bildschirm, verdeckt)? Zurückholen
+                        if self.vergleich_eigen && ui.button(tr.t("Zurück ins Hauptfenster")).clicked() {
+                            self.vergleich_eigen = false;
+                            self.vergleich_vollbild = false;
+                        }
                         beenden = ui.button(tr.t("Vergleich beenden")).clicked();
                     });
                 });
@@ -4480,19 +4654,24 @@ impl eframe::App for App {
                     }
                     self.aspekte_zuletzt.clone_from(&aspekte);
                 }
-                let rects = match self.maximiert.filter(|m| *m < aspekte.len()) {
+                // Perspektiven in eigenen Programmfenstern fehlen in der Videofläche; die übrigen teilen sich den Platz
+                let eigen: Vec<bool> = w.perspektiven.iter().map(|p| self.eigene_fenster.contains(&p.rolle)).collect();
+                let drin: Vec<usize> = (0..aspekte.len()).filter(|i| !eigen[*i]).collect();
+                let aspekte_drin: Vec<f32> = drin.iter().map(|&i| aspekte[i]).collect();
+                let heck_drin = heck.and_then(|h| drin.iter().position(|&i| i == h));
+                let rects_drin: Vec<Rect> = match self.maximiert.filter(|m| drin.contains(m)) {
                     // maximiert: diese Perspektive über die ganze Fläche, die übrigen bleiben verborgen
                     Some(m) => {
                         let einzeln = layout_rects(self.layout, &aspekte[m..=m], flaeche, None)[0];
-                        (0..aspekte.len()).map(|_| einzeln).collect()
+                        drin.iter().map(|_| einzeln).collect()
                     }
                     None => {
-                        let mut v = layout_rects(self.layout, &aspekte, flaeche, heck);
+                        let mut v = layout_rects(self.layout, &aspekte_drin, flaeche, heck_drin);
                         if let Layout::Eigen(k) = self.layout
                             && let Some(l) = self.einstellungen.eigene_layouts.get(k)
                         {
-                            for (r, p) in v.iter_mut().zip(&w.perspektiven) {
-                                if let Some(b) = l.bild(p.rolle.name(), flaeche) {
+                            for (r, &i) in v.iter_mut().zip(&drin) {
+                                if let Some(b) = l.bild(w.perspektiven[i].rolle.name(), flaeche) {
                                     *r = b;
                                 }
                             }
@@ -4503,18 +4682,34 @@ impl eframe::App for App {
                         v
                     }
                 };
-                let soll = rects.clone();
+                // je Perspektive die Lage in der Videofläche; in einem eigenen Fenster ohne
+                let mut rects: Vec<Option<Rect>> = vec![None; aspekte.len()];
+                for (&i, r) in drin.iter().zip(&rects_drin) {
+                    rects[i] = Some(*r);
+                }
+                let soll = rects_drin.clone();
                 let mut aktionen: Vec<(usize, PerspektivAktion)> = Vec::new();
                 let meilen = self.einstellungen.meilen;
                 let perspektiven = self.einstellungen.perspektiven.clone();
                 // Datei, die jede Perspektive gerade zeigt (Kontextmenü: im Dateimanager zeigen)
                 let dateien: Vec<Option<std::path::PathBuf>> =
                     (0..w.perspektiven.len()).map(|i| w.datei_bei(i, t).map(|d| d.0)).collect();
-                let maximiert = self.maximiert.filter(|m| *m < w.perspektiven.len());
+                let maximiert = self.maximiert.filter(|m| drin.contains(m));
                 for (i, (p, r)) in w.perspektiven.iter_mut().zip(rects).enumerate() {
                     if maximiert.is_some_and(|m| m != i) {
                         continue;
                     }
+                    let Some(r) = r else {
+                        // eigenes Programmfenster
+                        let titel = texte::rolle(&tr, p.rolle, &perspektiven);
+                        let (a, aus) = (ausr(p.rolle), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)));
+                        let hud = (p.rolle == Rolle::Front).then(|| hud_bei(&fahrt.hud, t)).flatten();
+                        let hud = hud.map(|h| (h, &tr, meilen, limit_jetzt));
+                        for e in eigenes_fenster(&ctx, &tr, &titel, p, a, aus, hud) {
+                            aktionen.push((i, e));
+                        }
+                        continue;
+                    };
                     let mut titel = texte::rolle(&tr, p.rolle, &perspektiven);
                     if p.proxy {
                         titel = format!("{titel} · {}", tr.t("Proxy"));
@@ -4580,6 +4775,10 @@ impl eframe::App for App {
                                 };
                                 if ui.button(text).clicked() {
                                     aktionen.push((i, PerspektivAktion::Maximieren));
+                                    ui.close();
+                                }
+                                if ui.button(tr.t("In eigenem Fenster öffnen")).clicked() {
+                                    aktionen.push((i, PerspektivAktion::EigenesFenster));
                                     ui.close();
                                 }
                                 ui.separator();
@@ -4692,12 +4891,16 @@ impl eframe::App for App {
                                 if vollbild_knopf(ui, leiste, knopf, an, hinweis) {
                                     aktionen.push((i, PerspektivAktion::Maximieren));
                                 }
+                                if fenster_knopf(ui, leiste, knopf.translate(vec2(-26.0, 0.0)), tr.t("In eigenem Fenster öffnen")) {
+                                    aktionen.push((i, PerspektivAktion::EigenesFenster));
+                                }
                             }
                         });
                 }
                 // Einrasten (L-3.2): Fenster, die sich bei gedrückter Maus verändert haben, nach dem Loslassen ans Raster
-                let ist: Vec<Option<Rect>> = (0..w.perspektiven.len())
-                    .map(|i| ctx.memory(|m| m.area_rect(Id::unique(("perspektive", i, self.layout_stand)))))
+                let ist: Vec<Option<Rect>> = drin
+                    .iter()
+                    .map(|&i| ctx.memory(|m| m.area_rect(Id::unique(("perspektive", i, self.layout_stand)))))
                     .collect();
                 // Kleine Fenster über einem größeren (Bild im Bild) bleiben oben – ein Klick ins große Bild hebt sonst
                 // dieses nach vorn und verdeckt sie
@@ -4708,7 +4911,7 @@ impl eframe::App for App {
                     let ueber_groesserem =
                         nach_groesse[..k].iter().any(|(_, g)| g.intersect(r).area() > 0.5 * r.area());
                     if ueber_groesserem {
-                        let id = Id::unique(("perspektive", i, self.layout_stand));
+                        let id = Id::unique(("perspektive", drin[i], self.layout_stand));
                         ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, id));
                     }
                 }
@@ -4760,6 +4963,19 @@ impl eframe::App for App {
                         }
                         PerspektivAktion::Maximieren => {
                             self.maximiert = if self.maximiert.is_some() { None } else { Some(i) };
+                            self.layout_stand += 1;
+                            continue;
+                        }
+                        PerspektivAktion::EigenesFenster => {
+                            // heraus in ein eigenes Programmfenster bzw. zurück in die Videofläche
+                            let r = p.rolle;
+                            if self.eigene_fenster.contains(&r) {
+                                self.eigene_fenster.retain(|x| *x != r);
+                            } else {
+                                self.eigene_fenster.push(r);
+                            }
+                            self.maximiert = None;
+                            self.raster_rects = None;
                             self.layout_stand += 1;
                             continue;
                         }

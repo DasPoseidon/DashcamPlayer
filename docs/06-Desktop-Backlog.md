@@ -251,6 +251,12 @@ Bericht wie D-13.
     und Doppelklick – kommt das Fenster in die alte Größe zurück? Hält ein Klick auf den Knopf die Wiedergabe nicht
     an? Dasselbe im Fenster „Durchfahrten vergleichen“ (Knopf links neben dem Kreuz): füllt es den Bildschirm, lässt
     es sich mit „Abspielen“/„Pause“ im Fenster bedienen, kommt es nach Esc an seine alte Stelle zurück?
+45. **Eigene Fenster (neu):** Knopf links neben dem Vollbild-Knopf (Fenster mit Pfeil) in einer Perspektive, z. B.
+    Heck: öffnet sich ein eigenes Programmfenster mit dem Heckbild, das sich auf einen zweiten Bildschirm ziehen
+    lässt, und teilen sich die übrigen Perspektiven die Videofläche? Läuft es synchron, hält Klick/Leertaste an,
+    schaltet Doppelklick dort Vollbild? Schließen des Fensters: ist die Perspektive wieder in der Videofläche?
+    Dasselbe im Vergleich (Knopf in der Titelleiste, „Zurück ins Hauptfenster“). Unter Windows und Linux (X11 und
+    Wayland) prüfen.
 
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 
