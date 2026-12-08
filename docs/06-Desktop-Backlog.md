@@ -261,6 +261,20 @@ Bericht wie D-13.
     Erscheinen die anderen Fahrten derselben Strecke (gleiche Richtung) mit plausibler gemeinsamer Strecke und
     Anteil, die Rückfahrten aber nicht? Wie lange dauert die Suche in einer großen Bibliothek? „Vergleichen“ startet
     den Vergleich mit den gewählten Fahrten.
+47. **Vergleich springt bei einer Tunneldurchfahrt (Fehler, vom Nutzer gemeldet; SD-Karte nötig):** Zwei Fahrten
+    durch denselben Tunnel am 07. und 08.12.2026, jeweils vormittags – im Vergleich läuft ein Video nicht sauber
+    synchron, sondern springt. Mit dem neuesten Stand prüfen (seit b1a953b werden Lücken überbrückt):
+    - Beide Fahrten von der Karte einlesen (nur lesen), „Fahrten zum Vergleichen suchen“ an der ersten; vergleichen,
+      ab etwa 1 km vor dem Tunnel abspielen. Springt es noch? Steht im Tunnel „Anderer Weg“, und welches Tempo zeigt
+      „Wiedergabe …×“?
+    - Protokoll aufnehmen: `DP_VERGLEICH_PROTOKOLL=/tmp/vergleich.csv` setzen und den Player daraus starten. Je Bild
+      eine Zeile: Zeit der ersten Fahrt; je weitere Zeit, Art (Ortsgleich/Ueberbrueckt/Gestreckt/Frei),
+      Tempoverhältnis, `sprung` bei einem Suchsprung. Die Zeilen um die Sprünge herum in den Bericht.
+    - Die GPS-Spur im Tunnel beschreiben, **ohne Koordinaten**: Wie lange fehlt GPS (Zeitlücke), liefert die Kamera
+      im Tunnel weiter Punkte (eingefroren, driftend, springend – Abstände in m zwischen Folgepunkten), Tempo laut
+      Kamera, Länge der Lücke in m zwischen letztem Punkt davor und erstem danach.
+    - Wenn möglich einen synthetischen Nachbau der Spuren (nur relative Lage, z. B. als Test in
+      `dp-bibliothek/src/vergleich.rs`), der den Sprung zeigt – nichts von den echten Daten committen.
 
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 

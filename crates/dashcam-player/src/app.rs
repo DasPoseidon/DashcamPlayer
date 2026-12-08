@@ -169,6 +169,8 @@ pub struct App {
     /// Durchfahrten ortsgleich vergleichen (L-10): Auswahl in „Was war hier?“ und laufender Vergleich.
     vergleich_wahl: Vec<usize>,
     vergleich: Option<VergleichZustand>,
+    /// Fehlersuche: mit `DP_VERGLEICH_PROTOKOLL=DATEI.csv` je Bild die Zeiten aller Fahrten im Vergleich.
+    vergleich_protokoll: Option<std::io::BufWriter<std::fs::File>>,
     /// Sichtbarer Bereich der Zeitleiste je Fahrt (Index, Ausschnitt).
     ausschnitt: Option<(usize, zeitleiste::Ausschnitt)>,
     /// Erscheinungsbild dieses Laufs (Kommandozeile oder Einstellung) und das zuletzt gesetzte samt Systemthema.
@@ -393,6 +395,9 @@ impl App {
             ereignisse_offen: false,
             vergleich_wahl: Vec::new(),
             vergleich: None,
+            vergleich_protokoll: std::env::var_os("DP_VERGLEICH_PROTOKOLL")
+                .and_then(|p| std::fs::File::create(p).ok())
+                .map(std::io::BufWriter::new),
             ausschnitt: None,
             thema_lauf: crate::farben::Erscheinungsbild::System,
             thema_angewandt: None,
@@ -1192,6 +1197,8 @@ impl App {
         // wie jede Fahrt folgt und mit welchem Tempo sie abgespielt wird (L-10.7)
         let mut laeufe: Vec<Option<Lauf>> = vec![None];
         let mut abspieltempi: Vec<Option<f64>> = vec![Some(tempo)];
+        // Fehlersuche: eine Zeile je Bild – Zeit der ersten, dann je Fahrt Zeit, Art, Tempo, Sprung
+        let mut zeile = self.vergleich_protokoll.as_ref().map(|_| format!("{t_a:.3}"));
         for b in &mut vz.andere {
             b.w.nur_rollen(Some(&gewaehlt));
             // auch über getrennte Wege und GPS-Lücken: gleichmäßig bis zur nächsten gemeinsamen Stelle
@@ -1199,9 +1206,11 @@ impl App {
             let t = folgt.map(|(t, _)| t);
             let faktor = b.v.tempo_b(t_a);
             b.t = t;
+            let mut gesucht = false;
             if let Some(tb) = t {
                 if (tb - b.letzte_t).abs() > 1.0 || tb < b.letzte_t - 0.05 {
                     b.w.suchen(tb);
+                    gesucht = true;
                 }
                 // steht B an der Stelle, während A dort wartet, schweigt sein Ton
                 let weiter = tb > b.letzte_t;
@@ -1212,9 +1221,22 @@ impl App {
             } else {
                 b.w.ton_aktualisieren_bei(false, lautstaerke, 0.0, false, tempo);
             }
+            if let Some(z) = &mut zeile {
+                z.push_str(&format!(
+                    ";{};{:?};{};{}",
+                    t.map_or(String::new(), |t| format!("{t:.3}")),
+                    folgt.map(|(_, l)| l),
+                    faktor.map_or(String::new(), |f| format!("{f:.3}")),
+                    if gesucht { "sprung" } else { "" }
+                ));
+            }
             zeiten.push(t);
             laeufe.push(folgt.map(|(_, l)| l));
             abspieltempi.push(faktor.map(|f| f * tempo));
+        }
+        if let (Some(z), Some(datei)) = (zeile, &mut self.vergleich_protokoll) {
+            use std::io::Write;
+            let _ = writeln!(datei, "{z}");
         }
         let mut ton_schalten: Option<usize> = None;
         let toene: Vec<bool> = std::iter::once(vz.ton_a).chain(vz.andere.iter().map(|b| b.ton)).collect();
