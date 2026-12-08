@@ -47,7 +47,7 @@ in der Tabelle mit „(Windows)“ ergänzen, z. B. „erledigt (Windows)“.
 | D-13 | erledigt (Befunde s. Bericht 2026-12-04-D-13) | **Zuerst (Sitzung mit der neuen Speicherkarte):** Karte einlesen/importieren, OCR mit Tesseract und gelernter Schrift an Kameras ohne eingebettetes GPS (VANTRUE, Pixelschrift), Nachtest der OCR-Korrekturen |
 | D-14 | erledigt (s. Bericht 2026-12-04-D-14) | Nur mit Zustimmung des Nutzers: OCR-Vergleich Tesseract gegen ocrs (Rust-OCR) an echten Einblendungen |
 | D-15 | erledigt (Befunde s. Bericht 2026-12-04-D-15) | **Zuerst:** Nachtest der Befunde aus D-13 (MPH, Dazulernen, Treppen-Spur, „W“, Abbrechen, Import neben der Vorschlagssuche) |
-| D-16 | teilweise (s. Bericht 2026-12-08-D-16; 5 und 47 behoben) | **Zuerst:** Nachtest der Befunde aus D-11, D-12, D-15 (OCR-Fehllesungen, Hupen, Tempolimits ohne Antwort, Export-Feld, Zeitversatz eintippen) und ocrs im Player |
+| D-16 | teilweise (s. Bericht 2026-12-08-D-16; 5, 47, Sprung, Piepton-Häufung behoben; 6, 7 geprüft) | **Zuerst:** Nachtest der Befunde aus D-11, D-12, D-15 (OCR-Fehllesungen, Hupen, Tempolimits ohne Antwort, Export-Feld, Zeitversatz eintippen) und ocrs im Player |
 
 ### D-13 Neue Speicherkarte und OCR (vor allen anderen offenen Aufgaben)
 
