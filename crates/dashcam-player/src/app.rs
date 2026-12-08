@@ -1393,7 +1393,7 @@ impl App {
                                 });
                                 let (platz, klick) = ui.allocate_exact_size(vec2(breite, hoehe), egui::Sense::click());
                                 umschalten |= klick.clicked();
-                                bild_in(ui, platz, front(w2));
+                                bild_in(ui, platz, front(w2), tr);
                                 // weitere Perspektiven klein darunter
                                 if !gewaehlt.is_empty() {
                                     let k = gewaehlt.len() as f32;
@@ -1405,7 +1405,7 @@ impl App {
                                                 ui.allocate_exact_size(vec2(bb, bb * 9.0 / 16.0), egui::Sense::click());
                                             umschalten |= klick.clicked();
                                             let p = w2.perspektiven.iter().find(|p| p.rolle == *r && !p.ruht);
-                                            bild_in(ui, klein, p);
+                                            bild_in(ui, klein, p, tr);
                                             let text = if p.is_some() {
                                                 texte::rolle(tr, *r, &eigene_namen)
                                             } else {
@@ -3298,6 +3298,11 @@ fn eigenes_fenster(
                     ui.close();
                 }
             });
+            if p.luecke {
+                anzeige_melden(ui, p, rect.width() * ui.ctx().pixels_per_point());
+                luecke_zeichnen(&ui.painter_at(rect), rect, tr);
+                return;
+            }
             let Some(tx) = &p.textur else {
                 anzeige_melden(ui, p, rect.width() * ui.ctx().pixels_per_point());
                 let text = match &p.strom {
@@ -3349,7 +3354,19 @@ fn anzeige_melden(ui: &egui::Ui, p: &crate::wiedergabe::Perspektive, px: f32) {
     }
 }
 
-fn bild_in(ui: &egui::Ui, platz: Rect, p: Option<&crate::wiedergabe::Perspektive>) {
+/// Statt eines alten Bildes: Hinweis, dass es zu dieser Zeit keine Aufnahme dieser Perspektive gibt.
+fn luecke_zeichnen(painter: &egui::Painter, rect: Rect, tr: &Uebersetzer) {
+    painter.rect_filled(rect, 4.0, Color32::BLACK);
+    painter.text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        tr.t("Keine Aufnahme an dieser Stelle"),
+        FontId::proportional(14.0),
+        Color32::GRAY,
+    );
+}
+
+fn bild_in(ui: &egui::Ui, platz: Rect, p: Option<&crate::wiedergabe::Perspektive>, tr: &Uebersetzer) {
     let painter = ui.painter_at(platz);
     painter.rect_filled(platz, 4.0, Color32::BLACK);
     let Some(p) = p else { return };
@@ -3357,6 +3374,10 @@ fn bild_in(ui: &egui::Ui, platz: Rect, p: Option<&crate::wiedergabe::Perspektive
     let b = platz.width().min(platz.height() * a);
     // gezeigte Größe melden (danach richtet sich die Dekodierbreite), auch solange noch kein Bild da ist
     anzeige_melden(ui, p, b * ui.ctx().pixels_per_point());
+    if p.luecke {
+        luecke_zeichnen(&painter, platz, tr);
+        return;
+    }
     if let Some(tx) = &p.textur {
         let bild = Rect::from_center_size(platz.center(), vec2(b, b / a));
         painter.image(tx.id(), bild, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
@@ -5023,6 +5044,10 @@ impl eframe::App for App {
                                 anzeige_melden(ui, p, rect.width() * ui.ctx().pixels_per_point());
                             }
                             match (&p.textur, &p.strom) {
+                                _ if p.luecke => {
+                                    anzeige_melden(ui, p, rect.width() * ui.ctx().pixels_per_point());
+                                    luecke_zeichnen(&painter, rect, &tr);
+                                }
                                 (Some(tx), _) => {
                                     let (a, aus) = gezeigt(p.rolle);
                                     let asp = aspekte[i];

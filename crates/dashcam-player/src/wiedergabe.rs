@@ -81,6 +81,9 @@ pub struct Perspektive {
     pub seitenverhaeltnis: f32,
     /// Zuletzt gezeigtes Bild (für Standbilder).
     pub letztes: Option<dp_wiedergabe::Bild>,
+    /// Zur gezeigten Zeit gibt es von dieser Perspektive keine Aufnahme (Lücke, vor dem ersten oder nach dem letzten
+    /// Teil) – dann darf nicht das alte Bild stehen bleiben, als gehöre es zu dieser Zeit.
+    pub luecke: bool,
     /// Zoom im Bild (1 = ganz) und Verschiebung des Bildmittelpunkts in Bildschirmpunkten.
     pub zoom: f32,
     pub versatz: egui::Vec2,
@@ -260,6 +263,7 @@ impl Wiedergabe {
                     // ohne Medieninfo: 16:9, das übliche Format von Dashcams
                     seitenverhaeltnis: if a.breite > 0 && a.hoehe > 0 { b as f32 / h as f32 } else { 16.0 / 9.0 },
                     letztes: None,
+                    luecke: false,
                     zoom: 1.0,
                     versatz: egui::Vec2::ZERO,
                     zeitversatz: 0.0,
@@ -675,6 +679,7 @@ impl Wiedergabe {
             ctx.request_repaint_after(std::time::Duration::from_millis(15));
         }
         for p in &mut self.perspektiven {
+            p.luecke = keine_aufnahme(&p.quellen.teile, t - p.zeitversatz);
             let Ok(s) = &mut p.strom else { continue };
             let Some(b) = s.bild_fuer(t - p.zeitversatz) else { continue };
             if (b.zeit_s - p.gezeigt).abs() < 1e-9 {
@@ -694,6 +699,13 @@ impl Wiedergabe {
             }
         }
     }
+}
+
+/// Kein Teil (Start, Dauer) deckt die Zeit `t` ab. Etwas Spielraum an den Rändern, damit der Übergang zwischen zwei
+/// Dateien und das letzte Bild nicht als Lücke gelten.
+fn keine_aufnahme(teile: &[(f64, f64)], t: f64) -> bool {
+    const RAND_S: f64 = 0.25;
+    !teile.is_empty() && !teile.iter().any(|&(start, dauer)| t >= start - RAND_S && t <= start + dauer + RAND_S)
 }
 
 /// So lange nach einem Sprung wird höchstens auf das Zielbild gewartet (und dafür neu gezeichnet).
@@ -725,6 +737,18 @@ mod tests {
         assert_eq!(Hoechstens1280.kleinere(Original), Hoechstens1280);
         assert_eq!(Hoechstens1920.kleinere(Hoechstens1280), Hoechstens1280);
         assert_eq!(Original.kleinere(Original), Original);
+    }
+
+    #[test]
+    fn luecke_zwischen_dateien() {
+        // zwei 60-s-Dateien, dazwischen eine fehlende Minute
+        let teile = [(0.0, 60.0), (120.0, 60.0)];
+        assert!(!keine_aufnahme(&teile, 0.0) && !keine_aufnahme(&teile, 59.9) && !keine_aufnahme(&teile, 60.1));
+        assert!(keine_aufnahme(&teile, 61.0) && keine_aufnahme(&teile, 90.0) && keine_aufnahme(&teile, 119.0));
+        assert!(!keine_aufnahme(&teile, 119.9) && !keine_aufnahme(&teile, 180.0));
+        // Heck beginnt später bzw. endet früher als die Fahrt
+        assert!(keine_aufnahme(&teile, 200.0) && keine_aufnahme(&[(10.0, 50.0)], 5.0));
+        assert!(!keine_aufnahme(&[], 5.0));
     }
 
     #[test]
