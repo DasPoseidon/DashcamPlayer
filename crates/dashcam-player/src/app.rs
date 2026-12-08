@@ -1349,7 +1349,7 @@ impl App {
             let kacheln: Vec<(usize, Option<f64>, &Wiedergabe, Option<f64>)> =
                 std::iter::once((vz.a_fahrt, Some(t_a), w, None))
                     .chain(vz.andere.iter().zip(&zeiten[1..]).map(|(b, t)| (b.fahrt, *t, &b.w, Some(b))))
-                    .map(|(f, t, w2, b)| (f, t, w2, b.and_then(|b| b.v.unterschied(t_a))))
+                    .map(|(f, t, w2, b)| (f, t, w2, b.and_then(|b| b.v.unterschied_folgend(t_a))))
                     .collect();
             for (zeile_nr, zeile) in kacheln.chunks(spalten).enumerate() {
                 ui.horizontal(|ui| {
@@ -1443,10 +1443,6 @@ impl App {
                                         ui.label(RichText::new(tr.t("Maßstab · gibt das Tempo vor")).weak());
                                     } else if t.is_none() {
                                         ui.label(RichText::new(tr.t("Diese Fahrt hat diese Stelle nicht.")).weak());
-                                    } else if lauf == Some(Lauf::Ueberbrueckt) {
-                                        ui.label(RichText::new(tr.t("Anderer Weg")).weak()).on_hover_text(tr.t(
-                                            "Die Fahrten trennen sich hier (oder GPS fehlt): Das Video läuft gleichmäßig so, dass beide zugleich an der nächsten gemeinsamen Stelle ankommen.",
-                                        ));
                                     } else if lauf == Some(Lauf::Frei) {
                                         ui.label(RichText::new(tr.t("Keine gemeinsame Strecke")).weak()).on_hover_text(
                                             tr.t("Vor oder nach der gemeinsamen Strecke läuft das Video im selben Tempo wie die erste Fahrt."),
@@ -1454,6 +1450,13 @@ impl App {
                                     } else if lauf == Some(Lauf::Gestreckt) && d.is_none() {
                                         ui.label(RichText::new(tr.t("Ohne GPS")).weak());
                                     } else if let Some(d) = d {
+                                        // auf einem anderen Weg zählt der Abstand gleichmäßig bis zur nächsten
+                                        // gemeinsamen Stelle
+                                        if lauf == Some(Lauf::Ueberbrueckt) {
+                                            ui.label(RichText::new(tr.t("Anderer Weg")).weak()).on_hover_text(tr.t(
+                                                "Die Fahrten trennen sich hier (oder GPS fehlt): Das Video läuft gleichmäßig so, dass beide zugleich an der nächsten gemeinsamen Stelle ankommen.",
+                                            ));
+                                        }
                                         let text = if d >= 0.0 {
                                             tr.tf("{d} s langsamer", &[("d", tr.zahl(d, 1))])
                                         } else {

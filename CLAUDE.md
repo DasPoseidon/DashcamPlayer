@@ -10,7 +10,10 @@ Lizenz AGPL-3.0-or-later, öffentlich. Planung: `docs/00-Ideen.md`, `docs/01-Las
   „leg los“, „teste“, „prüf das“ o. ä.:
   Das ist ein **Desktop-Auftrag**: erst der Desktop-Test nach **`docs/03-Testanleitung-Desktop.md`** (Kurzfassung
   dort am Anfang; **unter Windows der Abschnitt „Windows“** am Ende), dann die offenen Aufgaben aus
-  **`docs/06-Desktop-Backlog.md`** (dort steht, welche für Windows gelten). Nicht entwickeln, keine Funktionen ändern.
+  **`docs/06-Desktop-Backlog.md`** (dort steht, welche für Windows gelten). **Entwickeln ist erlaubt** (gleiches
+  Modell wie in der Cloud): Fehler, die sich nur mit echten Clips oder der Karte zeigen, selbst beheben – nach den
+  Regeln unten, mit synthetisch nachgebautem Test, denselben Prüfungen vor jedem Commit, auf dem eigenen Zweig
+  `test/*` (kein Pull Request) und im Bericht genannt.
 - **In einer Cloud-Sitzung** oder mit konkretem Entwicklungsauftrag: Weiterentwicklung nach Lastenheft und
   Projektplan; Stand je Anforderung in `docs/05-Stand.md`.
   Aufgaben, die echte Hardware, echte Clips, die Speicherkarte oder ein Netz ohne Proxy brauchen, kommen in

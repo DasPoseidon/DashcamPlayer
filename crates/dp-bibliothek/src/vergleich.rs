@@ -63,9 +63,15 @@ const GLEICHE_STELLE_M: f64 = 60.0;
 const LUECKE_S: f64 = 15.0;
 /// So viele Punkte von B prüft der Abgleich je Punkt von A höchstens (lange Halte mit vielen Punkten).
 const MAX_SUCHE: usize = 20_000;
-/// Über so viele Sekunden (je Seite) wird die Zeit von B geglättet: Das Video wird gleitend schneller und langsamer
-/// statt sekundenweise im Takt der GPS-Punkte.
+/// Halbe Breite der Glättung (s): Die Zeit von B wird zweimal über ±`GLAETTEN_S` gemittelt (Dreieck über
+/// ±2·`GLAETTEN_S`). Das Video wird so gleitend schneller und langsamer, und an Ampeln und Kreiseln springt das
+/// Tempo nicht im Takt der GPS-Punkte hin und her.
 const GLAETTEN_S: f64 = 3.0;
+/// Teile der Simpson-Regel für die zweite Mittelung (gerade).
+const GLAETTEN_TEILE: usize = 24;
+/// Abgeglichene Stücke, auf denen A weniger als so viel fährt (m), gelten als zufällige Berührung zweier
+/// verschiedener Wege (Kreuzung, kurz nebeneinander) und werden verworfen.
+const MIN_STUECK_M: f64 = 150.0;
 
 /// Abgleich zweier Fahrten an einem gemeinsamen Bezugspunkt (Zeit `a0` in A, `b0` in B – z. B. die größte
 /// Annäherung beider an einen Ort aus „Was war hier?“).
@@ -301,6 +307,25 @@ impl Vergleich {
         paare.retain(|p| p.a < a0 && p.b <= b0);
         paare.push(Paar { a: a0, b: b0, verbunden: false });
         paare.extend(abgleichen(&ka, &kb, i0, j0, true).into_iter().filter(|p| p.a > a0 && p.b >= b0));
+        // kurze Stücke weg: Wo sich zwei verschiedene Wege nur berühren, spränge B sonst hin und her
+        let mut stuecke: Vec<Vec<Paar>> = Vec::new();
+        for p in paare {
+            match stuecke.last_mut() {
+                Some(s) if p.verbunden || s.last().is_some_and(|l| p.a - l.a <= LUECKE_S) => s.push(p),
+                _ => stuecke.push(vec![p]),
+            }
+        }
+        let paare = stuecke
+            .into_iter()
+            .filter(|s| {
+                let laenge = match (s.first(), s.last()) {
+                    (Some(x), Some(y)) => a.strecke(y.a).zip(a.strecke(x.a)).map_or(0.0, |(y, x)| y - x),
+                    _ => 0.0,
+                };
+                laenge >= MIN_STUECK_M || s.iter().any(|p| p.a == a0)
+            })
+            .flatten()
+            .collect();
         Some(Self { a, a0, b0, sa0, paare, ohne_gps: false })
     }
 
@@ -321,11 +346,29 @@ impl Vergleich {
     /// ersten und nach der letzten gemeinsamen Stelle im Tempo von A. `None` nur vor dem Anfang von B.
     pub fn folgen(&self, t_a: f64) -> Option<(f64, Lauf)> {
         let (roh, lauf) = self.folgen_roh(t_a)?;
-        Some((self.geglaettet(t_a).unwrap_or(roh), lauf))
+        Some((self.zweimal_geglaettet(t_a).unwrap_or(roh), lauf))
+    }
+
+    /// Zweite Mittelung über ±[`GLAETTEN_S`] (Simpson; die einfach geglättete Zuordnung ist stückweise quadratisch und
+    /// glatt): Ihre Steigung ist genau [`Self::tempo_b`].
+    fn zweimal_geglaettet(&self, t_a: f64) -> Option<f64> {
+        let h = 2.0 * GLAETTEN_S / GLAETTEN_TEILE as f64;
+        let mut summe = 0.0;
+        for k in 0..=GLAETTEN_TEILE {
+            let gewicht = if k == 0 || k == GLAETTEN_TEILE {
+                1.0
+            } else if k % 2 == 1 {
+                4.0
+            } else {
+                2.0
+            };
+            summe += gewicht * self.geglaettet(t_a - GLAETTEN_S + k as f64 * h)?;
+        }
+        Some(summe * h / 3.0 / (2.0 * GLAETTEN_S))
     }
 
     /// Mittel von [`Self::folgen_roh`] über ±[`GLAETTEN_S`] – genau (die Zuordnung ist stückweise linear mit Knicken
-    /// an den abgeglichenen Paaren), so dass [`Self::tempo_b`] genau die Steigung ist, mit der B abgespielt wird.
+    /// an den abgeglichenen Paaren).
     fn geglaettet(&self, t_a: f64) -> Option<f64> {
         let (von, bis) = (t_a - GLAETTEN_S, t_a + GLAETTEN_S);
         let i = self.paare.partition_point(|p| p.a <= von);
@@ -362,6 +405,10 @@ impl Vergleich {
     /// der geglätteten Zuordnung [`Self::folgen`] – genau das Tempo, mit dem B abgespielt wird.
     pub fn tempo_b(&self, t_a: f64) -> Option<f64> {
         let (_, lauf) = self.folgen_roh(t_a)?;
+        let g = |x: f64| self.geglaettet(x);
+        if let (Some(a), Some(b)) = (g(t_a - GLAETTEN_S), g(t_a + GLAETTEN_S)) {
+            return Some(((b - a) / (2.0 * GLAETTEN_S)).max(0.0));
+        }
         let t = |x: f64| self.folgen_roh(x).map(|(t, _)| t);
         match (t(t_a - GLAETTEN_S), t(t_a + GLAETTEN_S)) {
             (Some(a), Some(b)) => Some(((b - a) / (2.0 * GLAETTEN_S)).max(0.0)),
@@ -424,6 +471,13 @@ impl Vergleich {
     /// Zeitdifferenz an der Stelle von A zur Zeit `t_a`: positiv = B hat für dieselbe Strecke länger gebraucht.
     pub fn unterschied(&self, t_a: f64) -> Option<f64> {
         Some((self.zeit_b(t_a)? - self.b0) - (t_a - self.a0))
+    }
+
+    /// Wie [`Self::unterschied`], aber auch auf getrennten Wegen: Dort zählt die Differenz gleichmäßig vom Wert an der
+    /// letzten zum Wert an der nächsten gemeinsamen Stelle (L-10.7). Vor und nach der gemeinsamen Strecke `None`.
+    pub fn unterschied_folgend(&self, t_a: f64) -> Option<f64> {
+        let (t, lauf) = self.folgen_roh(t_a)?;
+        (lauf != Lauf::Frei).then_some((t - self.b0) - (t_a - self.a0))
     }
 }
 
@@ -781,6 +835,13 @@ mod tests {
         assert!(tb > 40.0 && tb < 80.0, "{tb}");
         let tempo = v.tempo_b(45.0).unwrap();
         assert!((1.8..3.0).contains(&tempo), "{tempo}");
+        // der Zeitabstand zählt auf dem Umweg gleichmäßig hoch
+        let (d40, d45, d50) = (
+            v.unterschied_folgend(40.0).unwrap(),
+            v.unterschied_folgend(45.0).unwrap(),
+            v.unterschied_folgend(50.0).unwrap(),
+        );
+        assert!(d40 < d45 && d45 < d50, "{d40} {d45} {d50}");
         // danach wieder ortsgleich, ohne Sprung
         let (t70, lauf) = v.folgen(70.0).unwrap();
         assert_eq!(lauf, Lauf::Ortsgleich);
@@ -875,6 +936,43 @@ mod tests {
     }
 
     #[test]
+    fn kurze_beruehrung_verschiedener_wege() {
+        // A geradeaus nach Norden. B biegt nach 400 m ab, fährt einen anderen Weg, berührt A's Strecke unterwegs nur
+        // kurz (60 m in gleicher Richtung) und kommt bei 1600 m wieder dazu. Die Berührung darf B nicht einrasten
+        // lassen (sonst springt es hin und her); das Tempo von B ändert sich gleitend.
+        let a = linienzug(&[(0.0, 0.0), (0.0, 2000.0)], 20.0, 0.0, (f64::MAX, f64::MAX));
+        let zug_b = [
+            (0.0, 0.0),
+            (0.0, 400.0),
+            (300.0, 400.0),
+            (300.0, 950.0),
+            (0.0, 950.0),
+            (0.0, 1010.0),
+            (300.0, 1010.0),
+            (300.0, 1600.0),
+            (0.0, 1600.0),
+            (0.0, 2000.0),
+        ];
+        let b = linienzug(&zug_b, 15.0, 0.0, (f64::MAX, f64::MAX));
+        let v = Vergleich::neu(&a, 0.0, &b, 0.0).unwrap();
+        for k in 0..=200 {
+            let t = 25.0 + k as f64 * 0.25;
+            assert_ne!(v.folgen(t).unwrap().1, Lauf::Ortsgleich, "bei {t} ortsgleich – die Berührung zählt");
+        }
+        let mut vorher: Option<f64> = None;
+        let mut k = 0;
+        while (k as f64) * 0.25 < 95.0 {
+            let t = k as f64 * 0.25;
+            let tempo = v.tempo_b(t).unwrap();
+            if let Some(p) = vorher {
+                assert!((tempo - p).abs() < 0.15, "Tempo springt bei {t}: {p} → {tempo}");
+            }
+            vorher = Some(tempo);
+            k += 1;
+        }
+    }
+
+    #[test]
     fn ohne_gps_gestreckt() {
         // A 100 s ab 10 s, B 50 s ab 0 s: B läuft halb so schnell und kommt zugleich am Ende an
         let v = Vergleich::gestreckt(&[], 10.0, 110.0, 0.0, 50.0).unwrap();
@@ -882,7 +980,8 @@ mod tests {
         let (t, lauf) = v.folgen(60.0).unwrap();
         assert!((t - 25.0).abs() < 1e-9 && lauf == Lauf::Gestreckt);
         assert!((v.tempo_b(60.0).unwrap() - 0.5).abs() < 1e-6);
-        assert!((v.folgen(110.0).unwrap().0 - 50.0).abs() < 0.5);
+        // am Ende knickt die Zuordnung (danach Tempo 1): geglättet bis zu einer Sekunde daneben
+        assert!((v.folgen(110.0).unwrap().0 - 50.0).abs() < 1.0);
         // davor im Tempo von A, aber nicht vor den Anfang von B
         assert_eq!(v.folgen(8.0), None);
         assert!(v.strecke(60.0).is_none() && v.unterschied(60.0).is_some());
@@ -926,6 +1025,15 @@ mod tests {
             vorher = tb;
         }
         assert!((v.zeit_b(50.0).unwrap() - 30.0).abs() < 1.5, "B wartet an der Ampel: {:?}", v.zeit_b(50.0));
+        // das Tempo von B geht an der Ampel gleitend auf 0 und wieder hoch – kein Hin- und Herspringen
+        let mut vorher = v.tempo_b(0.0).unwrap();
+        for k in 1..500 {
+            let t = k as f64 * 0.25;
+            let tempo = v.tempo_b(t).unwrap();
+            assert!((tempo - vorher).abs() < 0.1, "Tempo springt bei {t}: {vorher} → {tempo}");
+            vorher = tempo;
+        }
+        assert!(v.tempo_b(50.0).unwrap() < 0.05, "B steht, solange A wartet");
         assert!((v.zeit_b(90.0).unwrap() - 50.0).abs() < 1.5);
         // beide halten (unterschiedlich lang, anderes Zittern): die Halte laufen nebeneinander
         let b = mit_halt(30, 20, 100, 2);

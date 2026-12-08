@@ -15,8 +15,11 @@ Cloud-Sitzung trägt neue Aufgaben hier ein; der Desktop-Agent arbeitet sie ab.
    kurz sagen, was erledigt ist und was blockiert.
 4. Die Regeln der Testanleitung (Abschnitt 0) gelten auch hier: **nichts auf die Karte schreiben**, keine echten
    Clips, Koordinaten, Kennzeichen oder Bildschirmfotos echter Aufnahmen ins Repository – nur Zahlen und Befunde.
-5. Fehler im Code nicht selbst „reparieren“, sondern genau beschreiben (Befehl, Ausgabe, Erwartung). Kleine,
-   offensichtliche Korrekturen an Doku oder Testanleitung sind erlaubt und im Bericht zu nennen.
+5. **Entwickeln ist erlaubt** (gleiches Modell wie in der Cloud): Fehler, die sich mit echten Clips oder der Karte
+   zeigen, selbst beheben – Ursache im Bericht beschreiben (Befehl, Ausgabe, Erwartung), den Fall **synthetisch**
+   als Test nachbauen (nur relative Lagen, keine echten Koordinaten oder Zeiten), Prüfungen aus `CLAUDE.md` vor
+   jedem Commit, auf dem Zweig `test/…`. Änderungen an der Auswertung gehören nach `dashcam-core` (eigener Zweig
+   gleichen Namens, `rev` in `Cargo.toml` nachziehen). Größere Umbauten erst beschreiben und dem Nutzer vorschlagen.
 
 ## Welche Aufgaben unter Windows?
 
@@ -279,7 +282,14 @@ Bericht wie D-13.
       im Tunnel weiter Punkte (eingefroren, driftend, springend – Abstände in m zwischen Folgepunkten), Tempo laut
       Kamera, Länge der Lücke in m zwischen letztem Punkt davor und erstem danach.
     - Wenn möglich einen synthetischen Nachbau der Spuren (nur relative Lage, z. B. als Test in
-      `dp-bibliothek/src/vergleich.rs`), der den Sprung zeigt – nichts von den echten Daten committen.
+      `dp-bibliothek/src/vergleich.rs`, Hilfsfunktion `linienzug`), der den Sprung zeigt – nichts von den echten
+      Daten committen. Den Fehler dann selbst beheben (siehe Regel 5).
+    - **Weitere Angaben des Nutzers:** Auf der Hinfahrt kommt später noch eine Routenabweichung – an den beiden Tagen
+      zwei verschiedene Routen zum selben Ziel. Auf den **Rückfahrten** an denselben Tagen (abends) scheiterte der
+      Vergleich ebenfalls an Tunneln, und an einer Stelle mit abweichender Route sprang ein Video eine Weile wild hin
+      und her. Erwartung: Auf anderem Weg läuft das Video gleichmäßig („Anderer Weg“), der Zeitabstand zählt dabei
+      gleichmäßig hoch bzw. runter, und an Ampeln und Kreiseln ändert sich das Tempo des zweiten Videos gleitend
+      (seit dem Commit nach c3cbc02: zweifache Glättung, kurze Berührungen verschiedener Wege verworfen).
 
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 

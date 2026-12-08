@@ -217,7 +217,8 @@ gesichert hat, lässt sich auf der Karte durchsehen und **nachsichern**.*
   gleichmäßig so, dass sie zugleich an der nächsten gemeinsamen Stelle ankommen. Hat eine Fahrt **gar kein GPS**,
   laufen die Videos vom Startpunkt bis zum Ende gleichmäßig gestreckt. Je Video wird angezeigt, mit welchem Tempo
   es gerade abgespielt wird. Die Videos werden dabei gleitend schneller und langsamer (kein Ruckeln im Takt der
-  GPS-Punkte); die Anzeige ist genau das Tempo, mit dem abgespielt wird.
+  GPS-Punkte, an Ampeln und Kreiseln ruhig); die Anzeige ist genau das Tempo, mit dem abgespielt wird. Auch auf
+  einem anderen Weg zählt der Zeitabstand gleichmäßig hoch bzw. runter.
 - L-10.8 **Fahrten zum Vergleichen suchen** (Rechtsklick auf eine Fahrt): Fahrten, die große Teile ihrer Strecke in
   gleicher Richtung fahren, mit gemeinsamer Strecke und Anteil; gewählte lassen sich gleich vergleichen oder
   vormerken.
