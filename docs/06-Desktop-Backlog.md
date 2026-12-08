@@ -246,7 +246,8 @@ Bericht wie D-13.
 44. **Vollbild-Knopf (neu):** In einem Perspektiven-Fenster den Knopf rechts in der Titelleiste (vier Ecken) drücken. Füllt die
     Perspektive die Videofläche und geht das Programmfenster ins Vollbild (Windows und Linux)? Zurück per Knopf, Esc
     und Doppelklick – kommt das Fenster in die alte Größe zurück? Hält ein Klick auf den Knopf die Wiedergabe nicht
-    an?
+    an? Dasselbe im Fenster „Durchfahrten vergleichen“ (Knopf links neben dem Kreuz): füllt es den Bildschirm, lässt
+    es sich mit „Abspielen“/„Pause“ im Fenster bedienen, kommt es nach Esc an seine alte Stelle zurück?
 
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 

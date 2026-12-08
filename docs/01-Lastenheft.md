@@ -207,7 +207,8 @@ gesichert hat, lässt sich auf der Karte durchsehen und **nachsichern**.*
 - L-10.3 Einstieg aus „Was war hier?" (L-9) oder aus zwei markierten Fahrten.
 - L-10.4 Ohne Video auf einer Seite wird nur die Telemetrie verglichen (Tempo, Zeitdifferenz, Karte).
 - L-10.5 Während des Vergleichs läuft das Video **nur im Vergleich** (die Hauptansicht zeigt dann kein Video).
-  Außer dem Frontbild lassen sich weitere Perspektiven je Fahrt zuschalten.
+  Außer dem Frontbild lassen sich weitere Perspektiven je Fahrt zuschalten. Das Vergleichsfenster hat einen
+  Vollbild-Knopf in der Titelleiste und eine eigene Abspielen-/Pause-Taste.
 - L-10.6 Der **gemeinsame Startpunkt** (ab dem Zeitdifferenz und Strecke zählen) lässt sich an der jetzigen Stelle
   selbst setzen.
 

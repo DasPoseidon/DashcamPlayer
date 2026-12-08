@@ -77,6 +77,8 @@ pub struct App {
     maximiert: Option<usize>,
     /// Das Programmfenster ist im Vollbild, weil eine Perspektive maximiert ist.
     vollbild: bool,
+    /// Das Vergleichsfenster füllt die Programmfläche (Programmfenster im Vollbild).
+    vergleich_vollbild: bool,
     tempo: f64,
     foto: Option<Arc<AtomicBool>>,
     meldung: Option<String>,
@@ -297,6 +299,7 @@ impl App {
             aspekte_zuletzt: Vec::new(),
             maximiert: None,
             vollbild: false,
+            vergleich_vollbild: false,
             tempo: 1.0,
             foto: None,
             meldung: None,
@@ -1076,10 +1079,14 @@ impl App {
                 self.meldung = Some(e);
             }
         }
-        // Esc: Vollbild einer Perspektive beenden
-        if self.maximiert.is_some() && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-            self.maximiert = None;
-            self.layout_stand += 1;
+        // Esc: Vollbild beenden (Vergleich bzw. Perspektive)
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            if self.vergleich_vollbild {
+                self.vergleich_vollbild = false;
+            } else if self.maximiert.is_some() {
+                self.maximiert = None;
+                self.layout_stand += 1;
+            }
         }
         // M: Ton an/aus
         if ctx.input(|i| i.key_pressed(egui::Key::M)) {
@@ -1196,15 +1203,45 @@ impl App {
         let mut start_hier = false;
         let spalten = if zeiten.len() > 2 { 2 } else { zeiten.len() };
         let mut offen = true;
-        egui::Window::new(tr.t("Durchfahrten vergleichen"))
+        // Vollbild: eigenes Fenster über die ganze Fläche – das normale behält Lage und Größe
+        let gross = self.vergleich_vollbild;
+        let fenster_id = Id::unique(("vergleich", gross));
+        let mut gross_umschalten = false;
+        let mut fenster = egui::Window::new(tr.t("Durchfahrten vergleichen"))
+            .id(fenster_id)
             .open(&mut offen)
-            .order(egui::Order::Foreground)
-            .pivot(egui::Align2::CENTER_CENTER)
-            .default_pos(ctx.content_rect().center())
-            .default_size(vec2(900.0, if zeiten.len() > 2 { 640.0 } else { 360.0 }))
-            .show(ctx, |ui| {
-                if !extra.is_empty() {
-                    ui.horizontal_wrapped(|ui| {
+            .order(egui::Order::Foreground);
+        fenster = if gross {
+            fenster.fixed_rect(ctx.content_rect().shrink(4.0)).collapsible(false)
+        } else {
+            fenster
+                .pivot(egui::Align2::CENTER_CENTER)
+                .default_pos(ctx.content_rect().center())
+                .default_size(vec2(900.0, if zeiten.len() > 2 { 640.0 } else { 360.0 }))
+        };
+        fenster.show(ctx, |ui| {
+                // Vollbild-Knopf in der Titelleiste, links neben dem Schließen-Kreuz
+                let oben = ui.max_rect().top();
+                if let Some(leiste) = ui
+                    .ctx()
+                    .memory(|m| m.area_rect(fenster_id))
+                    .map(|aussen| Rect::from_min_max(aussen.min, pos2(aussen.max.x, oben - 6.0)))
+                    .filter(|l| l.height() >= 14.0)
+                {
+                    let knopf = Rect::from_center_size(
+                        pos2(leiste.right() - 46.0, leiste.center().y),
+                        vec2(24.0, (leiste.height() - 6.0).min(22.0)),
+                    );
+                    let hinweis = if gross { tr.t("Vollbild beenden (Esc)") } else { tr.t("Vollbild") };
+                    gross_umschalten = vollbild_knopf(ui, leiste, knopf, gross, hinweis);
+                }
+                ui.horizontal_wrapped(|ui| {
+                    // eigene Bedienung – im Vollbild ist die Leiste unten verdeckt
+                    let text = if w.uhr.laeuft() { tr.t("Pause") } else { tr.t("Abspielen") };
+                    umschalten |= ui.button(text).on_hover_text(tr.t("Leertaste oder Klick ins Bild")).clicked();
+                    ui.label(RichText::new(texte::uhrzeit(bib.fahrten[vz.a_fahrt].start_s + t_a)).weak());
+                    if !extra.is_empty() {
+                        ui.separator();
                         ui.label(tr.t("Weitere Perspektiven"));
                         for r in &extra {
                             let mut an = gewaehlt.contains(r);
@@ -1221,10 +1258,22 @@ impl App {
                                 namen_neu = Some(n);
                             }
                         }
-                    });
-                }
+                    }
+                });
                 let breite = (ui.available_width() - 8.0 * (spalten as f32 - 1.0)) / spalten as f32;
-                let hoehe = breite * 9.0 / 16.0;
+                let mut hoehe = breite * 9.0 / 16.0;
+                if gross {
+                    // im Vollbild: alle Zeilen samt Tempo-Diagramm passen auf die Fläche
+                    let zeilen = zeiten.len().div_ceil(spalten) as f32;
+                    let klein = if gewaehlt.is_empty() {
+                        0.0
+                    } else {
+                        let k = gewaehlt.len() as f32;
+                        ((breite - 4.0 * (k - 1.0)) / k).min(breite / 2.0) * 9.0 / 16.0 + 4.0
+                    };
+                    let frei = (ui.available_height() - 230.0) / zeilen - klein - 56.0;
+                    hoehe = hoehe.min(frei).max(80.0);
+                }
                 let kacheln: Vec<(usize, Option<f64>, &Wiedergabe, Option<f64>)> =
                     std::iter::once((vz.a_fahrt, Some(t_a), w, None))
                         .chain(vz.andere.iter().zip(&zeiten[1..]).map(|(b, t)| (b.fahrt, *t, &b.w, Some(b))))
@@ -1365,8 +1414,14 @@ impl App {
                             .map(|(k, b)| (&b.kurve[..], VERGLEICH_FARBEN[k % VERGLEICH_FARBEN.len()])),
                     )
                     .collect();
-                if let Some(s) = tempo_diagramm(ui, tr, &kurven, jetzt, meilen) {
+                // im Vollbild bekommt das Diagramm den übrigen Platz
+                let d_hoehe = if gross { (ui.available_height() - 30.0).max(120.0) } else { 120.0 };
+                if let Some(s) = tempo_diagramm(ui, tr, &kurven, jetzt, meilen, d_hoehe) {
                     sprung = vz.andere.first().and_then(|b| b.v.zeit_a(s));
+                }
+                if gross {
+                    // die ganze Fläche füllen
+                    ui.allocate_space(ui.available_size());
                 }
             });
         if w.uhr.laeuft() {
@@ -1434,6 +1489,9 @@ impl App {
                     }
                 }
             }
+        }
+        if gross_umschalten {
+            self.vergleich_vollbild = !self.vergleich_vollbild;
         }
         if let Some(n) = namen_neu {
             self.einstellungen.vergleich_perspektiven = n;
@@ -2727,13 +2785,14 @@ const VERGLEICH_FARBEN: [Color32; 3] =
     [Color32::from_rgb(245, 124, 0), Color32::from_rgb(142, 36, 170), Color32::from_rgb(0, 137, 123)];
 
 /// Tempo über der Strecke mehrerer Durchfahrten (m ab dem gemeinsamen Punkt, km/h) im Bereich, den alle haben;
-/// senkrechte Linie an der jetzigen Stelle. Gibt bei Klick die Strecke (m) zurück.
+/// senkrechte Linie an der jetzigen Stelle. Gibt bei Klick die Strecke (m) zurück. `hoehe`: Höhe der Kurvenfläche.
 fn tempo_diagramm(
     ui: &mut egui::Ui,
     tr: &Uebersetzer,
     kurven: &[(&[(f64, f64)], Color32)],
     jetzt: Option<f64>,
     meilen: bool,
+    hoehe: f32,
 ) -> Option<f64> {
     let ohne_leere = || kurven.iter().filter(|(k, _)| !k.is_empty());
     let von = ohne_leere().map(|(k, _)| k[0].0).fold(f64::MIN, f64::max);
@@ -2748,7 +2807,7 @@ fn tempo_diagramm(
     let oben = (max / 20.0).ceil() * 20.0;
     ui.add_space(4.0);
     ui.label(RichText::new(tr.t("Tempo über der Strecke")).strong());
-    let (rect, antwort) = ui.allocate_exact_size(vec2(ui.available_width(), 120.0), egui::Sense::click());
+    let (rect, antwort) = ui.allocate_exact_size(vec2(ui.available_width(), hoehe), egui::Sense::click());
     let p = ui.painter_at(rect);
     let v = ui.visuals();
     p.rect_filled(rect, 4.0, v.extreme_bg_color);
@@ -3223,7 +3282,10 @@ impl eframe::App for App {
         self.limits_vorab_pruefen();
         self.tasten(&ctx);
         // maximierte Perspektive: Programmfenster im Vollbild, sonst wieder wie vorher
-        let vollbild = self.maximiert.is_some() && self.vergleich.is_none();
+        if self.vergleich.is_none() {
+            self.vergleich_vollbild = false;
+        }
+        let vollbild = (self.maximiert.is_some() && self.vergleich.is_none()) || self.vergleich_vollbild;
         if vollbild != self.vollbild {
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(vollbild));
             self.vollbild = vollbild;

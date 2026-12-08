@@ -2510,3 +2510,9 @@ msgstr "Exit full screen (Esc)"
 
 msgid "Vollbild (Doppelklick ins Bild)"
 msgstr "Full screen (double-click the picture)"
+
+msgid "Vollbild"
+msgstr "Full screen"
+
+msgid "Leertaste oder Klick ins Bild"
+msgstr "Space bar or click the picture"
