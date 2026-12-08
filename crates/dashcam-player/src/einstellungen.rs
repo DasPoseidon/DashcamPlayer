@@ -54,6 +54,8 @@ pub struct Einstellungen {
     pub aufloesung: crate::wiedergabe::Aufloesung,
     /// Höchstens diese Auflösung, solange Durchfahrten verglichen werden (mehrere Fahrten gleichzeitig dekodiert).
     pub aufloesung_vergleich: crate::wiedergabe::Aufloesung,
+    /// Auflösung nach der gezeigten Größe richten, ungezeigte Perspektiven ruhen lassen (L-3.6).
+    pub aufloesung_anpassen: bool,
     /// Im Vergleich außer dem Frontbild gezeigte Perspektiven (Namen der Rollen, z. B. „Heck“); leer: nur Front.
     pub vergleich_perspektiven: Vec<String>,
     /// Proxies statt der Originale zeigen: Auto (bei großer Last), immer oder nie (L-3.6).
@@ -196,6 +198,7 @@ impl Default for Einstellungen {
             hardware_dekodierung: true,
             aufloesung: crate::wiedergabe::Aufloesung::Original,
             aufloesung_vergleich: crate::wiedergabe::Aufloesung::Hoechstens1280,
+            aufloesung_anpassen: true,
             vergleich_perspektiven: Vec::new(),
             proxy_modus: crate::proxies::Modus::Auto,
             ton: true,

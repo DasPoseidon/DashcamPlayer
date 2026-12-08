@@ -2576,3 +2576,9 @@ msgstr "Mark"
 
 msgid "Diese Fahrt und die gewählten zum Vergleich vormerken"
 msgstr "Mark this drive and the selected ones for comparison"
+
+msgid "Auflösung an die Größe anpassen"
+msgstr "Match resolution to size"
+
+msgid "Klein gezeigte Perspektiven werden kleiner dekodiert, vergrößerte (Zoom) und angehaltene in voller Auflösung; nicht sichtbare ruhen. Spart viel Rechenzeit, klein gezeigte Bilder können etwas weicher wirken."
+msgstr "Views shown small are decoded smaller, zoomed and paused ones at full resolution; hidden views rest. Saves a lot of computing time; small views may look slightly softer."

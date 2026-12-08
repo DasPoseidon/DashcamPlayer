@@ -46,6 +46,17 @@ impl FfmpegDekoder {
 
     /// Wie [`Self::oeffnen`], mit `hardware` zuerst über die Grafikhardware.
     pub fn oeffnen_mit(pfad: &Path, max_breite: Option<u32>, hardware: bool) -> Result<Self, Fehler> {
+        Self::oeffnen_schnell(pfad, max_breite, hardware, false)
+    }
+
+    /// Wie [`Self::oeffnen_mit`]; `schnell` lässt beim Software-Dekodieren den Deblocking-Filter weg (wie
+    /// `ffplay -skiploop`): spürbar weniger Rechenzeit, dafür leichte Blockkanten – nur für klein gezeigte Bilder.
+    pub fn oeffnen_schnell(
+        pfad: &Path,
+        max_breite: Option<u32>,
+        hardware: bool,
+        schnell: bool,
+    ) -> Result<Self, Fehler> {
         INIT.call_once(|| {
             let _ = ff::init();
             ff::util::log::set_level(ff::util::log::Level::Error);
@@ -70,7 +81,10 @@ impl FfmpegDekoder {
         } else {
             kontext.set_threading(ff::threading::Config { kind: ff::threading::Type::Frame, count: 0 });
         }
-        let dekoder = kontext.decoder().video().map_err(f)?;
+        let mut dekoder = kontext.decoder().video().map_err(f)?;
+        if schnell && geraet.is_none() {
+            dekoder.skip_loop_filter(ff::codec::discard::Discard::All);
+        }
         let (b, h) = (dekoder.width(), dekoder.height());
         let (zb, zh) = match max_breite {
             Some(m) if m < b && m > 0 => (m & !1, ((u64::from(h) * u64::from(m) / u64::from(b)) as u32).max(2) & !1),
@@ -236,5 +250,20 @@ mod tests {
         }
         assert_eq!(n, 108, "Dekodierung über {}", d.art());
         eprintln!("Dekodierung: {}", d.art());
+    }
+
+    /// Ohne Deblocking-Filter: alle Bilder kommen, sie weichen nur leicht vom vollständig dekodierten ab.
+    #[test]
+    fn schnell_ohne_schleifenfilter() {
+        let mut voll = FfmpegDekoder::oeffnen(&testdatei(), Some(80)).unwrap();
+        let mut schnell = FfmpegDekoder::oeffnen_schnell(&testdatei(), Some(80), false, true).unwrap();
+        let mut n = 0;
+        while let (Some(a), Some(b)) = (voll.naechstes().unwrap(), schnell.naechstes().unwrap()) {
+            assert!((a.zeit_s - b.zeit_s).abs() < 1e-9);
+            let abw: u64 = a.rgba.iter().zip(b.rgba.iter()).map(|(x, y)| u64::from(x.abs_diff(*y))).sum();
+            assert!(abw / (a.rgba.len() as u64) < 8, "mittlere Abweichung {}", abw / a.rgba.len() as u64);
+            n += 1;
+        }
+        assert_eq!(n, 108);
     }
 }

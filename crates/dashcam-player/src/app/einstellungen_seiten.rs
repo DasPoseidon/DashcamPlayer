@@ -613,6 +613,13 @@ impl App {
             ui.add_space(6.0);
             schalter(
                 ui,
+                &mut e.aufloesung_anpassen,
+                tr.t("Auflösung an die Größe anpassen"),
+                tr.t("Klein gezeigte Perspektiven werden kleiner dekodiert, vergrößerte (Zoom) und angehaltene in voller Auflösung; nicht sichtbare ruhen. Spart viel Rechenzeit, klein gezeigte Bilder können etwas weicher wirken."),
+            );
+            ui.add_space(6.0);
+            schalter(
+                ui,
                 &mut e.einrasten,
                 tr.t("Perspektiven am Raster einrasten"),
                 tr.t(

@@ -8,6 +8,7 @@ Optionen:
   --sekunden S      Wiedergabe-Dauer der Messung (Standard 10)
   --tempo T         Abspieltempo (Standard 1)
   --max-breite B    Bilder auf diese Breite verkleinern (≈ Proxy-Wiedergabe)
+  --schnell         ohne Deblocking-Filter dekodieren (wie klein gezeigte Perspektiven im Player)
   --hw              Hardware-Dekodierung versuchen (VA-API/CUDA, D3D11VA, VideoToolbox); welche tatsächlich
                     lief, steht in „dekodierung“
   --spruenge N      Anzahl Sprünge an zufällige Stellen (Standard 5)

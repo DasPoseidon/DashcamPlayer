@@ -291,6 +291,18 @@ Bericht wie D-13.
       gleichmäßig hoch bzw. runter, und an Ampeln und Kreiseln ändert sich das Tempo des zweiten Videos gleitend
       (seit dem Commit nach c3cbc02: zweifache Glättung, kurze Berührungen verschiedener Wege verworfen).
 
+48. **Wiedergabe-Leistung (neu, auf echter Hardware messen):** Einstellungen → Wiedergabe → „Auflösung an die
+    Größe anpassen“ (Standard an). Eine Fahrt mit allen Perspektiven im Raster abspielen, je einmal mit und ohne den
+    Schalter: CPU-Last (`top`/Task-Manager) und ob es ruckelt. Dann: eine Perspektive zoomen (Mausrad) – wird sie nach
+    kurzer Zeit scharf? Anhalten – volle Schärfe nach etwa ¼ s? Eine maximieren – laufen die anderen danach weiter,
+    wenn man zurückschaltet (kurzer Stand, dann weiter)? Standbild speichern bei kleiner Ansicht – hat das PNG die
+    volle Auflösung? Mit `dp-messung --durchsatz [--max-breite 480] [--schnell] DATEI` den Dekodier-Durchsatz einer
+    echten Datei messen (Bilder/s) und in den Bericht.
+49. **Eigenes Fenster – läuft das Hauptfenster weiter? (vom Nutzer gemeldet):** Nach dem Öffnen einer Perspektive
+    oder des Vergleichs in einem eigenen Fenster „scheint der Player im Hintergrund im Hauptfenster weiterzulaufen“.
+    In der Cloud zeigte das Hauptfenster nur noch die übrigen Perspektiven bzw. den Hinweis beim Vergleich. Prüfen,
+    was genau zu sehen ist (Bildschirmfotos ohne echte Inhalte beschreiben) – und beheben, falls es ein Fehler ist.
+
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 
 `ocrs` (github.com/robertknight/ocrs) ist eine OCR in reinem Rust; sie bräuchte unter Windows keine

@@ -4,7 +4,7 @@
 //! Sprünge an zufällige Stellen → optional reiner Dekodier-Durchsatz. Ausgabe als JSON (stdout).
 //!
 //! ```text
-//! dp-messung [--sekunden 10] [--tempo 1] [--max-breite 1280] [--spruenge 5] [--durchsatz] DATEI…
+//! dp-messung [--sekunden 10] [--tempo 1] [--max-breite 1280] [--schnell] [--spruenge 5] [--durchsatz] DATEI…
 //! dp-messung --testbild 4 [--groesse 1920x1080] [--fps 30] [--arbeit-ms 0]
 //! ```
 
@@ -21,6 +21,8 @@ struct Optionen {
     max_breite: Option<u32>,
     /// Hardware-Dekodierung versuchen.
     hw: bool,
+    /// Ohne Deblocking-Filter dekodieren (wie klein gezeigte Perspektiven im Player).
+    schnell: bool,
     spruenge: usize,
     durchsatz: bool,
     testbild: usize,
@@ -36,6 +38,7 @@ fn optionen() -> Result<Optionen, String> {
         tempo: 1.0,
         max_breite: None,
         hw: false,
+        schnell: false,
         spruenge: 5,
         durchsatz: false,
         testbild: 0,
@@ -50,6 +53,7 @@ fn optionen() -> Result<Optionen, String> {
             "--sekunden" => o.sekunden = wert(&x)?.parse().map_err(|_| "--sekunden: Zahl")?,
             "--tempo" => o.tempo = wert(&x)?.parse().map_err(|_| "--tempo: Zahl")?,
             "--hw" => o.hw = true,
+            "--schnell" => o.schnell = true,
             "--max-breite" => o.max_breite = Some(wert(&x)?.parse().map_err(|_| "--max-breite: Zahl")?),
             "--spruenge" => o.spruenge = wert(&x)?.parse().map_err(|_| "--spruenge: Zahl")?,
             "--durchsatz" => o.durchsatz = true,
@@ -97,11 +101,12 @@ fn fabriken(o: &Optionen) -> Result<Vec<(String, Fabrik)>, String> {
     }
     #[cfg(feature = "ffmpeg")]
     for p in &o.dateien {
-        let (p2, max, hw) = (p.clone(), o.max_breite, o.hw);
+        let (p2, max, hw, schnell) = (p.clone(), o.max_breite, o.hw, o.schnell);
         aus.push((
             p.display().to_string(),
             Box::new(move || {
-                Ok(Box::new(dp_wiedergabe::ffmpeg::FfmpegDekoder::oeffnen_mit(&p2, max, hw)?) as Box<dyn Dekoder>)
+                let d = dp_wiedergabe::ffmpeg::FfmpegDekoder::oeffnen_schnell(&p2, max, hw, schnell)?;
+                Ok(Box::new(d) as Box<dyn Dekoder>)
             }),
         ));
     }
@@ -294,7 +299,7 @@ fn messen(o: &Optionen) -> Result<Value, String> {
     Ok(json!({
         "werkzeug": concat!("dp-messung ", env!("CARGO_PKG_VERSION")),
         "rechner": rechner(),
-        "einstellungen": {"sekunden": o.sekunden, "tempo": o.tempo, "max_breite": o.max_breite, "spruenge": o.spruenge, "hw": o.hw},
+        "einstellungen": {"sekunden": o.sekunden, "tempo": o.tempo, "max_breite": o.max_breite, "schnell": o.schnell, "spruenge": o.spruenge, "hw": o.hw},
         "dekodierung": dekodierung(o),
         "oeffnen_ms": ms(Some(geoeffnet)),
         "erstes_bild_ms": erstes.iter().map(|x| ms(*x)).collect::<Vec<_>>(),

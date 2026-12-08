@@ -45,6 +45,33 @@ impl Aufloesung {
 
 /// Darstellung der Videobilder: linear und mit Mipmaps, damit verkleinert gezeigte hohe Auflösungen nicht flimmern.
 const TEXTUR: egui::TextureOptions = egui::TextureOptions::LINEAR.with_mipmap_mode(Some(egui::TextureFilter::Linear));
+/// Ohne Mipmaps – für Bilder, die etwa in Bildschirmgröße oder vergrößert gezeigt werden (spart deren Erzeugung).
+const TEXTUR_OHNE_MIPMAPS: egui::TextureOptions = egui::TextureOptions::LINEAR;
+
+/// Dekodierbreiten, wenn sich die Auflösung nach der gezeigten Größe richtet; darüber: wie aufgenommen.
+const STUFEN: [u32; 6] = [480, 640, 960, 1280, 1920, 2560];
+/// Bis zu dieser Breite darf ein laufendes Bild ohne Deblocking-Filter dekodiert werden (klein gezeigt).
+const SCHNELL_BIS: u32 = 640;
+/// Wartezeit, bevor eine Perspektive in höherer bzw. niedrigerer Auflösung neu startet (s).
+const HOCH_NACH_S: f64 = 0.25;
+const RUNTER_NACH_S: f64 = 2.0;
+/// So lange nicht gezeigt, ruht eine Perspektive (s).
+const VERSTECKT_NACH_S: f64 = 1.0;
+
+/// Kleinere von zwei Breitengrenzen (`None`: keine Grenze).
+fn kleinere_grenze(a: Option<u32>, b: Option<u32>) -> Option<u32> {
+    match (a, b) {
+        (Some(x), Some(y)) => Some(x.min(y)),
+        (x, None) => x,
+        (None, y) => y,
+    }
+}
+
+/// Dekodierbreite für ein Bild, das `px` Bildschirmpunkte breit gezeigt wird (ganze Bildbreite). `None`: wie
+/// aufgenommen.
+fn stufe_fuer(px: f32, quell_breite: u32) -> Option<u32> {
+    STUFEN.iter().copied().find(|&s| s as f32 >= px).filter(|&s| s < quell_breite)
+}
 
 pub struct Perspektive {
     pub rolle: Rolle,
@@ -63,7 +90,29 @@ pub struct Perspektive {
     pub proxy: bool,
     /// Ruht: wird nicht gezeigt und nicht dekodiert (z. B. im Vergleich nicht gewählt).
     pub ruht: bool,
+    /// Ruht, weil sie gerade nirgends gezeigt wird (das letzte Bild bleibt); nur bei angepasster Auflösung.
+    pub versteckt: bool,
+    /// Größte Breite des laufenden Stroms (`None`: wie aufgenommen) und ob er ohne Deblocking-Filter dekodiert.
+    pub breite: Option<u32>,
+    pub schnell: bool,
+    /// In diesem Bild gemeldete Anzeigebreite in Bildschirmpixeln (größte Meldung) und die zuletzt gemeldete.
+    anzeige: std::cell::Cell<f32>,
+    anzeige_zuletzt: f32,
+    /// Wann zuletzt gezeigt.
+    gemeldet: Instant,
+    /// Geplanter Wechsel der Breite: Ziel und seit wann es gilt.
+    wechsel: Option<(Option<u32>, bool, Instant)>,
     quellen: Quellen,
+}
+
+impl Perspektive {
+    /// Meldet, dass das Bild gerade `px` Bildschirmpixel breit gezeigt wird (ganze Bildbreite, also mit Zoom und
+    /// Zuschnitt). Danach richtet sich die Dekodierbreite; was nicht gemeldet wird, ruht nach kurzer Zeit.
+    pub fn anzeige_melden(&self, px: f32) {
+        if px.is_finite() && px > self.anzeige.get() {
+            self.anzeige.set(px);
+        }
+    }
 }
 
 /// Woraus der Strom einer Perspektive entsteht: Teile, Bildgröße, Originale und (falls erstellt) Proxies.
@@ -75,13 +124,19 @@ struct Quellen {
     proxy: Option<Vec<Quelle>>,
 }
 
-fn strom_starten(q: &Quellen, proxy: bool, hardware: bool, max_breite: Option<u32>) -> Result<Strom, Fehler> {
+fn strom_starten(
+    q: &Quellen,
+    proxy: bool,
+    hardware: bool,
+    max_breite: Option<u32>,
+    schnell: bool,
+) -> Result<Strom, Fehler> {
     let quellen = if proxy { q.proxy.clone().unwrap_or_else(|| q.original.clone()) } else { q.original.clone() };
     let (teile, bild) = (q.teile.clone(), q.bild);
     // Proxies sind klein – Hardware-Dekodierung lohnt dort nicht
     let hw = hardware && !proxy;
     Strom::starten(move || {
-        let k = Kette::neu(&teile, bild, Box::new(move |i| oeffnen(&quellen[i], hw, max_breite)));
+        let k = Kette::neu(&teile, bild, Box::new(move |i| oeffnen_schnell(&quellen[i], hw, max_breite, schnell)));
         Ok(Box::new(k) as Box<dyn Dekoder>)
     })
 }
@@ -106,6 +161,8 @@ pub struct Wiedergabe {
     hardware: bool,
     /// Größte Bildbreite (`None`: Original).
     max_breite: Option<u32>,
+    /// Auflösung nach der gezeigten Größe richten, Ungezeigtes ruhen lassen (abschaltbar).
+    anpassen: bool,
     /// Lastmessung für die Proxy-Automatik: Zeitpunkt und Summe aus Hängern und verworfenen Bildern.
     messung: Option<(Instant, u64)>,
     /// Große Last gemessen (gilt bis zur nächsten Pause).
@@ -127,16 +184,28 @@ enum Ton {
 
 /// Dekoder für eine Quelle; Bilder höchstens `max_breite` breit, `None`: wie aufgenommen (ohne FFmpeg ungenutzt).
 pub fn oeffnen(q: &Quelle, hardware: bool, max_breite: Option<u32>) -> Result<Box<dyn Dekoder>, Fehler> {
+    oeffnen_schnell(q, hardware, max_breite, false)
+}
+
+/// Wie [`oeffnen`]; `schnell`: ohne Deblocking-Filter (für klein gezeigte Bilder).
+fn oeffnen_schnell(
+    q: &Quelle,
+    hardware: bool,
+    max_breite: Option<u32>,
+    schnell: bool,
+) -> Result<Box<dyn Dekoder>, Fehler> {
     match q {
         Quelle::Testbild { farbe, breite, hoehe, bilder_je_s } => {
             Ok(Box::new(Testbild::neu(*breite, *hoehe, *bilder_je_s, 1e9, *farbe)))
         }
         Quelle::NurTelemetrie(p) => Err(Fehler(format!("{}: nur Telemetrie", p.display()))),
         #[cfg(feature = "ffmpeg")]
-        Quelle::Datei(p) => Ok(Box::new(dp_wiedergabe::ffmpeg::FfmpegDekoder::oeffnen_mit(p, max_breite, hardware)?)),
+        Quelle::Datei(p) => {
+            Ok(Box::new(dp_wiedergabe::ffmpeg::FfmpegDekoder::oeffnen_schnell(p, max_breite, hardware, schnell)?))
+        }
         #[cfg(not(feature = "ffmpeg"))]
         Quelle::Datei(p) => {
-            let _ = (hardware, max_breite);
+            let _ = (hardware, max_breite, schnell);
             Err(Fehler(format!("{}: ohne FFmpeg gebaut", p.display())))
         }
     }
@@ -182,7 +251,7 @@ impl Wiedergabe {
                     original: clips.iter().map(|&c| bib.clips[c].quelle.clone()).collect(),
                     proxy: proxy_quellen(bib, &clips, proxies),
                 };
-                let strom = strom_starten(&quellen, false, hardware, max_breite);
+                let strom = strom_starten(&quellen, false, hardware, max_breite, false);
                 Some(Perspektive {
                     rolle: s.rolle,
                     strom,
@@ -196,6 +265,13 @@ impl Wiedergabe {
                     zeitversatz: 0.0,
                     proxy: false,
                     ruht: false,
+                    versteckt: false,
+                    breite: max_breite,
+                    schnell: false,
+                    anzeige: std::cell::Cell::new(0.0),
+                    anzeige_zuletzt: 0.0,
+                    gemeldet: Instant::now(),
+                    wechsel: None,
                     quellen,
                 })
             })
@@ -211,6 +287,7 @@ impl Wiedergabe {
             ton: Ton::Aus,
             hardware,
             max_breite,
+            anpassen: false,
             messung: None,
             last_hoch: false,
         }
@@ -268,11 +345,11 @@ impl Wiedergabe {
                     Modus::Proxy => true,
                     Modus::Auto => laeuft && hoch && fokus != Some(i),
                 };
-            if soll == p.proxy || p.ruht {
+            if soll == p.proxy || p.ruht || p.versteckt {
                 continue;
             }
             p.proxy = soll;
-            p.strom = strom_starten(&p.quellen, soll, self.hardware, self.max_breite);
+            p.strom = strom_starten(&p.quellen, soll, self.hardware, p.breite, p.schnell);
             if let Ok(s) = &mut p.strom {
                 s.suchen((t - p.zeitversatz).max(0.0));
             }
@@ -291,8 +368,10 @@ impl Wiedergabe {
                 continue;
             }
             p.ruht = !an;
+            p.versteckt = false;
+            p.gemeldet = Instant::now();
             if an {
-                p.strom = strom_starten(&p.quellen, p.proxy, self.hardware, self.max_breite);
+                p.strom = strom_starten(&p.quellen, p.proxy, self.hardware, p.breite, p.schnell);
                 if let Ok(s) = &mut p.strom {
                     s.suchen((t - p.zeitversatz).max(0.0));
                 }
@@ -312,16 +391,129 @@ impl Wiedergabe {
         }
         self.max_breite = max;
         let t = self.zeit();
+        let anpassen = self.anpassen;
         for p in &mut self.perspektiven {
-            if p.proxy || p.ruht {
+            // angepasst: nur kappen, was über der neuen Grenze liegt (der Rest folgt der gezeigten Größe)
+            let neu = if anpassen { kleinere_grenze(p.breite, max) } else { max };
+            if neu == p.breite {
                 continue;
             }
-            p.strom = strom_starten(&p.quellen, false, self.hardware, max);
+            p.breite = neu;
+            p.wechsel = None;
+            if p.proxy || p.ruht || p.versteckt {
+                continue;
+            }
+            p.strom = strom_starten(&p.quellen, false, self.hardware, neu, p.schnell);
             if let Ok(s) = &mut p.strom {
                 s.suchen((t - p.zeitversatz).max(0.0));
             }
             p.gezeigt = -1.0;
         }
+    }
+
+    /// Auflösung nach der gezeigten Größe richten und Ungezeigtes ruhen lassen (Einstellung, L-3.6). Aus: alle
+    /// Perspektiven in der eingestellten Auflösung.
+    pub fn anpassen_setzen(&mut self, an: bool) {
+        if an == self.anpassen {
+            return;
+        }
+        self.anpassen = an;
+        if !an {
+            let (t, max) = (self.zeit(), self.max_breite);
+            for p in &mut self.perspektiven {
+                p.wechsel = None;
+                let neu_starten = p.versteckt || p.breite != max || p.schnell;
+                p.versteckt = false;
+                p.breite = max;
+                p.schnell = false;
+                if neu_starten && !p.ruht {
+                    Self::neu_starten(p, self.hardware, t);
+                }
+            }
+        }
+    }
+
+    fn neu_starten(p: &mut Perspektive, hardware: bool, t: f64) {
+        p.strom = strom_starten(&p.quellen, p.proxy, hardware, p.breite, p.schnell);
+        if let Ok(s) = &mut p.strom {
+            s.suchen((t - p.zeitversatz).max(0.0));
+        }
+        p.gezeigt = -1.0;
+    }
+
+    /// Einmal je Bild, vor [`Self::aktualisieren`]: nach den im letzten Bild gemeldeten Anzeigegrößen
+    /// ([`Perspektive::anzeige_melden`]) die Dekodierbreite wählen – kleiner gezeigte Perspektiven kleiner (bis
+    /// [`SCHNELL_BIS`] auch ohne Deblocking-Filter), vergrößerte (Zoom) und angehaltene in voller Auflösung. Was
+    /// eine Weile nirgends gezeigt wurde, ruht; das letzte Bild bleibt stehen.
+    /// `laeuft`: ob die Bilder gerade laufen (im Vergleich die Uhr der ersten Fahrt).
+    pub fn stroeme_anpassen(&mut self, laeuft: bool) {
+        self.stroeme_anpassen_bei(laeuft, Instant::now());
+    }
+
+    fn stroeme_anpassen_bei(&mut self, laeuft: bool, jetzt: Instant) {
+        if !self.anpassen {
+            return;
+        }
+        let (t, max, hardware) = (self.zeit(), self.max_breite, self.hardware);
+        for p in &mut self.perspektiven {
+            let px = p.anzeige.replace(0.0);
+            if px > 0.0 {
+                p.gemeldet = jetzt;
+                p.anzeige_zuletzt = px;
+            }
+            if p.ruht {
+                continue;
+            }
+            if px <= 0.0 {
+                if !p.versteckt && jetzt.duration_since(p.gemeldet).as_secs_f64() > VERSTECKT_NACH_S {
+                    p.versteckt = true;
+                    p.wechsel = None;
+                    p.strom = Err(Fehler("versteckt".into()));
+                }
+                continue;
+            }
+            // voll: angehalten (Standbild) oder vergrößert – alles zeigen, was die Datei hergibt
+            let voll = !laeuft || p.zoom > 1.0;
+            let breite = if voll { max } else { kleinere_grenze(stufe_fuer(px, p.quellen.bild.0), max) };
+            let schnell = !voll && breite.is_some_and(|b| b <= SCHNELL_BIS);
+            if p.versteckt {
+                p.versteckt = false;
+                (p.breite, p.schnell, p.wechsel) = (breite, schnell, None);
+                Self::neu_starten(p, hardware, t);
+                continue;
+            }
+            if p.proxy || (breite, schnell) == (p.breite, p.schnell) {
+                p.wechsel = None;
+                continue;
+            }
+            let rang = |b: Option<u32>, s: bool| (b.unwrap_or(u32::MAX), !s);
+            let warten = if rang(breite, schnell) > rang(p.breite, p.schnell) { HOCH_NACH_S } else { RUNTER_NACH_S };
+            let seit = match p.wechsel {
+                Some((b, s, seit)) if (b, s) == (breite, schnell) => seit,
+                _ => {
+                    p.wechsel = Some((breite, schnell, jetzt));
+                    jetzt
+                }
+            };
+            if jetzt.duration_since(seit).as_secs_f64() >= warten {
+                (p.breite, p.schnell, p.wechsel) = (breite, schnell, None);
+                Self::neu_starten(p, hardware, t);
+            }
+        }
+    }
+
+    /// Standbild der Perspektive `i` in voller Auflösung: das gezeigte Bild, bei verkleinerter Wiedergabe neu aus
+    /// den Originalen dekodiert.
+    pub fn standbild(&self, i: usize) -> Option<dp_wiedergabe::Bild> {
+        let p = self.perspektiven.get(i)?;
+        let b = p.letztes.clone()?;
+        if b.breite >= p.quellen.bild.0 {
+            return Some(b);
+        }
+        let quellen = p.quellen.original.clone();
+        let mut k = Kette::neu(&p.quellen.teile, p.quellen.bild, Box::new(move |i| oeffnen(&quellen[i], false, None)));
+        let voll = k.suchen(b.zeit_s).ok().and_then(|()| k.naechstes().ok().flatten());
+        Some(voll.filter(|v| (v.zeit_s - b.zeit_s).abs() < 0.1).unwrap_or(b))
     }
 
     /// Hat die Fahrt Dateien, aus denen Ton kommen kann (und ist die Ausgabe eingebaut)?
@@ -487,10 +679,14 @@ impl Wiedergabe {
             p.gezeigt = b.zeit_s;
             p.letztes = Some(b.clone());
             p.seitenverhaeltnis = b.breite as f32 / b.hoehe as f32;
-            let bild = egui::ColorImage::from_rgba_unmultiplied([b.breite as usize, b.hoehe as usize], &b.rgba);
+            // Videobilder sind deckend: vormultipliziert ist dasselbe, nur ohne Umrechnung je Bildpunkt
+            let bild = egui::ColorImage::from_rgba_premultiplied([b.breite as usize, b.hoehe as usize], &b.rgba);
+            // Mipmaps nur, wo deutlich verkleinert gezeigt wird (sonst unnötige Arbeit je Bild)
+            let verkleinert = p.anzeige_zuletzt <= 0.0 || b.breite as f32 > 1.25 * p.anzeige_zuletzt;
+            let art = if verkleinert { TEXTUR } else { TEXTUR_OHNE_MIPMAPS };
             match &mut p.textur {
-                Some(tx) => tx.set(bild, TEXTUR),
-                None => p.textur = Some(ctx.load_texture(format!("perspektive-{:?}", p.rolle), bild, TEXTUR)),
+                Some(tx) => tx.set(bild, art),
+                None => p.textur = Some(ctx.load_texture(format!("perspektive-{:?}", p.rolle), bild, art)),
             }
         }
     }
@@ -610,5 +806,81 @@ mod tests {
             assert_eq!((b.breite, b.hoehe), (breite, breite * 9 / 16));
         }
         let _ = std::fs::remove_dir_all(&ordner);
+    }
+
+    #[test]
+    fn stufen_nach_anzeigebreite() {
+        assert_eq!(stufe_fuer(300.0, 2560), Some(480));
+        assert_eq!(stufe_fuer(641.0, 2560), Some(960));
+        assert_eq!(stufe_fuer(1900.0, 2560), Some(1920));
+        // so groß wie aufgenommen oder größer: wie aufgenommen
+        assert_eq!(stufe_fuer(2000.0, 2560), None);
+        assert_eq!(stufe_fuer(3000.0, 3840), None);
+        assert_eq!(stufe_fuer(600.0, 640), None);
+        assert_eq!(kleinere_grenze(Some(960), Some(1280)), Some(960));
+        assert_eq!(kleinere_grenze(None, Some(1280)), Some(1280));
+        assert_eq!(kleinere_grenze(None, None), None);
+    }
+
+    /// Klein gezeigt: nach der Wartezeit kleiner und ohne Deblocking; größer gezeigt, gezoomt oder angehalten:
+    /// rasch wieder voll; nicht gezeigt: ruht, und kommt beim Zeigen zurück.
+    #[test]
+    fn aufloesung_folgt_der_anzeige() {
+        use std::time::Duration;
+        let bib = dp_bibliothek::demo();
+        let mut w = Wiedergabe::neu(&bib, 0, false, None, Aufloesung::Original);
+        for p in &mut w.perspektiven {
+            p.quellen.bild.0 = 2560;
+        }
+        let s = |x: f64| Duration::from_secs_f64(x);
+        let t0 = Instant::now();
+        let melden = |w: &Wiedergabe, px: f32| w.perspektiven.iter().for_each(|p| p.anzeige_melden(px));
+        // ausgeschaltet: nichts ändert sich
+        melden(&w, 300.0);
+        w.stroeme_anpassen_bei(true, t0);
+        assert!(w.perspektiven.iter().all(|p| p.breite.is_none() && !p.schnell));
+        w.anpassen_setzen(true);
+        // kleiner erst nach der Wartezeit
+        melden(&w, 300.0);
+        w.stroeme_anpassen_bei(true, t0);
+        assert!(w.perspektiven[0].breite.is_none());
+        melden(&w, 300.0);
+        w.stroeme_anpassen_bei(true, t0 + s(RUNTER_NACH_S + 0.1));
+        assert!(w.perspektiven.iter().all(|p| p.breite == Some(480) && p.schnell && p.strom.is_ok()));
+        // größer gezeigt: schnell wieder hoch
+        melden(&w, 1500.0);
+        w.stroeme_anpassen_bei(true, t0 + s(3.0));
+        melden(&w, 1500.0);
+        w.stroeme_anpassen_bei(true, t0 + s(3.0 + HOCH_NACH_S + 0.01));
+        assert!(w.perspektiven.iter().all(|p| p.breite == Some(1920) && !p.schnell));
+        // angehalten oder gezoomt: wie aufgenommen
+        w.perspektiven[1].zoom = 2.0;
+        for k in 0..2 {
+            melden(&w, 1500.0);
+            w.stroeme_anpassen_bei(k == 0, t0 + s(4.0 + f64::from(k) * HOCH_NACH_S * 1.1));
+        }
+        melden(&w, 1500.0);
+        w.stroeme_anpassen_bei(true, t0 + s(4.0 + 3.0 * HOCH_NACH_S));
+        assert_eq!(w.perspektiven[1].breite, None);
+        assert_eq!(w.perspektiven[0].breite, Some(1920));
+        // die eingestellte Grenze gilt auch dann
+        w.aufloesung_setzen(Aufloesung::Hoechstens1280);
+        assert!(w.perspektiven.iter().all(|p| p.breite == Some(1280)));
+        // nur die erste gezeigt: die anderen ruhen nach einer Weile, behalten aber ihr letztes Bild
+        let ctx = egui::Context::default();
+        warten(&mut w, &ctx, 1.0);
+        for k in 0..3 {
+            w.perspektiven[0].anzeige_melden(800.0);
+            w.stroeme_anpassen_bei(true, t0 + s(5.0 + f64::from(k)));
+        }
+        assert!(!w.perspektiven[0].versteckt && w.perspektiven[0].strom.is_ok());
+        assert!(w.perspektiven[1..].iter().all(|p| p.versteckt && p.strom.is_err() && p.textur.is_some()));
+        // wieder gezeigt: läuft sofort weiter
+        melden(&w, 800.0);
+        w.stroeme_anpassen_bei(true, t0 + s(8.5));
+        assert!(w.perspektiven.iter().all(|p| !p.versteckt && p.strom.is_ok()));
+        // ausgeschaltet: alles wieder wie eingestellt
+        w.anpassen_setzen(false);
+        assert!(w.perspektiven.iter().all(|p| p.breite == Some(1280) && !p.schnell && p.strom.is_ok()));
     }
 }

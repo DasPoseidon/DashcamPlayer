@@ -98,6 +98,17 @@ impl Ausrichtung {
         p.add(egui::Shape::mesh(netz));
     }
 
+    /// Wie breit die ganze Textur (alle Bildpunkte einer Zeile) beim Zeichnen mit
+    /// [`Self::zeichnen_ausschnitt`] auf dem Bildschirm wäre, in Pixeln – berücksichtigt Zoom, Ausschnitt und Drehung.
+    pub fn texturbreite_px(&self, ziel: Rect, aus: Rect, pixel_je_punkt: f32) -> f32 {
+        let uv = self.uv_ausschnitt(aus);
+        // Änderung der Texturkoordinate u je Bildschirmpunkt waagerecht und senkrecht
+        let du_x = (uv[1].x - uv[0].x) / ziel.width().max(1e-3);
+        let du_y = (uv[3].x - uv[0].x) / ziel.height().max(1e-3);
+        let je_punkt = (du_x * du_x + du_y * du_y).sqrt();
+        if je_punkt > 0.0 { pixel_je_punkt / je_punkt } else { 0.0 }
+    }
+
     /// Bildpunkte (RGBA) so umstellen, wie sie angezeigt werden – für Standbilder.
     pub fn anwenden(&self, b: usize, h: usize, rgba: &[u8]) -> (usize, usize, Vec<u8>) {
         let (nb, nh) = if self.drehung % 2 == 1 { (h, b) } else { (b, h) };
@@ -173,5 +184,19 @@ mod tests {
             Ausrichtung { spiegeln: false, drehung: 2, versatz_ms: 0 }.anwenden(2, 1, &BILD).2,
             sp.anwenden(2, 1, &BILD).2
         );
+    }
+
+    #[test]
+    fn texturbreite_mit_zoom_und_drehung() {
+        let ziel = Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(400.0, 225.0));
+        let ganz = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+        let a = Ausrichtung::default();
+        assert!((a.texturbreite_px(ziel, ganz, 2.0) - 800.0).abs() < 0.5);
+        // halber Ausschnitt (Zoom): die ganze Textur wäre doppelt so breit
+        let halb = Rect::from_min_max(pos2(0.25, 0.25), pos2(0.75, 0.75));
+        assert!((a.texturbreite_px(ziel, halb, 1.0) - 800.0).abs() < 0.5);
+        // um 90° gedreht: die Texturbreite liegt senkrecht
+        let d = Ausrichtung { drehung: 1, ..Ausrichtung::default() };
+        assert!((d.texturbreite_px(ziel, ganz, 1.0) - 225.0).abs() < 0.5);
     }
 }

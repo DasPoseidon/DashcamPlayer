@@ -1191,6 +1191,7 @@ impl App {
         }
         let gewaehlt: Vec<Rolle> = extra.iter().copied().filter(|r| namen.iter().any(|n| n == r.name())).collect();
         let mut namen_neu: Option<Vec<String>> = None;
+        let bilder_laufen = laeuft;
         // bei anderem Tempo nur, wenn eingeschaltet
         let laeuft = laeuft && (self.einstellungen.ton_bei_tempo || (tempo - 1.0).abs() < 0.01);
         let mut zeiten: Vec<Option<f64>> = vec![Some(t_a)];
@@ -1201,6 +1202,8 @@ impl App {
         let mut zeile = self.vergleich_protokoll.as_ref().map(|_| format!("{t_a:.3}"));
         for b in &mut vz.andere {
             b.w.nur_rollen(Some(&gewaehlt));
+            b.w.anpassen_setzen(self.einstellungen.aufloesung_anpassen);
+            b.w.stroeme_anpassen(bilder_laufen);
             // auch über getrennte Wege und GPS-Lücken: gleichmäßig bis zur nächsten gemeinsamen Stelle
             let folgt = b.v.folgen(t_a);
             let t = folgt.map(|(t, _)| t);
@@ -3296,6 +3299,7 @@ fn eigenes_fenster(
                 }
             });
             let Some(tx) = &p.textur else {
+                anzeige_melden(ui, p, rect.width() * ui.ctx().pixels_per_point());
                 let text = match &p.strom {
                     Err(e) => format!("{}: {e}", tr.t("Fehler")),
                     Ok(_) => "…".to_owned(),
@@ -3324,6 +3328,7 @@ fn eigenes_fenster(
             p.versatz = if p.zoom <= 1.0 { egui::Vec2::ZERO } else { p.versatz.clamp(-rand, rand) };
             let gezoomt = Rect::from_center_size(bild.center() + p.versatz, bild.size() * p.zoom);
             a.zeichnen_ausschnitt(&ui.painter_at(bild), tx.id(), gezoomt, aus);
+            anzeige_melden(ui, p, a.texturbreite_px(gezoomt, aus, ui.ctx().pixels_per_point()));
             if let Some((h, tr, meilen, limit)) = hud {
                 hud_zeichnen(ui, bild, h, tr, meilen, limit);
             }
@@ -3337,14 +3342,22 @@ fn front(w: &Wiedergabe) -> Option<&crate::wiedergabe::Perspektive> {
 }
 
 /// Bild einer Perspektive in `platz` einpassen und zeichnen.
+/// Gezeigte Breite einer Perspektive melden (Pixel der ganzen Bildbreite) – nicht aus einem minimierten Fenster.
+fn anzeige_melden(ui: &egui::Ui, p: &crate::wiedergabe::Perspektive, px: f32) {
+    if ui.ctx().input(|i| i.viewport().minimized) != Some(true) {
+        p.anzeige_melden(px);
+    }
+}
+
 fn bild_in(ui: &egui::Ui, platz: Rect, p: Option<&crate::wiedergabe::Perspektive>) {
     let painter = ui.painter_at(platz);
     painter.rect_filled(platz, 4.0, Color32::BLACK);
-    if let Some(p) = p
-        && let Some(tx) = &p.textur
-    {
-        let a = p.seitenverhaeltnis;
-        let b = platz.width().min(platz.height() * a);
+    let Some(p) = p else { return };
+    let a = p.seitenverhaeltnis;
+    let b = platz.width().min(platz.height() * a);
+    // gezeigte Größe melden (danach richtet sich die Dekodierbreite), auch solange noch kein Bild da ist
+    anzeige_melden(ui, p, b * ui.ctx().pixels_per_point());
+    if let Some(tx) = &p.textur {
         let bild = Rect::from_center_size(platz.center(), vec2(b, b / a));
         painter.image(tx.id(), bild, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
     }
@@ -3724,6 +3737,11 @@ impl eframe::App for App {
             }
             w.aufloesung_setzen(aufloesung);
             w.proxies_waehlen(self.einstellungen.proxy_modus, self.maximiert);
+            // Auflösung nach der gezeigten Größe, Ungezeigtes ruht – nicht, solange Fenster alle Bilder brauchen
+            w.anpassen_setzen(
+                self.einstellungen.aufloesung_anpassen && self.ocr.is_none() && self.videoexport.is_none(),
+            );
+            w.stroeme_anpassen(w.uhr.laeuft());
             w.aktualisieren(&ctx);
             // im Vergleich je Fahrt schaltbar
             let ton = self.vergleich.as_ref().map_or(self.einstellungen.ton, |v| v.ton_a);
@@ -4996,6 +5014,10 @@ impl eframe::App for App {
                             });
                             let painter = ui.painter_at(rect);
                             painter.rect_filled(rect, 4.0, Color32::BLACK);
+                            if p.textur.is_none() {
+                                // noch kein Bild: die Fläche als gezeigte Größe melden
+                                anzeige_melden(ui, p, rect.width() * ui.ctx().pixels_per_point());
+                            }
                             match (&p.textur, &p.strom) {
                                 (Some(tx), _) => {
                                     let (a, aus) = gezeigt(p.rolle);
@@ -5038,6 +5060,7 @@ impl eframe::App for App {
                                     let gezoomt =
                                         Rect::from_center_size(bild.center() + p.versatz, bild.size() * p.zoom);
                                     a.zeichnen_ausschnitt(&ui.painter_at(bild), tx.id(), gezoomt, aus);
+                                    anzeige_melden(ui, p, a.texturbreite_px(gezoomt, aus, ui.ctx().pixels_per_point()));
                                     if p.rolle == Rolle::Front
                                         && let Some(h) = hud_bei(&fahrt.hud, t)
                                     {
@@ -5195,7 +5218,8 @@ impl eframe::App for App {
                             continue;
                         }
                         PerspektivAktion::Standbild => {
-                            if let Some(b) = &p.letztes
+                            // in voller Auflösung, auch wenn die Perspektive gerade verkleinert läuft
+                            if let Some(b) = &w.standbild(i)
                                 && let Some(ziel) = crate::dialog::speichern(
                                     "PNG",
                                     "png",
