@@ -76,8 +76,22 @@ impl TonSignale {
             .flat_map(|(p, start)| ereignisse(p, s).into_iter().map(move |e| (start + e.t_s, e.art)))
             .collect();
         v.sort_by(|a, b| a.0.total_cmp(&b.0));
+        gehaeufte_pieptoene_entfernen(&mut v);
         v
     }
+}
+
+/// Liegen zwei „Pieptöne“ näher beieinander, gelten beide nicht als Sichern der Dashcam (s).
+const PIEP_HAEUFUNG_S: f64 = 60.0;
+
+/// Pieptöne, die sich häufen, entfernen: Die Dashcam piept beim Sichern einmal (mehrere Pulse zählen schon als ein
+/// Ton); Musik im Auto liefert dagegen laufend kurze, übersteuerte hohe Töne – in einer 30-Minuten-Fahrt rund 100
+/// Treffer (D-16.26/41). Ein Piepton bleibt nur, wenn innerhalb von [`PIEP_HAEUFUNG_S`] kein weiterer liegt.
+fn gehaeufte_pieptoene_entfernen(v: &mut Stellen) {
+    let piep: Vec<f64> = v.iter().filter(|(_, a)| matches!(a, TonArt::Piep { .. })).map(|(t, _)| *t).collect();
+    v.retain(|(t, a)| {
+        !matches!(a, TonArt::Piep { .. }) || piep.iter().filter(|p| (*p - t).abs() < PIEP_HAEUFUNG_S).count() <= 1
+    });
 }
 
 impl Drop for TonSignale {
@@ -223,5 +237,21 @@ mod tests {
         assert!((piep[0].t_s - 4.0).abs() <= 0.15, "{e:?}");
         assert!(matches!(piep[0].art, TonArt::Piep { anzahl: 2, .. }), "{e:?}");
         std::fs::remove_dir_all(d).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod haeufung {
+    use super::*;
+
+    #[test]
+    fn gehaeufte_pieptoene_fallen_weg() {
+        let piep = TonArt::Piep { anzahl: 1, hz: 2000.0 };
+        let hupe = TonArt::Hupe { dauer_s: 0.8 };
+        // einzelner Piep bei 10 s (Sichern); Musik ab 200 s mit Pieps alle paar Sekunden; Hupe mittendrin bleibt
+        let mut v: Stellen =
+            vec![(10.0, piep), (200.0, piep), (203.0, piep), (205.0, hupe), (240.0, piep), (400.0, piep)];
+        gehaeufte_pieptoene_entfernen(&mut v);
+        assert_eq!(v, vec![(10.0, piep), (205.0, hupe), (400.0, piep)]);
     }
 }
