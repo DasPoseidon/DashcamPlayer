@@ -893,6 +893,12 @@ msgstr "{n} area not loaded (service overloaded) – reopen the trip later"
 msgid "{n} Bereiche nicht geladen (Dienst überlastet) – Fahrt später neu öffnen"
 msgstr "{n} areas not loaded (service overloaded) – reopen the trip later"
 
+msgid "{n} Bereich nicht geladen (keine Verbindung zum Dienst) – Fahrt später neu öffnen"
+msgstr "{n} area not loaded (no connection to the service) – reopen the trip later"
+
+msgid "{n} Bereiche nicht geladen (keine Verbindung zum Dienst) – Fahrt später neu öffnen"
+msgstr "{n} areas not loaded (no connection to the service) – reopen the trip later"
+
 msgid "Zuschnitt"
 msgstr "Cut"
 

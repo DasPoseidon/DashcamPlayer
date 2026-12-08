@@ -597,10 +597,10 @@ impl App {
         while let Ok(m) = a.rx.try_recv() {
             match m {
                 dp_tempolimit::Meldung::Fortschritt(n, g) => *stand = (n, g),
-                dp_tempolimit::Meldung::Fertig(_, 0) => {
+                dp_tempolimit::Meldung::Fertig(_, 0, _) => {
                     ende = Some(self.tr.t("Tempolimits für alle Fahrten gespeichert").to_owned())
                 }
-                dp_tempolimit::Meldung::Fertig(_, fehlend) => {
+                dp_tempolimit::Meldung::Fertig(_, fehlend, _) => {
                     ende = Some(self.tr.tn(
                         "{n} Gebiet konnte nicht geladen werden",
                         "{n} Gebiete konnten nicht geladen werden",
@@ -4150,7 +4150,7 @@ impl eframe::App for App {
                                         &[("n", n.to_string()), ("g", g.to_string())],
                                     ),
                                     Zustand::Fehler(e) => tr.tf("Tempolimits nicht verfügbar: {e}", &[("e", e.clone())]),
-                                    Zustand::Fertig { fehlend, .. } => {
+                                    Zustand::Fertig { fehlend, ohne_antwort, .. } => {
                                         let mut t = format!(
                                             "{} · {}",
                                             tr.tf(
@@ -4159,7 +4159,14 @@ impl eframe::App for App {
                                             ),
                                             tr.tn("{n} Überschreitung", "{n} Überschreitungen", l.ueber().len())
                                         );
-                                        if *fehlend > 0 {
+                                        if *fehlend > 0 && *ohne_antwort {
+                                            t.push_str(" · ");
+                                            t.push_str(&tr.tn(
+                                                "{n} Bereich nicht geladen (keine Verbindung zum Dienst) – Fahrt später neu öffnen",
+                                                "{n} Bereiche nicht geladen (keine Verbindung zum Dienst) – Fahrt später neu öffnen",
+                                                *fehlend,
+                                            ));
+                                        } else if *fehlend > 0 {
                                             t.push_str(" · ");
                                             t.push_str(&tr.tn(
                                                 "{n} Bereich nicht geladen (Dienst überlastet) – Fahrt später neu öffnen",

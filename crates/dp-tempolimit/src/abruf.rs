@@ -51,8 +51,9 @@ fn wartezeit(status: &str) -> Option<Duration> {
 /// Rückmeldung eines laufenden Abrufs.
 pub enum Meldung {
     Fortschritt(usize, usize),
-    /// Straßen und Zahl der Zellen, die trotz Wiederholung nicht geladen werden konnten.
-    Fertig(Vec<Strasse>, usize),
+    /// Straßen, Zahl der Zellen, die trotz Wiederholung nicht geladen werden konnten, und ob der Dienst dabei gar
+    /// nicht antwortete (keine Verbindung, Zeitüberschreitung) statt überlastet zu melden.
+    Fertig(Vec<Strasse>, usize, bool),
     /// Keine einzige Zelle geladen.
     Fehler(String),
 }
@@ -171,6 +172,17 @@ impl Abruf {
         user_agent: &str,
         nachricht: impl Fn() + Send + 'static,
     ) -> Self {
+        Self::starten_bei(DIENST, gps, speicher, user_agent, nachricht)
+    }
+
+    /// Wie `starten`, aber mit anderer Adresse des Dienstes (Tests).
+    fn starten_bei(
+        dienst: &'static str,
+        gps: &[GpsPunkt],
+        speicher: Option<PathBuf>,
+        user_agent: &str,
+        nachricht: impl Fn() + Send + 'static,
+    ) -> Self {
         let (tx, rx) = channel();
         let zellen: Vec<Zelle> = zellen(gps).into_iter().collect();
         let agent: ureq::Agent = ureq::Agent::config_builder()
@@ -213,7 +225,7 @@ impl Abruf {
                     let holen = || {
                         let _eine = EINE_ZUR_ZEIT.lock().unwrap_or_else(|e| e.into_inner());
                         agent
-                            .post(DIENST)
+                            .post(dienst)
                             .send_form([("data", q.as_str())])
                             .and_then(|mut a| a.body_mut().with_config().limit(200_000_000).read_to_string())
                     };
@@ -275,7 +287,7 @@ impl Abruf {
             let _ = tx.send(if fehlend > 0 && fehlend == n {
                 Meldung::Fehler(letzter_fehler)
             } else {
-                Meldung::Fertig(strassen, fehlend)
+                Meldung::Fertig(strassen, fehlend, dienst_aus)
             });
             nachricht();
         });
@@ -320,6 +332,23 @@ mod tests {
         f.set_modified(SystemTime::now() - MAX_ALTER - Duration::from_secs(60)).unwrap();
         assert_eq!(speicherstand(&g, &d), (0, 5));
         assert_eq!(gespeichert(&datei(&d, z)), Some(("{}".into(), false)));
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn keine_verbindung_ist_nicht_ueberlastet() {
+        let d = std::env::temp_dir().join(format!("dp-tempolimit-ohne-netz-{}", std::process::id()));
+        let g: Vec<GpsPunkt> = (0..100)
+            .map(|i| GpsPunkt { t_s: i as f64, lat: 51.49 + i as f64 * 0.0003, lon: 7.485, kmh: None, kurs: None })
+            .collect();
+        // eine Zelle liegt frisch im Zwischenspeicher, die übrigen vier müssten geladen werden
+        let z = *zellen(&g).iter().next().unwrap();
+        std::fs::create_dir_all(datei(&d, z).parent().unwrap()).unwrap();
+        std::fs::write(datei(&d, z), r#"{"elements":[]}"#).unwrap();
+        // Port 9 (discard) ist lokal geschlossen: keine Verbindung, keine Statusantwort
+        let a = Abruf::starten_bei("http://127.0.0.1:9/api/interpreter", &g, Some(d.clone()), "test", || {});
+        let ende = a.rx.iter().find(|m| !matches!(m, Meldung::Fortschritt(..)));
+        assert!(matches!(ende, Some(Meldung::Fertig(_, 4, true))), "falsches Ende");
         std::fs::remove_dir_all(d).unwrap();
     }
 
