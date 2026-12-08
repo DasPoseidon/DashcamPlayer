@@ -2546,3 +2546,33 @@ msgstr "Open in a separate window"
 
 msgid "Zurück ins Hauptfenster"
 msgstr "Back to the main window"
+
+msgid "Fahrten zum Vergleichen suchen"
+msgstr "Find drives to compare"
+
+msgid "Fahrten, die große Teile dieser Strecke in gleicher Richtung fahren"
+msgstr "Drives that cover large parts of this route in the same direction"
+
+msgid "Diese Fahrt hat kein GPS."
+msgstr "This drive has no GPS."
+
+msgid "Fahrten zum Vergleichen"
+msgstr "Drives to compare"
+
+msgid "Fahrten, die große Teile der Strecke von {f} in gleicher Richtung fahren:"
+msgstr "Drives that cover large parts of the route of {f} in the same direction:"
+
+msgid "Keine Fahrt teilt einen großen Teil dieser Strecke."
+msgstr "No drive shares a large part of this route."
+
+msgid "{s} gemeinsam · {p} %"
+msgstr "{s} shared · {p} %"
+
+msgid "Gemeinsame Strecke in gleicher Richtung; Anteil an der kürzeren der beiden Fahrten."
+msgstr "Shared route in the same direction; share of the shorter of the two drives."
+
+msgid "Vormerken"
+msgstr "Mark"
+
+msgid "Diese Fahrt und die gewählten zum Vergleich vormerken"
+msgstr "Mark this drive and the selected ones for comparison"

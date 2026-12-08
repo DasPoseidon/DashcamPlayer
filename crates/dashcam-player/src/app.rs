@@ -177,6 +177,8 @@ pub struct App {
     systemthema: crate::systemthema::Systemthema,
     /// In der Fahrtenliste zum Vergleich vorgemerkte Fahrten (L-10.3), als Fahrtbeginn – bleibt beim Auffrischen.
     vergleich_fahrten: Vec<(f64, bool)>,
+    /// Fahrten mit gemeinsamer Strecke zu einer Fahrt (L-10.8), Ergebnisfenster.
+    aehnliche: Option<AehnlicheSuche>,
     vergleich_vorgemerkt_starten: bool,
     /// Tempolimits der gewählten Fahrt (L-11).
     limits: Option<crate::limits::Limits>,
@@ -396,6 +398,7 @@ impl App {
             thema_angewandt: None,
             systemthema: crate::systemthema::Systemthema::default(),
             vergleich_fahrten: Vec::new(),
+            aehnliche: None,
             vergleich_vorgemerkt_starten: false,
             limits: None,
             ereignis_filter: [true; 5],
@@ -520,7 +523,7 @@ impl App {
                     true,
                 );
             }
-            if matches!(start.fenster.as_deref(), Some("hier" | "vergleich" | "vorgemerkt")) {
+            if matches!(start.fenster.as_deref(), Some("hier" | "vergleich" | "vorgemerkt" | "aehnliche")) {
                 // zweite Durchfahrt derselben Strecke am Folgetag, 10 % langsamer
                 let mut f = d.fahrten[0].clone();
                 f.start_s += 86_400.0 + 3_600.0;
@@ -1595,6 +1598,138 @@ impl App {
         }
     }
 
+    /// Fahrten suchen, die große Teile der Strecke von Fahrt `i` in gleicher Richtung fahren (L-10.8).
+    fn aehnliche_suchen(&mut self, i: usize) {
+        let Some(bib) = &self.bibliothek else { return };
+        let f = &bib.fahrten[i];
+        // grobe Vorauswahl über die Umrisse (gut 1 km Rand)
+        let umriss = |g: &[dp_bibliothek::GpsPunkt]| {
+            g.iter().fold((f64::MAX, f64::MIN, f64::MAX, f64::MIN), |u, p| {
+                (u.0.min(p.lat), u.1.max(p.lat), u.2.min(p.lon), u.3.max(p.lon))
+            })
+        };
+        let ua = umriss(&f.gps);
+        let rand = 0.01;
+        let mut treffer: Vec<(f64, bool, dp_bibliothek::vergleich::Gemeinsam, bool)> = bib
+            .fahrten
+            .iter()
+            .enumerate()
+            .filter(|(j, g)| {
+                *j != i
+                    && g.gps.len() >= 2
+                    // zeitgleich (dieselbe Fahrt als Zuschnitt): kein Vergleich
+                    && (g.start_s >= f.start_s + f.dauer_s || f.start_s >= g.start_s + g.dauer_s)
+            })
+            .filter(|(_, g)| {
+                let ub = umriss(&g.gps);
+                ub.0 <= ua.1 + rand && ua.0 <= ub.1 + rand && ub.2 <= ua.3 + rand && ua.2 <= ub.3 + rand
+            })
+            .filter_map(|(_, g)| {
+                let gm = dp_bibliothek::vergleich::gemeinsame_strecke(&f.gps, &g.gps, VERGLEICH_ABSTAND_M);
+                (gm.meter >= AEHNLICH_MIN_M && gm.anteil() >= AEHNLICH_MIN_ANTEIL).then_some((
+                    g.start_s,
+                    g.zuschnitt,
+                    gm,
+                    false,
+                ))
+            })
+            .collect();
+        treffer.sort_by(|x, y| y.2.meter.total_cmp(&x.2.meter));
+        treffer.truncate(AEHNLICH_MAX);
+        // die besten vorwählen
+        for t in treffer.iter_mut().take(VERGLEICH_MAX - 1) {
+            t.3 = true;
+        }
+        self.aehnliche = Some(AehnlicheSuche { fahrt: (f.start_s, f.zuschnitt), treffer });
+    }
+
+    /// Ergebnis der Suche nach Fahrten mit gemeinsamer Strecke: wählen und vergleichen (L-10.8).
+    fn fenster_aehnliche(&mut self, ctx: &egui::Context, tr: &Uebersetzer) {
+        let (Some(suche), Some(bib)) = (&mut self.aehnliche, &self.bibliothek) else { return };
+        let meilen = self.einstellungen.meilen;
+        let strecke = |m: f64| {
+            if meilen { format!("{} mi", tr.zahl(m / 1609.344, 1)) } else { format!("{} km", tr.zahl(m / 1000.0, 1)) }
+        };
+        let name = |start: f64, zuschnitt: bool| {
+            let mut t = texte::uhrzeit(start);
+            if let Some(o) = bib
+                .fahrten
+                .iter()
+                .find(|f| f.start_s == start && f.zuschnitt == zuschnitt)
+                .and_then(|f| self.ortsnamen.von_nach(f))
+            {
+                t.push_str(&format!(" · {o}"));
+            }
+            t
+        };
+        let mut offen = true;
+        let mut aktion: Option<bool> = None;
+        egui::Window::new(tr.t("Fahrten zum Vergleichen"))
+            .open(&mut offen)
+            .order(egui::Order::Foreground)
+            .collapsible(false)
+            .pivot(egui::Align2::CENTER_CENTER)
+            .default_pos(ctx.content_rect().center())
+            .default_width(520.0)
+            .show(ctx, |ui| {
+                ui.label(tr.tf(
+                    "Fahrten, die große Teile der Strecke von {f} in gleicher Richtung fahren:",
+                    &[("f", name(suche.fahrt.0, suche.fahrt.1))],
+                ));
+                if suche.treffer.is_empty() {
+                    ui.label(RichText::new(tr.t("Keine Fahrt teilt einen großen Teil dieser Strecke.")).weak());
+                }
+                let n = suche.treffer.iter().filter(|t| t.3).count();
+                egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
+                    for t in &mut suche.treffer {
+                        ui.horizontal(|ui| {
+                            let voll = !t.3 && n + 1 >= VERGLEICH_MAX;
+                            ui.add_enabled(!voll, egui::Checkbox::new(&mut t.3, name(t.0, t.1)))
+                                .on_disabled_hover_text(tr.t("Höchstens vier Fahrten"));
+                            ui.label(
+                                RichText::new(tr.tf(
+                                    "{s} gemeinsam · {p} %",
+                                    &[("s", strecke(t.2.meter)), ("p", tr.zahl(t.2.anteil() * 100.0, 0))],
+                                ))
+                                .weak(),
+                            )
+                            .on_hover_text(tr.t(
+                                "Gemeinsame Strecke in gleicher Richtung; Anteil an der kürzeren der beiden Fahrten.",
+                            ));
+                        });
+                    }
+                });
+                ui.separator();
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(n >= 1, egui::Button::new(tr.t("Vergleichen")))
+                        .on_hover_text(tr.t("Ortsgleich nebeneinander ab der ersten gemeinsamen Stelle"))
+                        .clicked()
+                    {
+                        aktion = Some(true);
+                    }
+                    if ui
+                        .add_enabled(n >= 1, egui::Button::new(tr.t("Vormerken")))
+                        .on_hover_text(tr.t("Diese Fahrt und die gewählten zum Vergleich vormerken"))
+                        .clicked()
+                    {
+                        aktion = Some(false);
+                    }
+                });
+            });
+        if let Some(starten) = aktion {
+            self.vergleich_fahrten = std::iter::once(suche.fahrt)
+                .chain(suche.treffer.iter().filter(|t| t.3).map(|t| (t.0, t.1)))
+                .take(VERGLEICH_MAX)
+                .collect();
+            self.vergleich_vorgemerkt_starten = starten;
+            offen = false;
+        }
+        if !offen {
+            self.aehnliche = None;
+        }
+    }
+
     /// Vergleich starten: `teile` sind (Fahrt, Bezugszeit s ab Fahrtbeginn); die älteste wird die Hauptwiedergabe und
     /// gibt das Tempo vor – mit `sortieren == false` die erste in `teile`.
     fn vergleich_starten(&mut self, mut teile: Vec<(usize, f64)>, sortieren: bool) -> Option<(usize, f64)> {
@@ -1978,6 +2113,7 @@ impl App {
         }
         ui.separator();
         let mut eingriff = false;
+        let mut aehnliche_zu: Option<usize> = None;
         egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
             let Some(b) = &self.bibliothek else {
                 ui.label(tr.t("Keine Fahrten. Ordner mit Dashcam-Videos öffnen oder die Demo starten."));
@@ -2073,9 +2209,21 @@ impl App {
                         }
                         ui.close();
                     }
+                    if ui
+                        .add_enabled(f.gps.len() >= 2, egui::Button::new(tr.t("Fahrten zum Vergleichen suchen")))
+                        .on_hover_text(tr.t("Fahrten, die große Teile dieser Strecke in gleicher Richtung fahren"))
+                        .on_disabled_hover_text(tr.t("Diese Fahrt hat kein GPS."))
+                        .clicked()
+                    {
+                        aehnliche_zu = Some(i);
+                        ui.close();
+                    }
                 });
             }
         });
+        if let Some(i) = aehnliche_zu {
+            self.aehnliche_suchen(i);
+        }
         if eingriff {
             if let Err(e) = self.eingriffe.speichern() {
                 self.meldung = Some(e);
@@ -2862,6 +3010,19 @@ fn layout_name(tr: &Uebersetzer, l: Layout) -> String {
 const VERGLEICH_MAX: usize = 4;
 /// So nah müssen sich zwei Fahrten kommen, um als dieselbe Strecke zu gelten (m).
 const VERGLEICH_ABSTAND_M: f64 = 30.0;
+/// „Fahrten zum Vergleichen suchen“ (L-10.8): mindestens so viel gemeinsame Strecke (m) …
+const AEHNLICH_MIN_M: f64 = 500.0;
+/// … und dieser Anteil an der kürzeren Fahrt; höchstens so viele Treffer.
+const AEHNLICH_MIN_ANTEIL: f64 = 0.2;
+const AEHNLICH_MAX: usize = 50;
+
+/// Fahrten mit gemeinsamer Strecke zu einer Fahrt (L-10.8).
+struct AehnlicheSuche {
+    /// Die Fahrt, zu der gesucht wurde (Beginn, Zuschnitt).
+    fahrt: (f64, bool),
+    /// Treffer: Beginn, Zuschnitt, gemeinsame Strecke, zum Vergleich gewählt – längste gemeinsame Strecke zuerst.
+    treffer: Vec<(f64, bool, dp_bibliothek::vergleich::Gemeinsam, bool)>,
+}
 
 /// Laufender Vergleich: die erste Durchfahrt ist die Hauptwiedergabe, die anderen folgen ortsgleich.
 struct VergleichZustand {
@@ -5047,6 +5208,7 @@ impl eframe::App for App {
         // „Was war hier?“
         let mut wechsel = None;
         let mut vergleich_neu: Option<Vec<(usize, f64)>> = None;
+        let mut aehnliche_neu: Option<usize> = None;
         // --fenster vergleich: die ersten beiden Durchfahrten einmal vergleichen
         if self.start.fenster.as_deref() == Some("vergleich")
             && self.vergleich.is_none()
@@ -5054,6 +5216,11 @@ impl eframe::App for App {
         {
             self.start.fenster = None;
             vergleich_neu = Some(l.iter().take(2).map(|d| (d.fahrt, d.t_s)).collect());
+        }
+        // --fenster aehnliche: Fahrten mit gemeinsamer Strecke zur geöffneten suchen
+        if self.start.fenster.as_deref() == Some("aehnliche") {
+            self.start.fenster = None;
+            aehnliche_neu = Some(w.fahrt);
         }
         // --fenster vorgemerkt: alle Fahrten (höchstens vier) vormerken und vergleichen
         if self.start.fenster.as_deref() == Some("vorgemerkt") {
@@ -5190,6 +5357,9 @@ impl eframe::App for App {
             self.ereignisse_offen = offen;
         }
         // Vergleich starten: A (ältere Durchfahrt) wird die Hauptwiedergabe, B folgt
+        if let Some(i) = aehnliche_neu {
+            self.aehnliche_suchen(i);
+        }
         if let Some(teile) = vergleich_neu
             && let Some(z) = self.vergleich_starten(teile, true)
         {
@@ -5210,6 +5380,7 @@ impl eframe::App for App {
         }
 
         self.fenster_vergleich(&ctx, &tr);
+        self.fenster_aehnliche(&ctx, &tr);
         if let Some(m) = self.meldung.clone() {
             egui::Window::new(tr.t("Fehler")).order(egui::Order::Foreground).collapsible(false).show(&ctx, |ui| {
                 ui.label(m);

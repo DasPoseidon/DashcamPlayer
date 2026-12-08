@@ -217,6 +217,9 @@ gesichert hat, lässt sich auf der Karte durchsehen und **nachsichern**.*
   gleichmäßig so, dass sie zugleich an der nächsten gemeinsamen Stelle ankommen. Hat eine Fahrt **gar kein GPS**,
   laufen die Videos vom Startpunkt bis zum Ende gleichmäßig gestreckt. Je Video wird angezeigt, mit welchem Tempo
   es gerade abgespielt wird.
+- L-10.8 **Fahrten zum Vergleichen suchen** (Rechtsklick auf eine Fahrt): Fahrten, die große Teile ihrer Strecke in
+  gleicher Richtung fahren, mit gemeinsamer Strecke und Anteil; gewählte lassen sich gleich vergleichen oder
+  vormerken.
 
 ### L-11 Gefahren vs. erlaubt
 - L-11.1 Anzeige des **zulässigen Tempos** neben dem gefahrenen (Schild im HUD, Linie im Tempodiagramm).
@@ -400,6 +403,7 @@ Zweite Stufe (Vorschlag): BlackVue (NMEA-Begleitdatei), GoPro (GPMF), 70mai, Thi
 | 2026-12-06 | Begleitdateien neben Clips in Bibliotheksordnern (L-1.6) nur als Opt-in, standardmäßig aus. |
 | 2026-12-06 | Nachsichern mit Grund (L-2.5) und Markierungen im Bild (L-15.2) gestrichen – in dieser Form nicht sinnvoll. |
 | 2026-12-07 | Laute Stellen als Vorschlag gestrichen (trafen nicht); Piepton nur, wenn er übersteuert. Layout „Rückspiegel“: Heck als breiter, verschiebbarer Streifen über die volle Breite. |
+| 2026-12-08 | „Fahrten zum Vergleichen suchen“ im Rechtsklickmenü der Fahrtenliste (L-10.8): ab 500 m und 20 % der kürzeren Fahrt gemeinsam. |
 | 2026-12-08 | Perspektiven und Vergleich lassen sich in eigene Programmfenster herauslösen (L-3.2). |
 | 2026-12-08 | Vergleich: Bei getrennten Wegen oder fehlendem GPS bleibt das zweite Video nicht stehen, sondern läuft gleichmäßig bis zur nächsten gemeinsamen Stelle (L-10.7); Abspieltempo je Video sichtbar. |
 | 2026-12-07 | „Karte leeren“ wird „Gesicherte Videos löschen“ (L-2.12): nur aus Gesichert-Ordnern, Kopie irgendwo in der Bibliothek, Knopf immer sichtbar, ohne Einstellung, aber erst nach bestätigter Warnung. |

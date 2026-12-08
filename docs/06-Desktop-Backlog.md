@@ -257,6 +257,10 @@ Bericht wie D-13.
     schaltet Doppelklick dort Vollbild? Schließen des Fensters: ist die Perspektive wieder in der Videofläche?
     Dasselbe im Vergleich (Knopf in der Titelleiste, „Zurück ins Hauptfenster“). Unter Windows und Linux (X11 und
     Wayland) prüfen.
+46. **Fahrten zum Vergleichen suchen (neu):** Rechtsklick auf eine Pendelfahrt → „Fahrten zum Vergleichen suchen“.
+    Erscheinen die anderen Fahrten derselben Strecke (gleiche Richtung) mit plausibler gemeinsamer Strecke und
+    Anteil, die Rückfahrten aber nicht? Wie lange dauert die Suche in einer großen Bibliothek? „Vergleichen“ startet
+    den Vergleich mit den gewählten Fahrten.
 
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 

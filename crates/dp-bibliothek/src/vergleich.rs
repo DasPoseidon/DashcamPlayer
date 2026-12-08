@@ -508,6 +508,89 @@ pub fn bezugspunkte(fahrten: &[&[GpsPunkt]], max_m: f64) -> Vec<Option<f64>> {
         .collect()
 }
 
+/// Wie viel Strecke zwei Fahrten in gleicher Richtung gemeinsam haben (L-10.8).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Gemeinsam {
+    /// Gemeinsame Strecke (m), gemessen an der ersten Fahrt.
+    pub meter: f64,
+    /// Gefahrene Strecke beider Fahrten (m, ohne GPS-Sprünge).
+    pub laenge_a: f64,
+    pub laenge_b: f64,
+}
+
+impl Gemeinsam {
+    /// Anteil der gemeinsamen Strecke an der kürzeren Fahrt (0…1).
+    pub fn anteil(&self) -> f64 {
+        (self.meter / self.laenge_a.min(self.laenge_b).max(1.0)).min(1.0)
+    }
+}
+
+/// Abstand der Stichproben entlang der Spur (m).
+const STICHPROBE_M: f64 = 20.0;
+/// Größere Sprünge zwischen zwei GPS-Punkten sind Lücken und zählen nicht als Strecke (m).
+const SPRUNG_M: f64 = 500.0;
+
+/// Punkte alle [`STICHPROBE_M`] entlang der Spur: (x, y in m um `bezug`, Richtung in Grad, Schrittlänge m).
+fn stichproben(gps: &[GpsPunkt], bezug: &GpsPunkt) -> Vec<(f64, f64, f64, f64)> {
+    let k = bezug.lat.to_radians().cos();
+    let xy = |p: &GpsPunkt| {
+        ((p.lon - bezug.lon).to_radians() * k * ERDRADIUS_M, (p.lat - bezug.lat).to_radians() * ERDRADIUS_M)
+    };
+    let mut aus = Vec::new();
+    let mut rest = 0.0;
+    for w in gps.windows(2) {
+        let ((x0, y0), (x1, y1)) = (xy(&w[0]), xy(&w[1]));
+        let l = (x1 - x0).hypot(y1 - y0);
+        if l < 0.5 || l > SPRUNG_M {
+            continue;
+        }
+        let richtung = (x1 - x0).atan2(y1 - y0).to_degrees().rem_euclid(360.0);
+        let mut d = rest;
+        while d < l {
+            let u = d / l;
+            aus.push((x0 + (x1 - x0) * u, y0 + (y1 - y0) * u, richtung, STICHPROBE_M));
+            d += STICHPROBE_M;
+        }
+        rest = d - l;
+    }
+    aus
+}
+
+/// Gemeinsame Strecke zweier Fahrten: Stellen von A, an denen B höchstens `max_m` entfernt in gleicher Richtung
+/// vorbeikommt, zu welcher Zeit auch immer.
+pub fn gemeinsame_strecke(a: &[GpsPunkt], b: &[GpsPunkt], max_m: f64) -> Gemeinsam {
+    let leer = Gemeinsam { meter: 0.0, laenge_a: 0.0, laenge_b: 0.0 };
+    let Some(bezug) = a.first() else { return leer };
+    let (pa, pb) = (stichproben(a, bezug), stichproben(b, bezug));
+    let laenge = |p: &[(f64, f64, f64, f64)]| p.iter().map(|s| s.3).sum::<f64>();
+    let (laenge_a, laenge_b) = (laenge(&pa), laenge(&pb));
+    // Raster über B mit Zellen von `max_m`: je Stichprobe von A nur die Nachbarzellen absuchen
+    let zelle = max_m.max(1.0);
+    let schluessel = |x: f64, y: f64| ((x / zelle).floor() as i64, (y / zelle).floor() as i64);
+    let mut raster: std::collections::HashMap<(i64, i64), Vec<usize>> = std::collections::HashMap::new();
+    for (j, q) in pb.iter().enumerate() {
+        raster.entry(schluessel(q.0, q.1)).or_default().push(j);
+    }
+    let meter = pa
+        .iter()
+        .filter(|p| {
+            let (zx, zy) = schluessel(p.0, p.1);
+            (-1..=1).any(|dx| {
+                (-1..=1).any(|dy| {
+                    raster.get(&(zx + dx, zy + dy)).is_some_and(|v| {
+                        v.iter().any(|&j| {
+                            let q = pb[j];
+                            (q.0 - p.0).hypot(q.1 - p.1) <= max_m && gleiche_richtung(Some(p.2), Some(q.2))
+                        })
+                    })
+                })
+            })
+        })
+        .map(|p| p.3)
+        .sum();
+    Gemeinsam { meter, laenge_a, laenge_b }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -685,6 +768,27 @@ mod tests {
             assert!(tb >= vorher - 1e-9 && tb - vorher < 1.0, "Sprung bei {t}: {vorher} → {tb}");
             vorher = tb;
         }
+    }
+
+    #[test]
+    fn gemeinsame_strecke_messen() {
+        // A 2 km nach Norden; B dieselben ersten 1000 m, dann nach Osten; C dieselbe Strecke in Gegenrichtung
+        let a = fahrt(20.0, 101);
+        let mut b: Vec<GpsPunkt> = fahrt(10.0, 101);
+        let ab = b[100];
+        for k in 1..100 {
+            b.push(GpsPunkt { t_s: 100.0 + k as f64, lon: ab.lon + k as f64 * 0.00015, ..ab });
+        }
+        let g = gemeinsame_strecke(&a, &b, 30.0);
+        assert!((g.laenge_a - 2000.0).abs() < 25.0, "{g:?}");
+        assert!((g.meter - 1000.0).abs() < 60.0, "{g:?}");
+        assert!((g.anteil() - 0.5).abs() < 0.05, "{g:?}");
+        let gegen: Vec<GpsPunkt> = a.iter().rev().enumerate().map(|(i, p)| GpsPunkt { t_s: i as f64, ..*p }).collect();
+        assert!(gemeinsame_strecke(&a, &gegen, 30.0).meter < 50.0, "Gegenrichtung zählt nicht");
+        // daneben (200 m östlich): nichts gemeinsam
+        let daneben: Vec<GpsPunkt> = a.iter().map(|p| GpsPunkt { lon: p.lon + 0.003, ..*p }).collect();
+        assert_eq!(gemeinsame_strecke(&a, &daneben, 30.0).meter, 0.0);
+        assert_eq!(gemeinsame_strecke(&[], &a, 30.0).meter, 0.0);
     }
 
     #[test]
