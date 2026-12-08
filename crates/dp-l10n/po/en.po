@@ -2516,3 +2516,27 @@ msgstr "Full screen"
 
 msgid "Leertaste oder Klick ins Bild"
 msgstr "Space bar or click the picture"
+
+msgid "Wiedergabe {x}×"
+msgstr "Playback {x}×"
+
+msgid "Mit diesem Tempo läuft das Video gerade – die erste Fahrt im eingestellten Tempo, die anderen so, dass sie an derselben Stelle sind."
+msgstr "The speed this video is playing at right now – the first drive at the set speed, the others so that they are at the same spot."
+
+msgid "Anderer Weg"
+msgstr "Different route"
+
+msgid "Die Fahrten trennen sich hier (oder GPS fehlt): Das Video läuft gleichmäßig so, dass beide zugleich an der nächsten gemeinsamen Stelle ankommen."
+msgstr "The drives part ways here (or GPS is missing): the video plays at an even speed so that both reach the next shared spot at the same time."
+
+msgid "Keine gemeinsame Strecke"
+msgstr "No shared route"
+
+msgid "Vor oder nach der gemeinsamen Strecke läuft das Video im selben Tempo wie die erste Fahrt."
+msgstr "Before or after the shared route, the video plays at the same speed as the first drive."
+
+msgid "Ohne GPS"
+msgstr "No GPS"
+
+msgid "Ohne GPS-Daten ist nicht bekannt, wo die Fahrten sind: Die Videos laufen vom Startpunkt bis zum Ende gleichmäßig gestreckt, so dass beide zugleich ankommen."
+msgstr "Without GPS data the positions are unknown: the videos are stretched evenly from the start point to the end so that both arrive at the same time."

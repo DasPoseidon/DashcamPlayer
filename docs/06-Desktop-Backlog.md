@@ -242,7 +242,10 @@ Bericht wie D-13.
 43. **Vergleich (geändert):** Zwei echte Durchfahrten vergleichen. Zeigt die Hauptansicht nur den Hinweis (kein Video,
     Last spürbar geringer als vorher)? „Weitere Perspektiven“ → Heck: erscheint es klein unter jeder Fahrt und läuft
     synchron? „Hier als Startpunkt“ an einer Ampel: stehen die Zeitabstände dort auf 0,0 s und zählen ab dort? Nach
-    „Vergleich beenden“: sind die Perspektiven in der Hauptansicht wieder da?
+    „Vergleich beenden“: sind die Perspektiven in der Hauptansicht wieder da? Zwei Fahrten, die zwischendurch
+    verschiedene Wege nehmen: läuft das zweite Video auf dem Umweg gleichmäßig („Anderer Weg“, Tempo unter dem Bild)
+    und kommt es zugleich mit dem ersten wieder an der gemeinsamen Stelle an – ohne Vorspulen und Warten? Eine Fahrt
+    ohne GPS vormerken und mit einer anderen vergleichen: laufen beide gestreckt und enden zugleich?
 44. **Vollbild-Knopf (neu):** In einem Perspektiven-Fenster den Knopf rechts in der Titelleiste (vier Ecken) drücken. Füllt die
     Perspektive die Videofläche und geht das Programmfenster ins Vollbild (Windows und Linux)? Zurück per Knopf, Esc
     und Doppelklick – kommt das Fenster in die alte Größe zurück? Hält ein Klick auf den Knopf die Wiedergabe nicht

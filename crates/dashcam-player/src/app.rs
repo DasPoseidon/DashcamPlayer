@@ -10,6 +10,7 @@ use crate::wiedergabe::Wiedergabe;
 use crate::zeitleiste::{BLAU, GRUEN, ORANGE, ROT};
 use crate::{Start, import, karte, texte, zeitleiste, zuschnitt};
 use dc_heuristik::Rolle;
+use dp_bibliothek::vergleich::Lauf;
 use dp_bibliothek::{Bibliothek, HudPunkt, Optionen, Quelle, Speicher, zeit};
 use dp_l10n::{Sprache, Uebersetzer};
 use dp_tempolimit::Limit;
@@ -1176,9 +1177,15 @@ impl App {
         // bei anderem Tempo nur, wenn eingeschaltet
         let laeuft = laeuft && (self.einstellungen.ton_bei_tempo || (tempo - 1.0).abs() < 0.01);
         let mut zeiten: Vec<Option<f64>> = vec![Some(t_a)];
+        // wie jede Fahrt folgt und mit welchem Tempo sie abgespielt wird (L-10.7)
+        let mut laeufe: Vec<Option<Lauf>> = vec![None];
+        let mut abspieltempi: Vec<Option<f64>> = vec![Some(tempo)];
         for b in &mut vz.andere {
             b.w.nur_rollen(Some(&gewaehlt));
-            let t = b.v.zeit_b(t_a);
+            // auch über getrennte Wege und GPS-Lücken: gleichmäßig bis zur nächsten gemeinsamen Stelle
+            let folgt = b.v.folgen(t_a);
+            let t = folgt.map(|(t, _)| t);
+            let faktor = b.v.tempo_b(t_a);
             b.t = t;
             if let Some(tb) = t {
                 if (tb - b.letzte_t).abs() > 1.0 || tb < b.letzte_t - 0.05 {
@@ -1188,11 +1195,14 @@ impl App {
                 let weiter = tb > b.letzte_t;
                 b.letzte_t = tb;
                 b.w.aktualisieren_bei(ctx, tb);
-                b.w.ton_aktualisieren_bei(b.ton, lautstaerke, tb, laeuft && weiter, tempo);
+                let tempo_b = faktor.filter(|f| *f > 0.01).map_or(tempo, |f| tempo * f);
+                b.w.ton_aktualisieren_bei(b.ton, lautstaerke, tb, laeuft && weiter, tempo_b);
             } else {
                 b.w.ton_aktualisieren_bei(false, lautstaerke, 0.0, false, tempo);
             }
             zeiten.push(t);
+            laeufe.push(folgt.map(|(_, l)| l));
+            abspieltempi.push(faktor.map(|f| f * tempo));
         }
         let mut ton_schalten: Option<usize> = None;
         let toene: Vec<bool> = std::iter::once(vz.ton_a).chain(vz.andere.iter().map(|b| b.ton)).collect();
@@ -1356,10 +1366,31 @@ impl App {
                                     );
                                 }
                                 ui.horizontal(|ui| {
+                                    let nr = zeile_nr * spalten + k;
+                                    if let Some(x) = abspieltempi[nr] {
+                                        ui.label(
+                                            RichText::new(tr.tf("Wiedergabe {x}×", &[("x", tr.zahl(x, 2))])),
+                                        )
+                                        .on_hover_text(tr.t(
+                                            "Mit diesem Tempo läuft das Video gerade – die erste Fahrt im eingestellten Tempo, die anderen so, dass sie an derselben Stelle sind.",
+                                        ));
+                                        ui.separator();
+                                    }
+                                    let lauf = laeufe[nr];
                                     if erste {
                                         ui.label(RichText::new(tr.t("Maßstab · gibt das Tempo vor")).weak());
                                     } else if t.is_none() {
                                         ui.label(RichText::new(tr.t("Diese Fahrt hat diese Stelle nicht.")).weak());
+                                    } else if lauf == Some(Lauf::Ueberbrueckt) {
+                                        ui.label(RichText::new(tr.t("Anderer Weg")).weak()).on_hover_text(tr.t(
+                                            "Die Fahrten trennen sich hier (oder GPS fehlt): Das Video läuft gleichmäßig so, dass beide zugleich an der nächsten gemeinsamen Stelle ankommen.",
+                                        ));
+                                    } else if lauf == Some(Lauf::Frei) {
+                                        ui.label(RichText::new(tr.t("Keine gemeinsame Strecke")).weak()).on_hover_text(
+                                            tr.t("Vor oder nach der gemeinsamen Strecke läuft das Video im selben Tempo wie die erste Fahrt."),
+                                        );
+                                    } else if lauf == Some(Lauf::Gestreckt) && d.is_none() {
+                                        ui.label(RichText::new(tr.t("Ohne GPS")).weak());
                                     } else if let Some(d) = d {
                                         let text = if d >= 0.0 {
                                             tr.tf("{d} s langsamer", &[("d", tr.zahl(d, 1))])
@@ -1374,6 +1405,11 @@ impl App {
                                         .on_hover_text(tr.t(
                                             "Zeitabstand zur ersten Fahrt: so viel länger bzw. kürzer hat diese Fahrt vom gemeinsamen Punkt bis hierher gebraucht.",
                                         ));
+                                        if lauf == Some(Lauf::Gestreckt) {
+                                            ui.label(RichText::new(tr.t("Ohne GPS")).weak()).on_hover_text(tr.t(
+                                                "Ohne GPS-Daten ist nicht bekannt, wo die Fahrten sind: Die Videos laufen vom Startpunkt bis zum Ende gleichmäßig gestreckt, so dass beide zugleich ankommen.",
+                                            ));
+                                        }
                                     }
                                     if !erste
                                         && t.is_some()
@@ -1399,7 +1435,10 @@ impl App {
                         );
                     }
                     start_hier = ui
-                        .add_enabled(zeiten[1..].iter().any(Option::is_some), egui::Button::new(tr.t("Hier als Startpunkt")))
+                        .add_enabled(
+                            laeufe[1..].iter().any(|l| matches!(l, Some(Lauf::Ortsgleich | Lauf::Gestreckt))),
+                            egui::Button::new(tr.t("Hier als Startpunkt")),
+                        )
                         .on_hover_text(tr.t(
                             "Die jetzige Stelle wird der gemeinsame Punkt: Zeitabstände und Strecke zählen ab hier. Fahrten, die hier nicht vorbeikommen, fallen heraus.",
                         ))
@@ -1457,7 +1496,13 @@ impl App {
         // eigener Startpunkt: alle Fahrten ab ihrer Zeit an der jetzigen Stelle neu vergleichen
         if start_hier && let Some(vz) = &self.vergleich {
             let teile: Vec<(usize, f64)> = std::iter::once((vz.a_fahrt, t_a))
-                .chain(vz.andere.iter().zip(&zeiten[1..]).filter_map(|(b, t)| Some((b.fahrt, (*t)?))))
+                .chain(
+                    vz.andere
+                        .iter()
+                        .zip(zeiten[1..].iter().zip(&laeufe[1..]))
+                        .filter(|(_, (_, l))| matches!(l, Some(Lauf::Ortsgleich | Lauf::Gestreckt)))
+                        .filter_map(|(b, (t, _))| Some((b.fahrt, (*t)?))),
+                )
                 .collect();
             let (toene_alt, laeuft) = (toene.clone(), self.wiedergabe.as_ref().is_some_and(|w| w.uhr.laeuft()));
             let fahrten_alt: Vec<usize> =
@@ -1515,7 +1560,11 @@ impl App {
         let andere: Vec<VergleichAndere> = rest
             .iter()
             .filter_map(|&(f, t)| {
-                let v = dp_bibliothek::vergleich::Vergleich::neu(&bib.fahrten[a].gps, a0, &bib.fahrten[f].gps, t)?;
+                let (fa, fb) = (&bib.fahrten[a], &bib.fahrten[f]);
+                // ohne GPS (oder ohne gemeinsamen Punkt darin): bis zum Ende gleichmäßig gestreckt (L-10.7)
+                let v = dp_bibliothek::vergleich::Vergleich::neu(&fa.gps, a0, &fb.gps, t).or_else(|| {
+                    dp_bibliothek::vergleich::Vergleich::gestreckt(&fa.gps, a0, fa.dauer_s, t, fb.dauer_s)
+                })?;
                 let mut w = Wiedergabe::neu(
                     bib,
                     f,
@@ -1547,9 +1596,21 @@ impl App {
             .filter_map(|&(s, z)| bib.fahrten.iter().position(|f| f.start_s == s && f.zuschnitt == z))
             .collect();
         fahrten.sort_by(|x, y| bib.fahrten[*x].start_s.total_cmp(&bib.fahrten[*y].start_s));
-        let spuren: Vec<&[dp_bibliothek::GpsPunkt]> = fahrten.iter().map(|&i| bib.fahrten[i].gps.as_slice()).collect();
-        let punkte = dp_bibliothek::vergleich::bezugspunkte(&spuren, VERGLEICH_ABSTAND_M);
-        let teile: Vec<(usize, f64)> = fahrten.iter().zip(punkte).filter_map(|(&f, t)| Some((f, t?))).collect();
+        // Bezugspunkte nur unter den Fahrten mit GPS; die ohne laufen ab ihrem Anfang gestreckt mit (L-10.7)
+        let mit_gps: Vec<usize> = fahrten.iter().copied().filter(|&i| bib.fahrten[i].gps.len() >= 2).collect();
+        let spuren: Vec<&[dp_bibliothek::GpsPunkt]> = mit_gps.iter().map(|&i| bib.fahrten[i].gps.as_slice()).collect();
+        let punkte = if mit_gps.len() >= 2 {
+            dp_bibliothek::vergleich::bezugspunkte(&spuren, VERGLEICH_ABSTAND_M)
+        } else {
+            vec![Some(0.0); mit_gps.len()]
+        };
+        let teile: Vec<(usize, f64)> = fahrten
+            .iter()
+            .filter_map(|&f| match mit_gps.iter().position(|&i| i == f) {
+                Some(k) => Some((f, punkte[k]?)),
+                None => Some((f, 0.0)),
+            })
+            .collect();
         let fehlen = fahrten.len() - teile.len();
         let ergebnis = if teile.len() >= 2 { self.vergleich_starten(teile, true) } else { None };
         if ergebnis.is_none() {

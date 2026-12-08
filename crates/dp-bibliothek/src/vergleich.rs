@@ -74,7 +74,27 @@ pub struct Vergleich {
     sa0: f64,
     /// Abgeglichene Zeiten, in A steigend, in B nicht fallend.
     paare: Vec<Paar>,
+    /// Ohne GPS in einer der Fahrten: B ist vom Bezugspunkt bis zum Ende gleichmäßig auf A gestreckt.
+    pub ohne_gps: bool,
 }
+
+/// Wie die zweite Fahrt der ersten folgt (L-10.7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lauf {
+    /// An derselben Stelle wie A.
+    Ortsgleich,
+    /// Die Wege sind getrennt (oder GPS fehlt zwischendurch): B läuft gleichmäßig so, dass beide zugleich an der
+    /// nächsten gemeinsamen Stelle ankommen.
+    Ueberbrueckt,
+    /// Keine GPS-Daten: B ist vom Bezugspunkt bis zum Ende gleichmäßig auf A gestreckt.
+    Gestreckt,
+    /// Vor der ersten oder nach der letzten gemeinsamen Stelle: B läuft im selben Tempo wie A.
+    Frei,
+}
+
+/// Über so viele Sekunden (je Seite) wird das Abspieltempo der zweiten Fahrt gemittelt – die einzelnen GPS-Punkte
+/// liegen zu dicht für eine ruhige Anzeige.
+const TEMPO_FENSTER_S: f64 = 2.0;
 
 /// Punkt `q` auf die Strecke `a`–`b` projizieren: (Abstand m, Anteil 0…1).
 fn projektion(q: &GpsPunkt, a: &GpsPunkt, b: &GpsPunkt) -> (f64, f64) {
@@ -275,7 +295,58 @@ impl Vergleich {
         paare.retain(|p| p.a < a0 && p.b <= b0);
         paare.push(Paar { a: a0, b: b0, verbunden: false });
         paare.extend(abgleichen(&ka, &kb, i0, j0, true).into_iter().filter(|p| p.a > a0 && p.b >= b0));
-        Some(Self { a, a0, b0, sa0, paare })
+        Some(Self { a, a0, b0, sa0, paare, ohne_gps: false })
+    }
+
+    /// Vergleich ohne GPS (L-10.7): A ab `a0` bis `ende_a` und B ab `b0` bis `ende_b` laufen gleichmäßig gestreckt
+    /// nebeneinander, so dass beide zugleich am Ende ankommen. Hat A GPS, zählt die Strecke trotzdem.
+    pub fn gestreckt(gps_a: &[GpsPunkt], a0: f64, ende_a: f64, b0: f64, ende_b: f64) -> Option<Self> {
+        if ende_a <= a0 || ende_b <= b0 {
+            return None;
+        }
+        let a = Streckenzeit::neu(gps_a);
+        let sa0 = a.strecke(a0).unwrap_or(0.0);
+        let paare = vec![Paar { a: a0, b: b0, verbunden: false }, Paar { a: ende_a, b: ende_b, verbunden: true }];
+        Some(Self { a, a0, b0, sa0, paare, ohne_gps: true })
+    }
+
+    /// Zeit in B zur Zeit `t_a` in A und wie B folgt – anders als [`Self::zeit_b`] auch dort, wo die Wege getrennt
+    /// sind: Dann läuft B gleichmäßig, so dass beide zugleich an der nächsten gemeinsamen Stelle ankommen; vor der
+    /// ersten und nach der letzten gemeinsamen Stelle im Tempo von A. `None` nur vor dem Anfang von B.
+    pub fn folgen(&self, t_a: f64) -> Option<(f64, Lauf)> {
+        let ortsgleich = if self.ohne_gps { Lauf::Gestreckt } else { Lauf::Ortsgleich };
+        if let Some(t) = self.zeit_b(t_a) {
+            return Some((t, ortsgleich));
+        }
+        let i = self.paare.partition_point(|p| p.a <= t_a);
+        let (t, lauf) = match (i.checked_sub(1).map(|j| self.paare[j]), self.paare.get(i)) {
+            (Some(x), Some(y)) => (x.b + (y.b - x.b) * (t_a - x.a) / (y.a - x.a), Lauf::Ueberbrueckt),
+            (Some(x), None) => (x.b + (t_a - x.a), Lauf::Frei),
+            (None, Some(y)) => (y.b + (t_a - y.a), Lauf::Frei),
+            (None, None) => return None,
+        };
+        (t >= 0.0).then_some((t, lauf))
+    }
+
+    /// Abspieltempo von B im Verhältnis zu A an der Stelle `t_a` (1 = gleich schnell, 0 = B steht), gemittelt
+    /// über einige Sekunden.
+    pub fn tempo_b(&self, t_a: f64) -> Option<f64> {
+        let (_, lauf) = self.folgen(t_a)?;
+        let t = |x: f64| self.folgen(x).filter(|(_, l)| *l == lauf).map(|(t, _)| t);
+        // nur über den Abschnitt mitteln, in dem B gerade so folgt
+        let (mut von, mut bis) = (t_a - TEMPO_FENSTER_S, t_a + TEMPO_FENSTER_S);
+        while bis - von > 0.1 && (t(von).is_none() || t(bis).is_none()) {
+            if t(von).is_none() {
+                von = (von + t_a) / 2.0;
+            }
+            if t(bis).is_none() {
+                bis = (bis + t_a) / 2.0;
+            }
+        }
+        if bis - von <= 0.1 {
+            return (lauf == Lauf::Frei).then_some(1.0);
+        }
+        Some(((t(bis)? - t(von)?) / (bis - von)).max(0.0))
     }
 
     /// Zeit in B, zu der B dort war, wo A zur Zeit `t_a` ist; `None`, wo die Wege getrennt sind.
@@ -574,6 +645,60 @@ mod tests {
         let v = Vergleich::neu(&a, 0.0, &b, 0.0).unwrap();
         assert!((v.zeit_b(20.0).unwrap() - 20.0).abs() < 1.0);
         assert!(v.zeit_b(60.0).is_none(), "nach der Trennung keine Stelle in B");
+        // nach der Trennung läuft B im Tempo von A weiter
+        let (tb, lauf) = v.folgen(60.0).unwrap();
+        assert_eq!(lauf, Lauf::Frei);
+        assert!((tb - 60.0).abs() < 3.0, "{tb}");
+        assert!((v.tempo_b(60.0).unwrap() - 1.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn umweg_wird_ueberbrueckt() {
+        // B verlässt nach 30 s die Strecke, fährt 60 s Umweg und kommt bei 600 m wieder dazu (A dort bei 30 s + 30 s)
+        let a = fahrt(20.0, 100);
+        let mut b: Vec<GpsPunkt> = fahrt(20.0, 31);
+        let ab = b[30];
+        for k in 1..60 {
+            let x = if k < 30 { k } else { 60 - k } as f64;
+            b.push(GpsPunkt { t_s: 30.0 + k as f64, lon: ab.lon + x * 0.0003, lat: ab.lat + k as f64 * 0.00018, ..ab });
+        }
+        let wieder = 30.0 + 60.0;
+        for p in fahrt(20.0, 100).into_iter().skip(61) {
+            b.push(GpsPunkt { t_s: p.t_s - 60.0 + wieder, ..p });
+        }
+        let v = Vergleich::neu(&a, 0.0, &b, 0.0).unwrap();
+        assert!(v.zeit_b(45.0).is_none(), "auf dem Umweg keine gemeinsame Stelle");
+        let (tb, lauf) = v.folgen(45.0).unwrap();
+        assert_eq!(lauf, Lauf::Ueberbrueckt);
+        // A braucht für die Lücke gut 30 s, B gut 60 s: B läuft mehr als doppelt so schnell und ist mittendrin
+        assert!(tb > 40.0 && tb < 80.0, "{tb}");
+        let tempo = v.tempo_b(45.0).unwrap();
+        assert!((1.8..3.0).contains(&tempo), "{tempo}");
+        // danach wieder ortsgleich, ohne Sprung
+        let (t70, lauf) = v.folgen(70.0).unwrap();
+        assert_eq!(lauf, Lauf::Ortsgleich);
+        assert!((t70 - 100.0).abs() < 1.5, "{t70}");
+        let mut vorher = 0.0;
+        for k in 0..900 {
+            let t = k as f64 * 0.1;
+            let (tb, _) = v.folgen(t).unwrap();
+            assert!(tb >= vorher - 1e-9 && tb - vorher < 1.0, "Sprung bei {t}: {vorher} → {tb}");
+            vorher = tb;
+        }
+    }
+
+    #[test]
+    fn ohne_gps_gestreckt() {
+        // A 100 s ab 10 s, B 50 s ab 0 s: B läuft halb so schnell und kommt zugleich am Ende an
+        let v = Vergleich::gestreckt(&[], 10.0, 110.0, 0.0, 50.0).unwrap();
+        assert!(v.ohne_gps);
+        assert_eq!(v.folgen(60.0), Some((25.0, Lauf::Gestreckt)));
+        assert!((v.tempo_b(60.0).unwrap() - 0.5).abs() < 1e-6);
+        assert_eq!(v.folgen(110.0).unwrap().0, 50.0);
+        // davor im Tempo von A, aber nicht vor den Anfang von B
+        assert_eq!(v.folgen(8.0), None);
+        assert!(v.strecke(60.0).is_none() && v.unterschied(60.0).is_some());
+        assert!(Vergleich::gestreckt(&[], 10.0, 5.0, 0.0, 50.0).is_none());
     }
 
     /// Wie [`fahrt`] mit 10 m/s, aber nach `bis_halt` s ein Halt von `halt_s` s mit zitterndem GPS (±8 m, Tempo
