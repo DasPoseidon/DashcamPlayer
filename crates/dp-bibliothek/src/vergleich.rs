@@ -201,6 +201,33 @@ fn knoten(gps: &[GpsPunkt]) -> Vec<Knoten> {
     aus
 }
 
+/// Ein Punkt gilt als eingefroren, wenn er sich laut Kamera-Tempo um mehr als so viele Meter hätte bewegen müssen …
+const EINGEFROREN_ERWARTET_M: f64 = 8.0;
+/// … aber höchstens um diesen Anteil davon vom vorigen Punkt entfernt liegt.
+const EINGEFROREN_ANTEIL: f64 = 0.1;
+
+/// Spur ohne eingefrorene Punkte: Ohne Fix (Tunnel) melden manche Kameras (Viofo/Novatek) weiter die letzte
+/// Position mit dem alten Tempo, bis die Position nach der Ausfahrt springt. Für den Abgleich sind das keine Orte –
+/// fuhren beide Fahrten durch denselben Tunnel, lägen ihre eingefrorenen Punkte genau aufeinander, B bliebe im
+/// Tunnel stehen und raste danach hinterher. Ohne sie entsteht eine Lücke, die [`Lauf::Ueberbrueckt`] gleichmäßig
+/// überbrückt. Ohne Tempo der Kamera bleibt alles (Stillstand ist dann nicht von Einfrieren zu unterscheiden).
+fn ohne_eingefrorene(gps: &[GpsPunkt]) -> Vec<GpsPunkt> {
+    let mut aus: Vec<GpsPunkt> = Vec::with_capacity(gps.len());
+    for (i, p) in gps.iter().enumerate() {
+        if i > 0
+            && let Some(kmh) = p.kmh
+        {
+            let vorher = &gps[i - 1];
+            let erwartet = kmh / 3.6 * (p.t_s - vorher.t_s);
+            if erwartet > EINGEFROREN_ERWARTET_M && abstand_m(vorher, p) < EINGEFROREN_ANTEIL * erwartet {
+                continue;
+            }
+        }
+        aus.push(*p);
+    }
+    aus
+}
+
 /// Abgeglichenes Zeitpaar (A, B); `verbunden`: gehört mit dem vorigen zusammen, auch über eine längere Zeit (ein
 /// Halt von A).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -299,7 +326,7 @@ impl Vergleich {
         let a = Streckenzeit::neu(gps_a);
         let sa0 = a.strecke(a0)?;
         Streckenzeit::neu(gps_b).strecke(b0)?;
-        let (ka, kb) = (knoten(gps_a), knoten(gps_b));
+        let (ka, kb) = (knoten(&ohne_eingefrorene(gps_a)), knoten(&ohne_eingefrorene(gps_b)));
         let i0 = ka.partition_point(|k| k.ab < a0).min(ka.len() - 1);
         let j0 = kb.partition_point(|k| k.ab < b0).min(kb.len() - 1);
         let mut paare = abgleichen(&ka, &kb, i0, j0, false);
@@ -908,6 +935,40 @@ mod tests {
             t += 1.0;
         }
         aus
+    }
+
+    /// Wie [`linienzug`] ohne Lücke, aber im Tunnel (Strecke in `tunnel`) meldet die Kamera weiter die letzte Position
+    /// vor der Einfahrt mit dem alten Tempo (Viofo/Novatek ohne Fix).
+    fn eingefroren(zug: &[(f64, f64)], v: f64, tunnel: (f64, f64)) -> Vec<GpsPunkt> {
+        let mut spur = linienzug(zug, v, 0.0, (f64::MAX, f64::MAX));
+        let mut fest: Option<GpsPunkt> = None;
+        for p in &mut spur {
+            if (tunnel.0..tunnel.1).contains(&(v * p.t_s)) {
+                let f = *fest.get_or_insert(*p);
+                *p = GpsPunkt { t_s: p.t_s, ..f };
+            }
+        }
+        spur
+    }
+
+    #[test]
+    fn tunnel_mit_eingefrorener_position() {
+        // Beide frieren an der Tunneleinfahrt ein (D-16.47): Der Abgleich darf die eingefrorenen Punkte nicht
+        // einander zuordnen – sonst wartet B im Tunnel und rast danach hinterher. B (halb so schnell) bleibt bei der
+        // doppelten Zeit, das Tempo von B bleibt nahe 2.
+        let zug = [(0.0, 0.0), (0.0, 3000.0)];
+        let a = eingefroren(&zug, 25.0, (1000.0, 2300.0));
+        let b = eingefroren(&zug, 12.5, (1000.0, 2300.0));
+        let v = Vergleich::neu(&a, 0.0, &b, 0.0).unwrap();
+        let mut t = 0.0;
+        while t < 110.0 {
+            let (tb, _) = v.folgen(t).unwrap();
+            assert!((tb - 2.0 * t).abs() < 4.0, "bei {t}: B bei {tb} statt {}", 2.0 * t);
+            let tempo = v.tempo_b(t).unwrap();
+            assert!((1.5..2.6).contains(&tempo), "bei {t}: Tempo von B {tempo}");
+            t += 0.5;
+        }
+        assert_eq!(v.folgen(60.0).unwrap().1, Lauf::Ueberbrueckt, "im Tunnel überbrückt");
     }
 
     #[test]

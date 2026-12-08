@@ -4942,7 +4942,11 @@ impl eframe::App for App {
                                 aktionen.push((i, PerspektivAktion::Maximieren));
                             }
                             let a = ausr(p.rolle);
-                            antwort.context_menu(|ui| {
+                            // Nur ein Klick außerhalb schließt: sonst schlösse schon der Klick ins Feld „Zeitversatz“
+                            // das Menü, und ein Wert ließe sich nicht eintippen (D-16.5). Die Knöpfe schließen selbst.
+                            egui::Popup::context_menu(&antwort)
+                                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                                .show(|ui| {
                                 let mut sp = a.spiegeln;
                                 if ui.checkbox(&mut sp, tr.t("Spiegeln")).changed() {
                                     aktionen.push((i, PerspektivAktion::Spiegeln(sp)));
