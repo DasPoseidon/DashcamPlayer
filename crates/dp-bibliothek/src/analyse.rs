@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 /// Steigt, wenn sich die Auswertung verbessert – ältere Einträge im Zwischenspeicher werden dann neu gerechnet.
-pub const AUSWERTER_VERSION: u32 = 9;
+pub const AUSWERTER_VERSION: u32 = 10;
 
 /// Werte für die Einblendung über dem Video (HUD), höchstens 5 je Sekunde.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -86,7 +86,11 @@ pub fn analysieren(pfad: &Path, telemetrie: bool) -> DateiAnalyse {
     let mut beschleunigung = Vec::new();
     if let Some(b) = telemetrie_aus(&r, &film, &mut a, &mut beschleunigung) {
         aus_begleitung(&mut a, &b);
-        g_ins_hud(&mut a.hud, &beschleunigung);
+        if let Some(ms2) = in_ms2(&beschleunigung) {
+            g_ins_hud(&mut a.hud, &ms2);
+            // wie bei Tesla: G-Spitzen auch aus dem G-Sensor der Kamera (vorher nur die Kurve, nie ein Vorschlag)
+            a.ereignisse.extend(ereignisse::g_spitzen(&ms2, ERFASSEN_AB_G.0));
+        }
     }
     a.ereignisse.sort_by(|x, y| x.t_s.total_cmp(&y.t_s));
     a
@@ -154,26 +158,34 @@ pub(crate) fn hud_aus_spur(s: &Spur) -> Vec<HudPunkt> {
         .collect()
 }
 
-/// G-Sensor einer Kamera ohne Fahrzeugdaten (Novatek) ins HUD: Betrag der Abweichung vom Median in g, zum nächsten
-/// Punkt (höchstens 0,6 s entfernt). Die Einheit der Rohwerte unterscheidet sich je Kamera – sie wird am Median
-/// erkannt (Erdanziehung ≈ 1 g bzw. ≈ 9,8 m/s²); passt keine, bleibt das HUD ohne G.
+/// Rohwerte des G-Sensors einer Kamera ohne Fahrzeugdaten (Novatek) in m/s². Die Einheit unterscheidet sich je
+/// Kamera – sie wird am Median erkannt (Erdanziehung ≈ 1 g bzw. ≈ 9,8 m/s²); passt keine, `None`.
+fn in_ms2(beschleunigung: &[(f64, [f64; 3])]) -> Option<Vec<(f64, [f64; 3])>> {
+    if beschleunigung.len() < 3 {
+        return None;
+    }
+    let mut betraege: Vec<f64> =
+        beschleunigung.iter().map(|(_, a)| (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt()).collect();
+    betraege.sort_by(f64::total_cmp);
+    let schwere = betraege[betraege.len() / 2];
+    let faktor = if (0.6..=1.6).contains(&schwere) {
+        9.806_65
+    } else if (6.0..=14.0).contains(&schwere) {
+        1.0
+    } else {
+        return None;
+    };
+    Some(beschleunigung.iter().map(|(t, a)| (*t, a.map(|w| w * faktor))).collect())
+}
+
+/// G-Sensor der Kamera (in m/s², s. [`in_ms2`]) ins HUD: Betrag der Abweichung vom Median in g, zum nächsten Punkt
+/// (höchstens 0,6 s entfernt).
 fn g_ins_hud(hud: &mut [HudPunkt], beschleunigung: &[(f64, [f64; 3])]) {
     if beschleunigung.len() < 3 || hud.iter().any(|h| h.g.is_some()) {
         return;
     }
     let werte: Vec<[f64; 3]> = beschleunigung.iter().map(|(_, a)| *a).collect();
-    let mut betraege: Vec<f64> = werte.iter().map(|a| (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt()).collect();
-    betraege.sort_by(f64::total_cmp);
-    let schwere = betraege[betraege.len() / 2];
-    let je_g = if (0.6..=1.6).contains(&schwere) {
-        1.0
-    } else if (6.0..=14.0).contains(&schwere) {
-        9.806_65
-    } else {
-        return;
-    };
-    let g: Vec<(f64, f64)> =
-        beschleunigung.iter().zip(g_betraege(&werte)).map(|((t, _), g)| (*t, g * 9.806_65 / je_g)).collect();
+    let g: Vec<(f64, f64)> = beschleunigung.iter().map(|(t, _)| *t).zip(g_betraege(&werte)).collect();
     for h in hud.iter_mut() {
         let i = g.partition_point(|(t, _)| *t < h.t_s);
         let naechster = [i.checked_sub(1), Some(i)]
@@ -355,13 +367,32 @@ mod tests {
         // Rohwerte in g, schräg eingebaut; bei 2 s ein Stoß von 0,5 g nach vorn
         let roh: Vec<(f64, [f64; 3])> =
             (0..5).map(|i| (f64::from(i), [0.1 + if i == 2 { 0.5 } else { 0.0 }, 0.0, 0.99])).collect();
-        g_ins_hud(&mut hud, &roh);
+        g_ins_hud(&mut hud, &in_ms2(&roh).unwrap());
         let g: Vec<f64> = hud.iter().map(|h| h.g.unwrap()).collect();
         assert!((g[2] - 0.5).abs() < 1e-9 && g[0] < 1e-9, "{g:?}");
+        // dieselben Werte in m/s²: gleiches Ergebnis
+        let ms2: Vec<(f64, [f64; 3])> = roh.iter().map(|(t, a)| (*t, a.map(|w| w * 9.806_65))).collect();
+        let mut hud3: Vec<HudPunkt> = (0..5).map(|i| HudPunkt { t_s: f64::from(i), ..Default::default() }).collect();
+        g_ins_hud(&mut hud3, &in_ms2(&ms2).unwrap());
+        assert!((hud3[2].g.unwrap() - 0.5).abs() < 1e-9);
         // unbekannte Einheit: nichts
-        let mut hud2: Vec<HudPunkt> = (0..5).map(|i| HudPunkt { t_s: f64::from(i), ..Default::default() }).collect();
         let roh: Vec<(f64, [f64; 3])> = (0..5).map(|i| (f64::from(i), [0.0, 0.0, 250.0])).collect();
-        g_ins_hud(&mut hud2, &roh);
-        assert!(hud2.iter().all(|h| h.g.is_none()));
+        assert!(in_ms2(&roh).is_none());
+    }
+
+    #[test]
+    fn g_spitze_aus_dem_g_sensor_der_kamera() {
+        // Novatek-Rohwerte in g, 10 Punkte je s über 20 s; bei 12 s ein Stoß von 0,5 g quer (Schlagloch, Ausweichen)
+        let roh: Vec<(f64, [f64; 3])> = (0..200)
+            .map(|i| {
+                let t = f64::from(i) / 10.0;
+                (t, [0.02, if (12.0..12.3).contains(&t) { 0.5 } else { 0.0 }, 1.0])
+            })
+            .collect();
+        let ms2 = in_ms2(&roh).unwrap();
+        let e = ereignisse::g_spitzen(&ms2, ERFASSEN_AB_G.0);
+        assert_eq!(e.len(), 1, "{e:?}");
+        assert!((e[0].t_s - 12.1).abs() < 0.3 && (e[0].staerke_g - 0.5).abs() < 0.01, "{e:?}");
+        assert!(Schwellen::default().zeigen(&e[0].art, e[0].staerke_g));
     }
 }
