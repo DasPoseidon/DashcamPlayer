@@ -670,6 +670,10 @@ impl Wiedergabe {
 
     /// Texturen für die Zeit `t` statt der eigenen Uhr (z. B. die zweite Fahrt eines Vergleichs).
     pub fn aktualisieren_bei(&mut self, ctx: &egui::Context, t: f64) {
+        // Nach einem Sprung (auch angehalten) neu zeichnen, bis das Zielbild da ist (D-16: sonst erst nach Sekunden)
+        if self.perspektiven.iter().any(|p| p.strom.as_ref().is_ok_and(|s| s.sprung_wartet(SPRUNG_WARTEN))) {
+            ctx.request_repaint_after(std::time::Duration::from_millis(15));
+        }
         for p in &mut self.perspektiven {
             let Ok(s) = &mut p.strom else { continue };
             let Some(b) = s.bild_fuer(t - p.zeitversatz) else { continue };
@@ -691,6 +695,9 @@ impl Wiedergabe {
         }
     }
 }
+
+/// So lange nach einem Sprung wird höchstens auf das Zielbild gewartet (und dafür neu gezeichnet).
+const SPRUNG_WARTEN: std::time::Duration = std::time::Duration::from_secs(3);
 
 #[cfg(test)]
 mod tests {
@@ -718,6 +725,25 @@ mod tests {
         assert_eq!(Hoechstens1280.kleinere(Original), Hoechstens1280);
         assert_eq!(Hoechstens1920.kleinere(Hoechstens1280), Hoechstens1280);
         assert_eq!(Original.kleinere(Original), Original);
+    }
+
+    #[test]
+    fn sprung_wartet_bis_zum_zielbild() {
+        // Nach einem Sprung (auch angehalten) wartet der Strom auf das Zielbild – solange zeichnet die Oberfläche neu
+        // (D-16: sonst blieb das alte Bild ≈ 5 s stehen); danach nicht mehr, und nach der Frist auch ohne Bild nicht
+        let bib = dp_bibliothek::demo();
+        let mut w = Wiedergabe::neu(&bib, 0, false, None, Aufloesung::Original);
+        let ctx = egui::Context::default();
+        warten(&mut w, &ctx, 0.0);
+        let wartet =
+            |w: &Wiedergabe, bis| w.perspektiven.iter().any(|p| p.strom.as_ref().is_ok_and(|s| s.sprung_wartet(bis)));
+        assert!(!wartet(&w, SPRUNG_WARTEN), "ohne Sprung wartet nichts");
+        w.suchen(20.0);
+        assert!(wartet(&w, SPRUNG_WARTEN), "direkt nach dem Sprung");
+        assert!(!wartet(&w, std::time::Duration::ZERO), "nach der Frist nicht mehr");
+        warten(&mut w, &ctx, 20.0);
+        assert!(!wartet(&w, SPRUNG_WARTEN), "Zielbild ist da");
+        ctx.run_ui(egui::RawInput::default(), |_| {}).textures_delta.clear();
     }
 
     #[test]

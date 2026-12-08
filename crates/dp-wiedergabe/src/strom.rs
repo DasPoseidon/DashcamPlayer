@@ -175,6 +175,13 @@ impl Strom {
         self.sprung_seit.is_some()
     }
 
+    /// Wartet der Strom seit einem Sprung vor höchstens `bis` noch auf das Zielbild (und kann es noch kommen)? Die
+    /// Oberfläche zeichnet dann weiter neu, auch angehalten – sonst erschiene das Zielbild erst beim nächsten
+    /// Neuzeichnen aus anderem Grund.
+    pub fn sprung_wartet(&self, bis: std::time::Duration) -> bool {
+        self.fehler.is_none() && !self.ende_erreicht && self.sprung_seit.is_some_and(|(seit, _)| seit.elapsed() < bis)
+    }
+
     /// Ist das Ende des Stroms erreicht und alles gezeigt?
     pub fn am_ende(&self) -> bool {
         self.ende_erreicht && self.warteschlange.is_empty()
