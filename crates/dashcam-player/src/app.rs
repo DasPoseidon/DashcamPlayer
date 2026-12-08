@@ -87,6 +87,8 @@ pub struct App {
     tempo: f64,
     foto: Option<Arc<AtomicBool>>,
     meldung: Option<String>,
+    /// Hinweis ohne Fehler (z. B. Ergebnis einer Hintergrundarbeit) – eigenes Fenster, nicht unter „Fehler“.
+    hinweis: Option<String>,
     einstellungen: Einstellungen,
     /// `None` mit `--ohne-einstellungen`: nichts lesen, nichts schreiben.
     einstellungen_pfad: Option<PathBuf>,
@@ -317,6 +319,7 @@ impl App {
             tempo: 1.0,
             foto: None,
             meldung: None,
+            hinweis: None,
             einstellungen,
             einstellungen_pfad,
             einstellungen_offen: false,
@@ -714,7 +717,7 @@ impl App {
         {
             let name = e.profile[i].name.clone();
             self.profil_wechseln(Some(i));
-            self.meldung = Some(self.tr.tf("Profil „{p}“ gewählt (erkannt).", &[("p", name)]));
+            self.hinweis = Some(self.tr.tf("Profil „{p}“ gewählt (erkannt).", &[("p", name)]));
         }
     }
 
@@ -950,7 +953,7 @@ impl App {
             if let Some((p, e)) = b.fehler.first() {
                 self.meldung = Some(format!("{}: {e}", p.display()));
             } else if !b.dateien.is_empty() {
-                self.meldung = Some(self.tr.tn(
+                self.hinweis = Some(self.tr.tn(
                     "{n} Begleitdatei neben die Clips geschrieben",
                     "{n} Begleitdateien neben die Clips geschrieben",
                     b.dateien.len(),
@@ -1045,7 +1048,7 @@ impl App {
         }
         if abgebrochen {
             self.einlesen = None;
-            self.meldung = Some(if self.einstellungen.automatik.zwischenspeicher {
+            self.hinweis = Some(if self.einstellungen.automatik.zwischenspeicher {
                 self.tr
                     .t("Einlesen abgebrochen. Schon ausgewertete Dateien liegen im Zwischenspeicher – beim nächsten Einlesen geht es dort weiter.")
                     .to_owned()
@@ -1833,7 +1836,7 @@ impl App {
             self.meldung =
                 Some(self.tr.t("Die vorgemerkten Fahrten haben keine gemeinsame Strecke (mit GPS).").to_owned());
         } else if fehlen > 0 {
-            self.meldung = Some(self.tr.tn(
+            self.hinweis = Some(self.tr.tn(
                 "{n} vorgemerkte Fahrt fährt nicht die Strecke der ersten und fehlt im Vergleich.",
                 "{n} vorgemerkte Fahrten fahren nicht die Strecke der ersten und fehlen im Vergleich.",
                 fehlen,
@@ -2280,7 +2283,7 @@ impl App {
         let auftraege = crate::proxies::fehlende(bib, clips, &ordner);
         if auftraege.is_empty() {
             if !still {
-                self.meldung = Some(
+                self.hinweis = Some(
                     self.tr.t("Keine Proxies zu erstellen – schon vorhanden oder Aufnahmen klein genug.").to_owned(),
                 );
             }
@@ -5464,13 +5467,15 @@ impl eframe::App for App {
 
         self.fenster_vergleich(&ctx, &tr);
         self.fenster_aehnliche(&ctx, &tr);
-        if let Some(m) = self.meldung.clone() {
-            egui::Window::new(tr.t("Fehler")).order(egui::Order::Foreground).collapsible(false).show(&ctx, |ui| {
-                ui.label(m);
-                if ui.button(tr.t("Schließen")).clicked() {
-                    self.meldung = None;
-                }
-            });
+        for (feld, titel) in [(&mut self.meldung, tr.t("Fehler")), (&mut self.hinweis, tr.t("Hinweis"))] {
+            if let Some(m) = feld.clone() {
+                egui::Window::new(titel).order(egui::Order::Foreground).collapsible(false).show(&ctx, |ui| {
+                    ui.label(m);
+                    if ui.button(tr.t("Schließen")).clicked() {
+                        *feld = None;
+                    }
+                });
+            }
         }
     }
 }

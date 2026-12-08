@@ -2099,6 +2099,9 @@ msgstr "No recordings – everything reviewed."
 msgid "Keine Aufnahme an dieser Stelle"
 msgstr "No recording at this point"
 
+msgid "Hinweis"
+msgstr "Notice"
+
 msgid "Öffnen"
 msgstr "Open"
 
