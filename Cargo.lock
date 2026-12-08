@@ -996,6 +996,7 @@ dependencies = [
  "ureq",
  "winresource",
  "x11rb",
+ "zbus",
 ]
 
 [[package]]

@@ -70,6 +70,9 @@ trash = "5"
 # Dateien aus dem Fenster ziehen: Linux über ein eigenes XDND-Fenster (X11/XWayland)
 [target.'cfg(all(unix, not(target_os = "macos"), not(target_os = "android")))'.dependencies]
 x11rb = "0.13"
+# D-Bus direkt (Dateimanager, Thema des Systems über das XDG-Portal) – ohne Hilfsprogramm wie gdbus; ohnehin über
+# accesskit/rfd im Baum
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
 
 # Dateien aus dem Fenster ziehen: Windows und macOS über die Systemfunktion
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]

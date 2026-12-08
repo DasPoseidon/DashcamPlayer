@@ -1,6 +1,6 @@
 //! Datei im Dateimanager des Systems zeigen (markiert, wo das geht): Windows-Explorer, macOS-Finder, unter Linux
-//! über die Schnittstelle `org.freedesktop.FileManager1` (Nautilus, Dolphin, Nemo, Thunar …), sonst den Ordner mit
-//! `xdg-open`. Läuft im Hintergrund, damit die Oberfläche nicht wartet.
+//! über die Schnittstelle `org.freedesktop.FileManager1` (Dolphin, Nautilus, Nemo, Thunar …) direkt per D-Bus,
+//! sonst den Ordner mit `xdg-open` (Standardprogramm des Desktops). Läuft im Hintergrund, damit die Oberfläche nicht wartet.
 
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -34,20 +34,17 @@ fn zeigen_jetzt(pfad: &Path) -> std::io::Result<()> {
 #[cfg(all(unix, not(target_os = "macos")))]
 fn zeigen_jetzt(pfad: &Path) -> std::io::Result<()> {
     let uri = datei_uri(pfad);
-    let markiert = still(Command::new("gdbus").args([
-        "call",
-        "--session",
-        "--dest",
-        "org.freedesktop.FileManager1",
-        "--object-path",
-        "/org/freedesktop/FileManager1",
-        "--method",
-        "org.freedesktop.FileManager1.ShowItems",
-        &format!("['{}']", uri.replace('\'', "%27")),
-        "",
-    ]))
-    .status()
-    .is_ok_and(|s| s.success());
+    let markiert = zbus::blocking::Connection::session()
+        .and_then(|c| {
+            c.call_method(
+                Some("org.freedesktop.FileManager1"),
+                "/org/freedesktop/FileManager1",
+                Some("org.freedesktop.FileManager1"),
+                "ShowItems",
+                &(vec![uri.as_str()], ""),
+            )
+        })
+        .is_ok();
     if markiert {
         return Ok(());
     }
