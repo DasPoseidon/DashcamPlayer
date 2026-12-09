@@ -1354,16 +1354,18 @@ impl App {
             });
             let breite = (ui.available_width() - 8.0 * (spalten as f32 - 1.0)) / spalten as f32;
             let mut hoehe = breite * 9.0 / 16.0;
+            let im_raster = spalten > 1 && !zeiten.len().is_multiple_of(spalten);
+            let klein_hoehe = if gewaehlt.is_empty() {
+                0.0
+            } else {
+                let k = gewaehlt.len() as f32;
+                ((breite - 4.0 * (k - 1.0)) / k).min(breite / 2.0) * 9.0 / 16.0 + 4.0
+            };
             if gross {
                 // im Vollbild: alle Zeilen samt Tempo-Diagramm passen auf die Fläche
                 let zeilen = zeiten.len().div_ceil(spalten) as f32;
-                let klein = if gewaehlt.is_empty() {
-                    0.0
-                } else {
-                    let k = gewaehlt.len() as f32;
-                    ((breite - 4.0 * (k - 1.0)) / k).min(breite / 2.0) * 9.0 / 16.0 + 4.0
-                };
-                let frei = (ui.available_height() - 230.0) / zeilen - klein - 56.0;
+                let diagramm = if im_raster { 40.0 } else { 230.0 };
+                let frei = (ui.available_height() - diagramm) / zeilen - klein_hoehe - 56.0;
                 hoehe = hoehe.min(frei).max(80.0);
             }
             let kacheln: Vec<(usize, Option<f64>, &Wiedergabe, Option<f64>)> =
@@ -1371,6 +1373,40 @@ impl App {
                     .chain(vz.andere.iter().zip(&zeiten[1..]).map(|(b, t)| (b.fahrt, *t, &b.w, Some(b))))
                     .map(|(f, t, w2, b)| (f, t, w2, b.and_then(|b| b.v.unterschied_folgend(t_a))))
                     .collect();
+            let jetzt = vz.andere.first().and_then(|b| b.v.strecke(t_a));
+            // Tempo über der Strecke (L-10.2): Klick springt an die Stelle
+            let kurven: Vec<(&[(f64, f64)], Color32)> = std::iter::once((&vz.kurve_a[..], crate::karte::BLAU))
+                .chain(
+                    vz.andere
+                        .iter()
+                        .enumerate()
+                        .map(|(k, b)| (&b.kurve[..], VERGLEICH_FARBEN[k % VERGLEICH_FARBEN.len()])),
+                )
+                .collect();
+            // Startpunkt und Tempo über der Strecke: bei ungerader Zahl von Fahrten im freien Feld unten rechts
+            // (passt so besser auf einen 16:9-Bildschirm), sonst darunter
+            let mut infos = |ui: &mut egui::Ui, d_hoehe: f32| {
+                ui.horizontal(|ui| {
+                        if let Some(s) = jetzt {
+                            ui.label(
+                                RichText::new(tr.tf("{m} m ab dem gemeinsamen Punkt", &[("m", tr.zahl(s, 0))])).weak(),
+                            );
+                        }
+                        start_hier = ui
+                            .add_enabled(
+                                laeufe[1..].iter().any(|l| matches!(l, Some(Lauf::Ortsgleich | Lauf::Gestreckt))),
+                                egui::Button::new(tr.t("Hier als Startpunkt")),
+                            )
+                            .on_hover_text(tr.t(
+                                "Die jetzige Stelle wird der gemeinsame Punkt: Zeitabstände und Strecke zählen ab hier. Fahrten, die hier nicht vorbeikommen, fallen heraus.",
+                            ))
+                            .clicked();
+                    });
+                if let Some(s) = tempo_diagramm(ui, tr, &kurven, jetzt, meilen, d_hoehe) {
+                    sprung = vz.andere.first().and_then(|b| b.v.zeit_a(s));
+                }
+            };
+            let letzte_zeile = kacheln.len().div_ceil(spalten).saturating_sub(1);
             for (zeile_nr, zeile) in kacheln.chunks(spalten).enumerate() {
                 ui.horizontal(|ui| {
                         for (k, &(fahrt, t, w2, d)) in zeile.iter().enumerate() {
@@ -1510,38 +1546,17 @@ impl App {
                                 });
                             });
                         }
+                        if im_raster && zeile_nr == letzte_zeile {
+                            ui.vertical(|ui| {
+                                ui.set_width(breite);
+                                infos(ui, (hoehe + klein_hoehe - 30.0).max(100.0));
+                            });
+                        }
                     });
             }
-            let jetzt = vz.andere.first().and_then(|b| b.v.strecke(t_a));
-            ui.horizontal(|ui| {
-                    if let Some(s) = jetzt {
-                        ui.label(
-                            RichText::new(tr.tf("{m} m ab dem gemeinsamen Punkt", &[("m", tr.zahl(s, 0))])).weak(),
-                        );
-                    }
-                    start_hier = ui
-                        .add_enabled(
-                            laeufe[1..].iter().any(|l| matches!(l, Some(Lauf::Ortsgleich | Lauf::Gestreckt))),
-                            egui::Button::new(tr.t("Hier als Startpunkt")),
-                        )
-                        .on_hover_text(tr.t(
-                            "Die jetzige Stelle wird der gemeinsame Punkt: Zeitabstände und Strecke zählen ab hier. Fahrten, die hier nicht vorbeikommen, fallen heraus.",
-                        ))
-                        .clicked();
-                });
-            // Tempo über der Strecke (L-10.2): Klick springt an die Stelle
-            let kurven: Vec<(&[(f64, f64)], Color32)> = std::iter::once((&vz.kurve_a[..], crate::karte::BLAU))
-                .chain(
-                    vz.andere
-                        .iter()
-                        .enumerate()
-                        .map(|(k, b)| (&b.kurve[..], VERGLEICH_FARBEN[k % VERGLEICH_FARBEN.len()])),
-                )
-                .collect();
-            // im Vollbild bekommt das Diagramm den übrigen Platz
-            let d_hoehe = if gross { (ui.available_height() - 30.0).max(120.0) } else { 120.0 };
-            if let Some(s) = tempo_diagramm(ui, tr, &kurven, jetzt, meilen, d_hoehe) {
-                sprung = vz.andere.first().and_then(|b| b.v.zeit_a(s));
+            if !im_raster {
+                // im Vollbild bekommt das Diagramm den übrigen Platz
+                infos(ui, if gross { (ui.available_height() - 30.0).max(120.0) } else { 120.0 });
             }
             if gross {
                 // die ganze Fläche füllen
