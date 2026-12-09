@@ -409,6 +409,8 @@ Zweite Stufe (Vorschlag): BlackVue (NMEA-Begleitdatei), GoPro (GPMF), 70mai, Thi
 | 2026-12-07 | Laute Stellen als Vorschlag gestrichen (trafen nicht); Piepton nur, wenn er übersteuert. Layout „Rückspiegel“: Heck als breiter, verschiebbarer Streifen über die volle Breite. |
 | 2026-12-08 | „Fahrten zum Vergleichen suchen“ im Rechtsklickmenü der Fahrtenliste (L-10.8): ab 500 m und 20 % der kürzeren Fahrt gemeinsam. |
 | 2026-12-08 | Perspektiven und Vergleich lassen sich in eigene Programmfenster herauslösen (L-3.2). |
+| 2026-12-09 | Piepton der Dashcam (L-12) schmalbandig: Grundton mit Oberton, ohne tieferen Grundton; gleichmäßige Pulsfolgen zählen auch ohne Übersteuern (lauter Musik), reine Sinustöne ohne Oberton nur übersteuert. |
+| 2026-12-09 | Offline-Karte: außerhalb ihres Gebiets Online-Kacheln, sofern die Online-Karte erlaubt ist; Ortsnamen bevorzugt in lateinischer Schrift, ohne passende Zeichen weggelassen. Das gewählte Layout bleibt über einen Neustart. |
 | 2026-12-08 | Wiedergabe-Leistung (L-3.6): Auflösung je Perspektive nach der gezeigten Größe, gezoomt und angehalten voll, Unsichtbares ruht; Standbilder immer in voller Auflösung. |
 | 2026-12-08 | Vergleich: Bei getrennten Wegen oder fehlendem GPS bleibt das zweite Video nicht stehen, sondern läuft gleichmäßig bis zur nächsten gemeinsamen Stelle (L-10.7); Abspieltempo je Video sichtbar. |
 | 2026-12-07 | „Karte leeren“ wird „Gesicherte Videos löschen“ (L-2.12): nur aus Gesichert-Ordnern, Kopie irgendwo in der Bibliothek, Knopf immer sichtbar, ohne Einstellung, aber erst nach bestätigter Warnung. |

@@ -75,6 +75,8 @@ pub struct Einstellungen {
     pub ausrichtung: BTreeMap<String, Ausrichtung>,
     /// Layout „Rückspiegel“: oberer Rand des gezeigten Streifens der Heckkamera (Anteil der Bildhöhe, 0 bis 2/3).
     pub rueckspiegel_oben: f32,
+    /// Zuletzt gewähltes Layout (Kennung wie beim Standardlayout eines Profils); gilt beim nächsten Start.
+    pub letztes_layout: String,
     /// Eigene Namen der Perspektiven (Rolle → Name, L-19.1).
     pub perspektiven: BTreeMap<String, String>,
     /// Profile der Fahrzeuge bzw. Kamerasets (L-19) und das aktive (Name).
@@ -209,6 +211,7 @@ impl Default for Einstellungen {
             meilen: false,
             ausrichtung: BTreeMap::new(),
             rueckspiegel_oben: crate::ansicht::RUECKSPIEGEL_OBEN,
+            letztes_layout: String::new(),
             perspektiven: BTreeMap::new(),
             profile: Vec::new(),
             profil: None,

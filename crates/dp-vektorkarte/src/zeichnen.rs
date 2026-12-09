@@ -12,6 +12,9 @@ pub struct Beschriftung {
     pub x: f32,
     pub y: f32,
     pub text: String,
+    /// Andere Namen desselben Orts (deutsch, englisch, lateinische Umschrift) – falls die Schrift der Oberfläche
+    /// die Zeichen von `text` nicht hat.
+    pub alternativen: Vec<String>,
     /// 0 = Land, 1 = Region, 2 = Stadt/Ort, 3 = Ortsteil
     pub rang: u8,
 }
@@ -216,11 +219,12 @@ pub fn zeichnen_ausschnitt(
     }
     for e in ebenen.iter().filter(|e| e.name == "places") {
         for o in e.objekte.iter().filter(|o| o.typ == Typ::Punkt) {
-            let (Some(name), Some(&(x, y))) =
-                (o.eigenschaft("name").and_then(Wert::text), o.teile.first().and_then(|t| t.first()))
-            else {
+            let mut namen = o.namen();
+            let Some(&(x, y)) = o.teile.first().and_then(|t| t.first()) else { continue };
+            if namen.is_empty() {
                 continue;
-            };
+            }
+            let name = namen.remove(0);
             let rang = match o.eigenschaft("kind").and_then(Wert::text).unwrap_or("") {
                 "country" => 0,
                 "region" => 1,
@@ -238,7 +242,7 @@ pub fn zeichnen_ausschnitt(
                 && (0.0..1.0).contains(&bx)
                 && (0.0..1.0).contains(&by)
             {
-                beschriftungen.push(Beschriftung { x: bx, y: by, text: name.to_owned(), rang });
+                beschriftungen.push(Beschriftung { x: bx, y: by, text: name, alternativen: namen, rang });
             }
         }
     }
@@ -254,6 +258,21 @@ mod tests {
     fn pixel(g: &Gezeichnet, x: u32, y: u32) -> [u8; 3] {
         let i = ((y * g.groesse + x) * 4) as usize;
         [g.rgba[i], g.rgba[i + 1], g.rgba[i + 2]]
+    }
+
+    /// Ortsname mit anderen Namen (deutsch, englisch) als Ausweich für die Oberfläche.
+    #[test]
+    fn ortsname_mit_alternativen() {
+        let orte = ebene(
+            "places",
+            &["kind", "name", "name:de", "name:en"],
+            &["locality", "Αθήνα", "Athen", "Athens"],
+            &[Obj { typ: 1, tags: vec![(0, 0), (1, 1), (2, 2), (3, 3)], teile: vec![vec![(3000, 1000)]] }],
+        );
+        let g = zeichnen(&lesen(&kachel(&[orte])), 64, 12, &Stil::HELL);
+        assert_eq!(g.beschriftungen.len(), 1);
+        assert_eq!(g.beschriftungen[0].text, "Αθήνα");
+        assert_eq!(g.beschriftungen[0].alternativen, vec!["Athen".to_owned(), "Athens".to_owned()]);
     }
 
     #[test]

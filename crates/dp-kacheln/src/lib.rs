@@ -56,6 +56,12 @@ impl Kachel {
     pub fn eltern(&self) -> Option<Kachel> {
         (self.z > 0).then(|| Kachel { z: self.z - 1, x: self.x / 2, y: self.y / 2 })
     }
+
+    /// Die Kachel der gröberen Stufe `z`, in der diese liegt (bei `z` ≥ eigener Stufe: sie selbst).
+    pub fn vorfahr(&self, z: u8) -> Kachel {
+        let d = self.z.saturating_sub(z);
+        Kachel { z: self.z - d, x: self.x >> d, y: self.y >> d }
+    }
 }
 
 /// Woher die Kacheln kommen.
@@ -260,6 +266,15 @@ pub fn dekodieren(k: Kachel, daten: &[u8]) -> Result<Bild, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vorfahr_groeber() {
+        let k = Kachel { z: 14, x: 8531, y: 5443 };
+        assert_eq!(k.vorfahr(12), Kachel { z: 12, x: 2132, y: 1360 });
+        assert_eq!(k.vorfahr(13), k.eltern().unwrap());
+        assert_eq!(k.vorfahr(14), k);
+        assert_eq!(k.vorfahr(16), k);
+    }
 
     #[test]
     fn mercator_hin_und_zurueck() {

@@ -275,6 +275,8 @@ pub struct Karte {
     /// Ansicht bei „Alle Fahrten“ schon auf alle Strecken eingepasst?
     alle_eingepasst: bool,
     kacheln: Option<Kacheln>,
+    /// Online-Kacheln unter der Offline-Karte – nur außerhalb ihres Gebiets (wenn die Online-Karte erlaubt ist).
+    rueckfall: Option<Kacheln>,
     bild: u64,
 }
 
@@ -315,6 +317,7 @@ impl Karte {
             uebersicht_fuer: None,
             alle_eingepasst: false,
             kacheln: None,
+            rueckfall: None,
             bild: 0,
         }
     }
@@ -327,6 +330,11 @@ impl Karte {
         let offline = offline
             .filter(|p| p.is_file())
             .map(|p| Modus::Offline(p.to_path_buf(), std::fs::metadata(p).and_then(|m| m.modified()).ok(), dunkel));
+        // außerhalb des Gebiets der Offline-Karte die Online-Karte (falls erlaubt)
+        let rueckfall = offline.is_some() && online && ONLINE;
+        if rueckfall != self.rueckfall.is_some() {
+            self.rueckfall = if rueckfall { Self::online_kacheln(ctx) } else { None };
+        }
         let gewuenscht = offline.or((online && ONLINE).then_some(Modus::Online));
         if self.kacheln.as_ref().map(|k| &k.modus) == gewuenscht.as_ref() {
             return;
@@ -339,23 +347,7 @@ impl Karte {
         };
         self.kacheln = match gewuenscht {
             None => None,
-            #[cfg(feature = "online-karte")]
-            Some(Modus::Online) => {
-                let speicher = crate::pfade::cache().map(|d| d.join("kacheln"));
-                let quelle = dp_kacheln::Quelle::openstreetmap();
-                Some(Kacheln {
-                    namensnennung: quelle.namensnennung.clone(),
-                    lader: Lieferant::Online(Lader::neu(quelle, speicher, USER_AGENT, wecker)),
-                    modus: Modus::Online,
-                    max_zoom: dp_kacheln::MAX_ZOOM,
-                    max_texturen: MAX_TEXTUREN,
-                    texturen: HashMap::new(),
-                    fehlt: HashSet::new(),
-                    fehler: 0,
-                })
-            }
-            #[cfg(not(feature = "online-karte"))]
-            Some(Modus::Online) => None,
+            Some(Modus::Online) => Self::online_kacheln(ctx),
             Some(Modus::Offline(pfad, zeit, dunkel)) => {
                 let stil =
                     if dunkel { dp_vektorkarte::zeichnen::Stil::DUNKEL } else { dp_vektorkarte::zeichnen::Stil::HELL };
@@ -376,6 +368,32 @@ impl Karte {
                 }
             }
         };
+    }
+
+    /// Kacheln der Online-Karte (OpenStreetMap); ohne eingebaute Online-Karte keine.
+    #[cfg_attr(not(feature = "online-karte"), allow(unused_variables))]
+    fn online_kacheln(ctx: &egui::Context) -> Option<Kacheln> {
+        #[cfg(feature = "online-karte")]
+        {
+            let wecker = {
+                let ctx = ctx.clone();
+                move || ctx.request_repaint()
+            };
+            let speicher = crate::pfade::cache().map(|d| d.join("kacheln"));
+            let quelle = dp_kacheln::Quelle::openstreetmap();
+            Some(Kacheln {
+                namensnennung: quelle.namensnennung.clone(),
+                lader: Lieferant::Online(Lader::neu(quelle, speicher, USER_AGENT, wecker)),
+                modus: Modus::Online,
+                max_zoom: dp_kacheln::MAX_ZOOM,
+                max_texturen: MAX_TEXTUREN,
+                texturen: HashMap::new(),
+                fehlt: HashSet::new(),
+                fehler: 0,
+            })
+        }
+        #[cfg(not(feature = "online-karte"))]
+        None
     }
 
     /// Braucht die Übersicht neue Strecken (andere Fahrtenliste mit Kennung `kennung`)?
@@ -494,9 +512,19 @@ impl Karte {
         };
 
         // Kacheln
+        let mut rueckfall_gezeigt = false;
         if let Some(k) = &mut self.kacheln {
             k.einsammeln(ui.ctx(), self.bild);
-            k.zeichnen(&p, rect, zoom, m, self.bild);
+            // außerhalb des Gebiets der Offline-Karte zuerst die Online-Kacheln (nur dort)
+            if let Some(r) = &mut self.rueckfall {
+                r.einsammeln(ui.ctx(), self.bild);
+                let z_off = k.stufe(zoom);
+                let fehlt = &k.fehlt;
+                let nur = |o: Kachel| fehlt.contains(&o.vorfahr(z_off));
+                rueckfall_gezeigt = r.zeichnen(&p, rect, zoom, m, self.bild, Some(&nur), false);
+            }
+            let ersatz = self.rueckfall.is_none();
+            k.zeichnen(&p, rect, zoom, m, self.bild, None, ersatz);
         }
 
         // Alle Fahrten: dünn unter der gewählten; die Strecke unter dem Zeiger hervorgehoben
@@ -681,8 +709,14 @@ impl Karte {
         }
         match &self.kacheln {
             Some(k) => {
-                let text =
-                    p.layout_no_wrap(k.namensnennung.clone(), egui::FontId::proportional(10.0), Color32::from_gray(30));
+                // mit Rückfall außerhalb des Gebiets: beide Quellen nennen
+                let nennung = match &self.rueckfall {
+                    Some(r) if rueckfall_gezeigt && !k.namensnennung.contains(&r.namensnennung) => {
+                        format!("{} · {}", k.namensnennung, r.namensnennung)
+                    }
+                    _ => k.namensnennung.clone(),
+                };
+                let text = p.layout_no_wrap(nennung, egui::FontId::proportional(10.0), Color32::from_gray(30));
                 let r =
                     egui::Align2::RIGHT_BOTTOM.anchor_size(pos2(rect.right() - 4.0, rect.bottom() - 3.0), text.size());
                 p.rect_filled(r.expand(2.0), 2.0, Color32::from_white_alpha(190));
@@ -852,8 +886,27 @@ impl Kacheln {
         }
     }
 
-    fn zeichnen(&mut self, p: &egui::Painter, rect: Rect, zoom: f64, mitte: (f64, f64), bild: u64) {
-        let z = zoom.floor().clamp(0.0, f64::from(self.max_zoom)) as u8;
+    /// Kachelstufe für die (gebrochene) Zoomstufe.
+    fn stufe(&self, zoom: f64) -> u8 {
+        zoom.floor().clamp(0.0, f64::from(self.max_zoom)) as u8
+    }
+
+    /// Sichtbare Kacheln zeichnen (fehlende anfragen). `nur`: nur diese Kacheln (Rückfall unter der Offline-Karte).
+    /// `ersatz_fuer_fehlende`: wo die Quelle keine Kachel hat, die gröbere strecken (sonst bleibt die Stelle frei für
+    /// den Rückfall darunter). Gibt zurück, ob etwas gezeichnet wurde.
+    #[allow(clippy::too_many_arguments)]
+    fn zeichnen(
+        &mut self,
+        p: &egui::Painter,
+        rect: Rect,
+        zoom: f64,
+        mitte: (f64, f64),
+        bild: u64,
+        nur: Option<&dyn Fn(Kachel) -> bool>,
+        ersatz_fuer_fehlende: bool,
+    ) -> bool {
+        let z = self.stufe(zoom);
+        let mut gezeichnet = false;
         let skala = 2f64.powf(zoom - f64::from(z));
         let kante = KACHEL_PX * skala;
         let n = 1i64 << z;
@@ -870,6 +923,9 @@ impl Kacheln {
             }
             for tx in (lo.0 / KACHEL_PX).floor() as i64..=(ru.0 / KACHEL_PX).floor() as i64 {
                 let k = Kachel { z, x: tx.rem_euclid(n) as u32, y: ty as u32 };
+                if nur.is_some_and(|f| !f(k)) {
+                    continue;
+                }
                 let min = pos2(
                     rect.center().x + (tx as f64 * kante - mitte.0) as f32,
                     rect.center().y + (ty as f64 * kante - mitte.1) as f32,
@@ -879,12 +935,15 @@ impl Kacheln {
                     sichtbar.insert(k);
                     t.bild = bild;
                     p.image(t.tex.id(), ziel, Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), Color32::WHITE);
+                    gezeichnet = true;
                     namen.extend(t.namen.iter().map(|b| (ziel.min + vec2(b.x, b.y) * ziel.width(), b.clone())));
                     continue;
                 }
                 if !self.fehlt.contains(&k) {
                     sichtbar.insert(k);
                     self.lader.anfragen(k);
+                } else if !ersatz_fuer_fehlende {
+                    continue;
                 }
                 // Solange (oder außerhalb des Offline-Gebiets) die nächste gröbere Kachel strecken
                 let (mut e, mut stufe) = (k.eltern(), 1);
@@ -894,6 +953,7 @@ impl Kacheln {
                         let teil = 1.0 / (1u32 << stufe) as f32;
                         let (ux, uy) = ((k.x % (1 << stufe)) as f32 * teil, (k.y % (1 << stufe)) as f32 * teil);
                         p.image(t.tex.id(), ziel, Rect::from_min_size(pos2(ux, uy), vec2(teil, teil)), Color32::WHITE);
+                        gezeichnet = true;
                         break;
                     }
                     (e, stufe) = (v.eltern(), stufe + 1);
@@ -910,12 +970,13 @@ impl Kacheln {
             // eigenen Stil)
             #[cfg(feature = "online-karte")]
             Lieferant::Online(_) => {
-                if dunkel {
+                if dunkel && gezeichnet {
                     p.rect_filled(rect, 0.0, Color32::from_black_alpha(60));
                 }
             }
             Lieferant::Offline(_) => ortsnamen(p, &mut namen, dunkel),
         }
+        gezeichnet
     }
 }
 
@@ -936,13 +997,22 @@ fn ortsnamen(p: &egui::Painter, namen: &mut [(Pos2, Beschriftung)], dunkel: bool
             2 => 12.5,
             _ => 11.0,
         };
-        let text = p.layout_no_wrap(b.text.clone(), egui::FontId::proportional(groesse), schrift);
+        // Name in einer Schrift, deren Zeichen die Oberfläche hat (sonst Kästchen) – sonst weglassen
+        let font = egui::FontId::proportional(groesse);
+        let Some(name) = std::iter::once(&b.text)
+            .chain(&b.alternativen)
+            .find(|n| p.ctx().fonts_mut(|f| f.has_glyphs(&font, n)))
+            .cloned()
+        else {
+            continue;
+        };
+        let text = p.layout_no_wrap(name.clone(), font.clone(), schrift);
         let r = Rect::from_center_size(*ort, text.size());
         if !p.clip_rect().contains_rect(r) || belegt.iter().any(|o| o.expand(4.0).intersects(r)) {
             continue;
         }
         belegt.push(r);
-        let schatten = p.layout_no_wrap(b.text.clone(), egui::FontId::proportional(groesse), rand);
+        let schatten = p.layout_no_wrap(name, font, rand);
         for d in [vec2(1.0, 1.0), vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(-1.0, 1.0)] {
             p.galley(r.min + d, schatten.clone(), Color32::BLACK);
         }

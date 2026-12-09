@@ -64,9 +64,10 @@ impl<Q: Quelle> Ortssuche<Q> {
                     if !matches!(art, "locality" | "neighbourhood" | "macrohood") {
                         continue;
                     }
-                    let (Some(name), Some(&(px, py))) =
-                        (o.eigenschaft("name").and_then(Wert::text), o.teile.first().and_then(|t| t.first()))
-                    else {
+                    // in lateinischer Schrift, wo es einen solchen Namen gibt (Fahrtnamen, Dateinamen)
+                    let namen = o.namen();
+                    let name = namen.iter().find(|n| mvt::lateinisch(n)).or(namen.first());
+                    let (Some(name), Some(&(px, py))) = (name, o.teile.first().and_then(|t| t.first())) else {
                         continue;
                     };
                     if !(0.0..ext).contains(&f64::from(px)) || !(0.0..ext).contains(&f64::from(py)) {
@@ -183,6 +184,33 @@ mod tests {
         assert_eq!(s.beschreibung(mitte.0, mitte.1).unwrap(), "Großstadt");
         // weit weg: keine Kachel → nichts
         assert!(s.naechster(10.0, 10.0).is_none());
+    }
+    /// Ein Ort in fremder Schrift: für Fahrt- und Dateinamen der lateinische Name, sonst der vor Ort.
+    #[test]
+    fn lateinischer_name_bevorzugt() {
+        let (x, y) = (2133, 1361);
+        let orte = ebene(
+            "places",
+            &["kind", "name", "name:de"],
+            &["locality", "Αθήνα", "Athen", "ქუთაისი"],
+            &[
+                Obj { typ: 1, tags: vec![(0, 0), (1, 1), (2, 2)], teile: vec![vec![(2048, 2048)]] },
+                Obj { typ: 1, tags: vec![(0, 0), (1, 3)], teile: vec![vec![(400, 400)]] },
+            ],
+        );
+        let archiv = Archiv::oeffnen(schreiben(
+            &[(kachel_id(12, x, y), gz(&kachel(&[orte])))],
+            &Kopf { kompression_kacheln: 2, kacheltyp: 1, min_zoom: 12, max_zoom: 12, ..Kopf::default() },
+            b"{}",
+        ))
+        .unwrap();
+        let s = Ortssuche::neu(archiv);
+        let mitte = geo(f64::from(x) + 0.5, f64::from(y) + 0.5, 12);
+        let oben_links = geo(f64::from(x) + 0.1, f64::from(y) + 0.1, 12);
+        assert_eq!(s.naechster(mitte.0, mitte.1).unwrap().name, "Athen");
+        // ohne lateinischen Namen bleibt der Name vor Ort
+        assert_eq!(s.naechster(oben_links.0, oben_links.1).unwrap().name, "ქუთაისი");
+        assert!(mvt::lateinisch("Köln-Mülheim (Süd)") && mvt::lateinisch("Łódź") && !mvt::lateinisch("Αθήνα"));
     }
 }
 

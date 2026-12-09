@@ -2,7 +2,7 @@
 //! 16 kHz mono) und im Zwischenspeicher ablegen (`ton/<Schlüssel>.json`); die Stellen selbst kommen daraus mit
 //! den eingestellten Schwellen – ändern sie sich, wird nichts neu ausgewertet.
 
-use dc_analyse::ton::{TonArt, TonProfil, TonSchwellen, ereignisse};
+use dc_analyse::ton::{PIEP_PULSFOLGE, TonArt, TonProfil, TonSchwellen, ereignisse};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -86,11 +86,17 @@ const PIEP_HAEUFUNG_S: f64 = 60.0;
 
 /// Pieptöne, die sich häufen, entfernen: Die Dashcam piept beim Sichern einmal (mehrere Pulse zählen schon als ein
 /// Ton); Musik im Auto liefert dagegen laufend kurze, übersteuerte hohe Töne – in einer 30-Minuten-Fahrt rund 100
-/// Treffer (D-16.26/41). Ein Piepton bleibt nur, wenn innerhalb von [`PIEP_HAEUFUNG_S`] kein weiterer liegt.
+/// Treffer (D-16.26/41). Ein Piepton bleibt nur, wenn innerhalb von [`PIEP_HAEUFUNG_S`] kein weiterer liegt – oder er
+/// selbst eine Folge aus mindestens [`PIEP_PULSFOLGE`] Pulsen ist.
 fn gehaeufte_pieptoene_entfernen(v: &mut Stellen) {
     let piep: Vec<f64> = v.iter().filter(|(_, a)| matches!(a, TonArt::Piep { .. })).map(|(t, _)| *t).collect();
-    v.retain(|(t, a)| {
-        !matches!(a, TonArt::Piep { .. }) || piep.iter().filter(|p| (*p - t).abs() < PIEP_HAEUFUNG_S).count() <= 1
+    v.retain(|(t, a)| match a {
+        // eine Pulsfolge (mehrere Pulse gleicher Höhe im gleichen Takt) ist kein Zufallstreffer
+        TonArt::Piep { anzahl, .. } => {
+            usize::from(*anzahl) >= PIEP_PULSFOLGE
+                || piep.iter().filter(|p| (*p - t).abs() < PIEP_HAEUFUNG_S).count() <= 1
+        }
+        _ => true,
     });
 }
 
@@ -105,9 +111,8 @@ fn profil_holen(video: &Path, ordner: Option<&Path>) -> Option<TonProfil> {
     let ablage = ordner.zip(dp_bibliothek::schluessel(video)).map(|(o, k)| o.join(format!("{k:016x}.json")));
     if let Some(a) = &ablage
         && let Some(p) = std::fs::read_to_string(a).ok().and_then(|t| serde_json::from_str::<TonProfil>(&t).ok())
-        // ältere Profile ohne Tonhöhe, ohne hohes Band oder ohne Spitzen (Piepton) neu berechnen
-        && ((p.hz.len() == p.tonal.len() && p.piep.len() == p.tonal.len() && p.spitze_db.len() == p.tonal.len())
-            || p.tonal.is_empty())
+        // ältere Profile ohne alle Werte (Tonhöhe, hohes Band, Spitzen, Ober- und Unterton) neu berechnen
+        && (p.vollstaendig() || p.tonal.is_empty())
     {
         return Some(p);
     }
@@ -253,5 +258,10 @@ mod haeufung {
             vec![(10.0, piep), (200.0, piep), (203.0, piep), (205.0, hupe), (240.0, piep), (400.0, piep)];
         gehaeufte_pieptoene_entfernen(&mut v);
         assert_eq!(v, vec![(10.0, piep), (205.0, hupe), (400.0, piep)]);
+        // eine Pulsfolge bleibt, auch wenn kurz davor ein einzelner Piep lag
+        let folge = TonArt::Piep { anzahl: 5, hz: 2030.0 };
+        let mut v: Stellen = vec![(100.0, piep), (120.0, folge)];
+        gehaeufte_pieptoene_entfernen(&mut v);
+        assert_eq!(v, vec![(120.0, folge)]);
     }
 }

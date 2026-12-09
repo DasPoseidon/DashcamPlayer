@@ -303,6 +303,17 @@ Bericht wie D-13.
     In der Cloud zeigte das Hauptfenster nur noch die übrigen Perspektiven bzw. den Hinweis beim Vergleich. Prüfen,
     was genau zu sehen ist (Bildschirmfotos ohne echte Inhalte beschreiben) – und beheben, falls es ein Fehler ist.
 
+50. **Piepton schmalbandig (geändert, SD-Karte bzw. Fahrten aus D-16):** Die Fahrt vom 08.12. mit Musik (dort fand
+    der Player den echten Piep beim Sichern nicht, sonst rund 100 Fehltreffer) und die Fahrten 07.12. (Treffer bei
+    0:01, breitbandig) und 04.12. (Halle, drei Treffer). Die Profile werden einmal neu berechnet. Wird der echte
+    Sicherungs-Piep jetzt gefunden (Zeitpunkt und „n Pieptöne“ in den Bericht), bleiben die Fehltreffer weg?
+    Falls nicht: im Spektrogramm Grundton, Oberton und Pulsabstand des echten Pieps notieren (nur Zahlen).
+51. **Layout, Ortsnamen, Rückfall der Offline-Karte (neu):** Layout „Rückspiegel“ wählen, Player schließen und neu
+    starten – steht es noch? Offline-Karte laden, Online-Karte erlauben und aus dem Streifen herauszoomen bzw.
+    -schieben: erscheinen außerhalb Online-Kacheln (ohne Lücken an der Grenze, Quellenangabe beider Karten)? Ohne
+    Online-Karte: leer wie bisher? In einem Gebiet mit nicht-lateinischer Schrift (z. B. Griechenland in der
+    Weltübersicht): Namen lateinisch oder weggelassen, keine Kästchen?
+
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 
 `ocrs` (github.com/robertknight/ocrs) ist eine OCR in reinem Rust; sie bräuchte unter Windows keine

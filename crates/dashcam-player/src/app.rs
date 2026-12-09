@@ -294,12 +294,16 @@ impl App {
             einlesen: None,
             wiedergabe: None,
             layout_name_entwurf: String::new(),
-            // Kommandozeile, sonst Standardlayout des aktiven Profils
+            // Kommandozeile, sonst das zuletzt gewählte, sonst das Standardlayout des aktiven Profils
             layout: start
                 .layout
-                .clone()
-                .or_else(|| crate::profile::aktiv(&einstellungen).map(|i| einstellungen.profile[i].layout.clone()))
-                .and_then(|n| layout_aus_name(&n, &einstellungen))
+                .as_deref()
+                .and_then(|n| layout_aus_name(n, &einstellungen))
+                .or_else(|| layout_aus_name(&einstellungen.letztes_layout, &einstellungen))
+                .or_else(|| {
+                    crate::profile::aktiv(&einstellungen)
+                        .and_then(|i| layout_aus_name(&einstellungen.profile[i].layout, &einstellungen))
+                })
                 .unwrap_or(Layout::FrontGross),
             layout_stand: 0,
             raster_rects: None,
@@ -730,6 +734,7 @@ impl App {
             self.layout = l;
             self.layout_stand += 1;
             self.raster_rects = None;
+            self.einstellungen.letztes_layout = layout_kennung(l, &self.einstellungen);
         }
         self.profil_name = None;
         self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
@@ -4557,6 +4562,9 @@ impl eframe::App for App {
                         if self.layout != vorher {
                             self.layout_stand += 1;
                             self.raster_rects = None;
+                            // für den nächsten Start merken (nicht bei Layouts von der Kommandozeile)
+                            self.einstellungen.letztes_layout = layout_kennung(self.layout, &self.einstellungen);
+                            self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
                         }
                     });
                     ui.add_space(2.0);

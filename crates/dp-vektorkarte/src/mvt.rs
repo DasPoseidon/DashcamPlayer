@@ -46,6 +46,28 @@ impl Objekt {
     pub fn eigenschaft(&self, name: &str) -> Option<&Wert> {
         self.eigenschaften.iter().find(|(k, _)| k == name).map(|(_, v)| v)
     }
+
+    /// Mögliche Namen eines Orts, bevorzugte zuerst: der Name vor Ort (`name`), dann deutsch, englisch und in
+    /// lateinischer Umschrift – ohne doppelte. Wer in einer Schrift ohne passende Zeichen schreiben müsste, nimmt
+    /// den ersten darstellbaren.
+    pub fn namen(&self) -> Vec<String> {
+        let mut aus: Vec<String> = Vec::new();
+        for k in ["name", "name:de", "name:en", "name:latin", "pgf:name"] {
+            if let Some(t) = self.eigenschaft(k).and_then(Wert::text).map(str::trim)
+                && !t.is_empty()
+                && !aus.iter().any(|a| a == t)
+            {
+                aus.push(t.to_owned());
+            }
+        }
+        aus
+    }
+}
+
+/// Nur lateinische Schrift (mit Akzenten), Ziffern, Leer- und Satzzeichen – darstellbar mit jeder üblichen Schrift
+/// und als Teil eines Dateinamens lesbar.
+pub fn lateinisch(s: &str) -> bool {
+    s.chars().all(|c| c.is_ascii() || matches!(c as u32, 0x00A0..=0x024F | 0x1E00..=0x1EFF | 0x2010..=0x2027))
 }
 
 #[derive(Debug, Clone, PartialEq)]
