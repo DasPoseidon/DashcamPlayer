@@ -36,14 +36,22 @@ impl Sprache {
         Sprache::ALLE.into_iter().find(|x| k.starts_with(x.kuerzel()))
     }
 
-    /// Sprache des Systems (`LC_ALL`, `LC_MESSAGES`, `LANG`), sonst Deutsch.
+    /// Sprache des Systems: `LC_ALL`, `LC_MESSAGES`, `LANG` (Linux), sonst die Einstellung des Systems (Windows,
+    /// macOS, Android – dort fehlen diese Variablen meist). Unbekannte Sprachen: Englisch; gar nichts: Deutsch.
     pub fn system() -> Sprache {
-        ["LC_ALL", "LC_MESSAGES", "LANG"]
+        let variable = ["LC_ALL", "LC_MESSAGES", "LANG"]
             .iter()
             .filter_map(|v| std::env::var(v).ok())
-            .find(|v| !v.is_empty() && v != "C" && v != "POSIX")
-            .and_then(|v| Sprache::aus_kuerzel(&v))
-            .unwrap_or(Sprache::De)
+            .find(|v| !v.is_empty() && v != "C" && v != "POSIX");
+        Sprache::aus_angabe(variable.or_else(sys_locale::get_locale).as_deref())
+    }
+
+    /// Sprache aus einer Angabe wie `de_DE.UTF-8` oder `en-US`.
+    fn aus_angabe(angabe: Option<&str>) -> Sprache {
+        match angabe {
+            Some(v) => Sprache::aus_kuerzel(v).unwrap_or(Sprache::En),
+            None => Sprache::De,
+        }
     }
 
     fn katalog(self) -> &'static str {
@@ -195,6 +203,17 @@ impl Uebersetzer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sprache_aus_angabe() {
+        // Linux (LANG), Windows/macOS (sys-locale liefert BCP-47)
+        assert_eq!(Sprache::aus_angabe(Some("de_DE.UTF-8")), Sprache::De);
+        assert_eq!(Sprache::aus_angabe(Some("en-US")), Sprache::En);
+        assert_eq!(Sprache::aus_angabe(Some("de-AT")), Sprache::De);
+        // nicht übersetzte Sprachen: Englisch; gar keine Angabe: Deutsch
+        assert_eq!(Sprache::aus_angabe(Some("fr-FR")), Sprache::En);
+        assert_eq!(Sprache::aus_angabe(None), Sprache::De);
+    }
 
     #[test]
     fn ungefaehre_dauer() {

@@ -10,3 +10,7 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+# Sprache des Systems auch dort, wo keine LANG-Variable gesetzt ist (Windows, macOS, Android)
+sys-locale = "0.3"
