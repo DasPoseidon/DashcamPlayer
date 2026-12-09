@@ -579,13 +579,13 @@ impl App {
         });
         self.bibliothek = Some(b);
         if let Some((i, t, dauer)) = ziel {
-            self.fahrt_waehlen(i);
+            self.fahrt_waehlen(i, true);
             if let Some(w) = &mut self.wiedergabe {
                 w.suchen((t - 10.0).max(0.0));
             }
             self.marken = (Some((t - 10.0).max(0.0)), Some((t + 5.0).min(dauer)));
         } else if !leer {
-            self.fahrt_waehlen(0);
+            self.fahrt_waehlen(0, false);
         }
     }
 
@@ -735,7 +735,10 @@ impl App {
         self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
     }
 
-    fn fahrt_waehlen(&mut self, i: usize) {
+    /// Fahrt `i` öffnen. `gewaehlt`: vom Nutzer ausgewählt (Klick in der Liste, „Ansehen“, Sprung zu einer Stelle) –
+    /// nur dann spielt sie mit „sofort abspielen“ gleich los, nicht nach dem Start, Einlesen oder Durchsuchen einer
+    /// Speicherkarte.
+    fn fahrt_waehlen(&mut self, i: usize, gewaehlt: bool) {
         let Some(b) = &self.bibliothek else { return };
         let mut w = Wiedergabe::neu(
             b,
@@ -748,7 +751,7 @@ impl App {
         if let Some(z) = self.start.zeit {
             w.suchen(z);
         }
-        if self.start.abspielen || self.einstellungen.automatik.sofort_abspielen {
+        if self.start.abspielen || (gewaehlt && self.einstellungen.automatik.sofort_abspielen) {
             w.umschalten();
         }
         self.wiedergabe = Some(w);
@@ -1016,7 +1019,7 @@ impl App {
             }
             Some(j) => {
                 let marken = self.marken;
-                self.fahrt_waehlen(j);
+                self.fahrt_waehlen(j, false);
                 self.marken = marken;
                 if let Some(w) = &mut self.wiedergabe {
                     w.suchen(t);
@@ -1028,7 +1031,7 @@ impl App {
             None => {
                 self.wiedergabe = None;
                 if self.bibliothek.as_ref().is_some_and(|b| !b.fahrten.is_empty()) {
-                    self.fahrt_waehlen(0);
+                    self.fahrt_waehlen(0, false);
                 }
             }
         }
@@ -1566,7 +1569,7 @@ impl App {
             teile.insert(0, neu);
             let laeuft = self.wiedergabe.as_ref().is_some_and(|w| w.uhr.laeuft());
             if let Some((a, _)) = self.vergleich_starten(teile, false) {
-                self.fahrt_waehlen(a);
+                self.fahrt_waehlen(a, false);
                 if let Some(w) = &mut self.wiedergabe {
                     w.suchen(t);
                     if w.uhr.laeuft() != laeuft {
@@ -2038,7 +2041,7 @@ impl App {
             match x {
                 crate::ablauf::Aktion::Oeffnen(i) => {
                     if self.wiedergabe.as_ref().is_none_or(|w| w.fahrt != i) {
-                        self.fahrt_waehlen(i);
+                        self.fahrt_waehlen(i, true);
                     }
                 }
                 crate::ablauf::Aktion::Einlesen => self.neu_einlesen = true,
@@ -3712,7 +3715,7 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         self.einlesen_pruefen();
         if let Some((j, t)) = self.zur_stelle.take() {
-            self.fahrt_waehlen(j);
+            self.fahrt_waehlen(j, true);
             if let Some(w) = &mut self.wiedergabe {
                 w.suchen(t);
             }
@@ -3844,7 +3847,7 @@ impl eframe::App for App {
             });
         }
         if let Some(i) = gewaehlt {
-            self.fahrt_waehlen(i);
+            self.fahrt_waehlen(i, true);
             if schmal {
                 self.bereich = Bereich::Video;
             }
@@ -5465,7 +5468,7 @@ impl eframe::App for App {
         }
         if let Some((f, z)) = wechsel {
             if self.wiedergabe.as_ref().is_none_or(|w| w.fahrt != f) {
-                self.fahrt_waehlen(f);
+                self.fahrt_waehlen(f, true);
             }
             if let Some(w) = &mut self.wiedergabe {
                 w.suchen(z);
