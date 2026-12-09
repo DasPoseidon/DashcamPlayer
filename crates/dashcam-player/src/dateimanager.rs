@@ -13,6 +13,7 @@ pub fn zeigen(pfad: &Path) {
     });
 }
 
+#[cfg_attr(target_os = "android", allow(dead_code))]
 fn still(c: &mut Command) -> &mut Command {
     c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
 }
@@ -31,7 +32,12 @@ fn zeigen_jetzt(pfad: &Path) -> std::io::Result<()> {
     still(Command::new("open").arg("-R").arg(pfad)).spawn().map(|_| ())
 }
 
-#[cfg(all(unix, not(target_os = "macos")))]
+#[cfg(target_os = "android")]
+fn zeigen_jetzt(_pfad: &Path) -> std::io::Result<()> {
+    Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "kein Dateimanager unter Android"))
+}
+
+#[cfg(all(unix, not(target_os = "macos"), not(target_os = "android")))]
 fn zeigen_jetzt(pfad: &Path) -> std::io::Result<()> {
     let uri = datei_uri(pfad);
     let markiert = zbus::blocking::Connection::session()
