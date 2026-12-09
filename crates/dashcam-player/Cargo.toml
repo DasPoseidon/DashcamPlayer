@@ -74,6 +74,10 @@ x11rb = "0.13"
 # accesskit/rfd im Baum
 zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
 
+# Thema des Systems (hell/dunkel) aus der Registry
+[target.'cfg(windows)'.dependencies]
+winreg = "0.55"
+
 # Dateien aus dem Fenster ziehen: Windows und macOS über die Systemfunktion
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 drag = "2.1"

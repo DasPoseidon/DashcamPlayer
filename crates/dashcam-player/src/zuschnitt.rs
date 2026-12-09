@@ -214,8 +214,9 @@ impl Dialog {
         egui::Window::new(tr.t("Zuschnitt speichern"))
             .open(&mut offen)
             .order(egui::Order::Foreground)
-            .pivot(egui::Align2::CENTER_CENTER)
-            .default_pos(ctx.content_rect().center())
+            // oben verankert: wächst der Inhalt (Ergebniszeilen), springen die Knöpfe nicht nach oben
+            .pivot(egui::Align2::CENTER_TOP)
+            .default_pos(crate::farben::oben_mittig(ctx))
             .collapsible(false)
             .resizable(false)
             .default_width(420.0)

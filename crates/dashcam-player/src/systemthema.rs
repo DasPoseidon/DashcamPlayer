@@ -2,11 +2,14 @@
 //! dort nicht zuverlässig (egui bliebe beim Thema vom Start). Deshalb liest der Player die Einstellung
 //! `org.freedesktop.appearance color-scheme` des XDG-Desktop-Portals (GNOME, KDE u. a.) und hört auf ihr
 //! Änderungssignal – direkt per D-Bus (zbus). Fehlt das Portal, gilt weiter, was egui erkennt.
+//!
+//! Unter Windows folgte der Inhalt einem Wechsel ebenfalls nicht (nur die Titelleiste, Bericht 2026-12-09-windows);
+//! dort liest der Player alle 2 s `AppsUseLightTheme` aus der Registry.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
 const UNBEKANNT: u8 = 0;
 const DUNKEL: u8 = 1;
 const HELL: u8 = 2;
@@ -24,17 +27,17 @@ impl std::fmt::Debug for Systemthema {
 }
 
 impl Systemthema {
-    /// Beobachten beginnen (unter Linux im Hintergrund; sonst ohne Wirkung).
+    /// Beobachten beginnen (unter Linux und Windows im Hintergrund; sonst ohne Wirkung).
     pub fn starten(ctx: &egui::Context) -> Self {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         {
             let wert = Arc::new(AtomicU8::new(UNBEKANNT));
             let (w, ctx) = (wert.clone(), ctx.clone());
-            // Der Faden wartet auf Signale und endet mit dem Programm.
+            // Der Faden wartet auf Signale bzw. fragt regelmäßig und endet mit dem Programm.
             let _ = std::thread::Builder::new().name("systemthema".into()).spawn(move || beobachten(&w, &ctx));
             Self { wert }
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", windows)))]
         {
             let _ = ctx;
             Self::default()
@@ -108,6 +111,27 @@ fn beobachten(wert: &AtomicU8, ctx: &egui::Context) {
         {
             setzen(w);
         }
+    }
+}
+
+/// Windows: `AppsUseLightTheme` (1 = hell, 0 = dunkel) regelmäßig lesen; fehlt der Wert, bleibt es bei egui.
+#[cfg(windows)]
+fn beobachten(wert: &AtomicU8, ctx: &egui::Context) {
+    use winreg::RegKey;
+    use winreg::enums::HKEY_CURRENT_USER;
+    let pfad = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+    loop {
+        let hell = RegKey::predef(HKEY_CURRENT_USER)
+            .open_subkey(pfad)
+            .and_then(|k| k.get_value::<u32, _>("AppsUseLightTheme"))
+            .ok();
+        if let Some(h) = hell {
+            let w = if h == 0 { DUNKEL } else { HELL };
+            if wert.swap(w, Ordering::Relaxed) != w {
+                ctx.request_repaint();
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_secs(2));
     }
 }
 

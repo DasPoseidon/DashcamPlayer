@@ -178,6 +178,8 @@ pub struct App {
     /// Erscheinungsbild dieses Laufs (Kommandozeile oder Einstellung) und das zuletzt gesetzte samt Systemthema.
     thema_lauf: crate::farben::Erscheinungsbild,
     thema_angewandt: Option<(crate::farben::Erscheinungsbild, Option<bool>)>,
+    /// Größe des Startfensters schon mit dem Bildschirm verglichen?
+    fenster_eingepasst: bool,
     systemthema: crate::systemthema::Systemthema,
     /// In der Fahrtenliste zum Vergleich vorgemerkte Fahrten (L-10.3), als Fahrtbeginn – bleibt beim Auffrischen.
     vergleich_fahrten: Vec<(f64, bool)>,
@@ -408,6 +410,7 @@ impl App {
             ausschnitt: None,
             thema_lauf: crate::farben::Erscheinungsbild::System,
             thema_angewandt: None,
+            fenster_eingepasst: false,
             systemthema: crate::systemthema::Systemthema::default(),
             vergleich_fahrten: Vec::new(),
             aehnliche: None,
@@ -463,7 +466,9 @@ impl App {
             app.einstellungen_bereich = einstellungen_seiten::Bereich::aus_kennung(b);
         }
         // Einrichtungsassistent: beim ersten Start alle Bereiche, nach einem Update die mit neuen Einstellungen –
-        // nicht für Bildschirmfotos und ohne Einstellungsdatei (außer ausdrücklich mit `--fenster assistent`)
+        // nicht für Bildschirmfotos, nicht wenn ein anderes Fenster ausdrücklich verlangt ist (`--fenster …`; der
+        // Assistent sperrt sonst die Bedienung des Fensters davor) und ohne Einstellungsdatei (außer ausdrücklich mit
+        // `--fenster assistent`)
         let stand = app.einstellungen.assistent_stand;
         if start.fenster.as_deref() == Some("assistent") {
             app.assistent = Some(einstellungen_seiten::Assistent {
@@ -473,6 +478,7 @@ impl App {
             });
         } else if app.einstellungen_pfad.is_some()
             && start.bildschirmfoto.is_none()
+            && start.fenster.is_none()
             && stand < einstellungen_seiten::ASSISTENT_STAND
         {
             let schritte = einstellungen_seiten::Bereich::neu_seit(if erster_start { 0 } else { stand });
@@ -3681,6 +3687,20 @@ fn hud_zeichnen(ui: &egui::Ui, rect: Rect, h: &HudPunkt, tr: &Uebersetzer, meile
     }
 }
 
+/// Ist das Startfenster größer als der Bildschirm (z. B. 1440 × 900 auf 1280 × 800), es maximieren – sonst ragt es
+/// unten und rechts hinaus.
+fn fenster_einpassen(app: &mut App, ctx: &egui::Context) {
+    if app.fenster_eingepasst || app.start.fenstergroesse.is_some() {
+        return;
+    }
+    let (bildschirm, fenster) = ctx.input(|i| (i.viewport().monitor_size, i.viewport().outer_rect));
+    let (Some(b), Some(f)) = (bildschirm, fenster) else { return };
+    app.fenster_eingepasst = true;
+    if f.width() > b.x || f.height() > b.y {
+        ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
+    }
+}
+
 impl eframe::App for App {
     /// `--ziehen`: Maus drücken, in zehn Schritten ziehen, loslassen – je ein Schritt pro Bild.
     fn raw_input_hook(&mut self, ctx: &egui::Context, eingabe: &mut egui::RawInput) {
@@ -3718,6 +3738,7 @@ impl eframe::App for App {
             self.thema_angewandt = Some((self.thema_lauf, system));
         }
         let ctx = ui.ctx().clone();
+        fenster_einpassen(self, &ctx);
         self.einlesen_pruefen();
         if let Some((j, t)) = self.zur_stelle.take() {
             self.fahrt_waehlen(j, true);
@@ -5613,6 +5634,7 @@ mod uebersetzung {
             include_str!("profile.rs"),
             include_str!("diagramme.rs"),
             include_str!("ablauf.rs"),
+            include_str!("lib.rs"),
         ];
         let mut fehlend = Vec::new();
         for q in quellen {

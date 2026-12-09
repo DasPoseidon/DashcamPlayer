@@ -2594,3 +2594,12 @@ msgstr "Match resolution to size"
 
 msgid "Klein gezeigte Perspektiven werden kleiner dekodiert, vergrößerte (Zoom) und angehaltene in voller Auflösung; nicht sichtbare ruhen. Spart viel Rechenzeit, klein gezeigte Bilder können etwas weicher wirken."
 msgstr "Views shown small are decoded smaller, zoomed and paused ones at full resolution; hidden views rest. Saves a lot of computing time; small views may look slightly softer."
+
+msgid "DashcamPlayer konnte kein Fenster öffnen:"
+msgstr "DashcamPlayer could not open a window:"
+
+msgid "Meist fehlt ein Grafiktreiber mit OpenGL 2.0 – bitte den Treiber der Grafikkarte installieren bzw. aktualisieren."
+msgstr "Usually a graphics driver with OpenGL 2.0 is missing – please install or update the driver of your graphics card."
+
+msgid "Ohne Grafikkarte (z. B. in einer virtuellen Maschine) hilft Mesa: opengl32.dll und libgallium_wgl.dll neben DashcamPlayer.exe legen und die Umgebungsvariable GALLIUM_DRIVER=llvmpipe setzen."
+msgstr "Without a graphics card (e.g. in a virtual machine) Mesa helps: put opengl32.dll and libgallium_wgl.dll next to DashcamPlayer.exe and set the environment variable GALLIUM_DRIVER=llvmpipe."

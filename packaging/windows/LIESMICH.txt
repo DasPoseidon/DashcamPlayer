@@ -7,6 +7,12 @@ Die FFmpeg-Bibliotheken (*.dll) müssen im selben Ordner bleiben.
 Portabel: Solange „portable.txt“ neben dem Programm liegt, schreibt der Player nur in den Ordner
 „DashcamPlayer-Daten“ daneben. Eingelesene Ordner und Speicherkarten werden nie verändert.
 
+Startet das Programm nicht (Meldung „OpenGL 2.0“): Grafiktreiber installieren bzw. aktualisieren. Ohne
+Grafikkarte, etwa in einer virtuellen Maschine, hilft Mesa (Software-OpenGL): opengl32.dll und libgallium_wgl.dll
+eines Mesa-Builds für Windows neben DashcamPlayer.exe legen und die Umgebungsvariable GALLIUM_DRIVER=llvmpipe setzen
+(ohne sie wählt Mesa D3D12, das ohne Grafikkarte scheitert). Auf Rechnern mit Grafikkarte diese DLLs nicht
+daneben legen – sonst rechnet auch dort die CPU.
+
 Lizenzen: DashcamPlayer steht unter der AGPL-3.0-or-later (Quelltext: https://github.com/DasPoseidon/DashcamPlayer),
 FFmpeg unter der LGPL (Quelltext: https://ffmpeg.org) – siehe Ordner „lizenzen“.
 
@@ -15,4 +21,6 @@ FFmpeg unter der LGPL (Quelltext: https://ffmpeg.org) – siehe Ordner „lizenz
 DashcamPlayer – portable edition for Windows (x64)
 
 Start DashcamPlayer.exe (no installation). Keep the FFmpeg *.dll files in the same folder. While "portable.txt" is
-present, the player only writes to the folder "DashcamPlayer-Daten" next to it. Licences: see folder "lizenzen".
+present, the player only writes to the folder "DashcamPlayer-Daten" next to it. If it fails with "OpenGL 2.0",
+install or update the graphics driver; without a graphics card (e.g. in a VM) put Mesa's opengl32.dll and
+libgallium_wgl.dll next to the EXE and set GALLIUM_DRIVER=llvmpipe. Licences: see folder "lizenzen".

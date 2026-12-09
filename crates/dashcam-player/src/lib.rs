@@ -97,5 +97,36 @@ pub struct Start {
 
 /// Startet die Oberfläche (blockiert bis zum Schließen).
 pub fn starten(start: Start, optionen: eframe::NativeOptions) -> eframe::Result {
-    eframe::run_native("DashcamPlayer", optionen, Box::new(move |cc| Ok(Box::new(app::App::neu(cc, start)))))
+    let sprache = start.sprache.as_deref().and_then(dp_l10n::Sprache::aus_kuerzel);
+    let ergebnis =
+        eframe::run_native("DashcamPlayer", optionen, Box::new(move |cc| Ok(Box::new(app::App::neu(cc, start)))));
+    if let Err(e) = &ergebnis {
+        fenster_fehler_melden(e, sprache);
+    }
+    ergebnis
+}
+
+/// Ließ sich kein Fenster öffnen (meist fehlt OpenGL 2), sähe man ohne Konsole nichts – also ein Meldungsfenster des
+/// Systems zeigen.
+fn fenster_fehler_melden(fehler: &eframe::Error, sprache: Option<dp_l10n::Sprache>) {
+    let tr = dp_l10n::Uebersetzer::neu(sprache.unwrap_or_else(dp_l10n::Sprache::system));
+    let mut text = format!(
+        "{}\n{fehler}\n\n{}",
+        tr.t("DashcamPlayer konnte kein Fenster öffnen:"),
+        tr.t("Meist fehlt ein Grafiktreiber mit OpenGL 2.0 – bitte den Treiber der Grafikkarte installieren bzw. aktualisieren.")
+    );
+    if cfg!(windows) {
+        text.push_str("\n\n");
+        text.push_str(tr.t("Ohne Grafikkarte (z. B. in einer virtuellen Maschine) hilft Mesa: opengl32.dll und libgallium_wgl.dll neben DashcamPlayer.exe legen und die Umgebungsvariable GALLIUM_DRIVER=llvmpipe setzen."));
+    }
+    eprintln!("{text}");
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = rfd::MessageDialog::new()
+            .set_level(rfd::MessageLevel::Error)
+            .set_title("DashcamPlayer")
+            .set_description(&text)
+            .set_buttons(rfd::MessageButtons::Ok)
+            .show();
+    }
 }

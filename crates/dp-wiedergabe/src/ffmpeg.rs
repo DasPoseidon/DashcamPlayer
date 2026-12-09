@@ -27,6 +27,9 @@ pub struct FfmpegDekoder {
     skalierer: Option<ff::software::scaling::Context>,
     /// Gerät der Hardware-Dekodierung; muss den Dekoder überleben.
     geraet: Option<roh::Geraet>,
+    /// Kamen die Bilder tatsächlich aus der Hardware? (`None` bis zum ersten Bild) – libav dekodiert in Software
+    /// weiter, wenn sich das Gerät zwar anlegen, aber nicht für diesen Strom einrichten lässt.
+    hw_bilder: Option<bool>,
     spur: usize,
     zeitbasis: f64,
     start_s: f64,
@@ -95,6 +98,7 @@ impl FfmpegDekoder {
             dekoder,
             skalierer: None,
             geraet,
+            hw_bilder: None,
             spur,
             zeitbasis,
             start_s,
@@ -125,7 +129,9 @@ impl FfmpegDekoder {
             self.ziel_s = None;
             // Aus dem Grafikspeicher holen
             let mut geladen = ff::util::frame::Video::empty();
-            let quelle = if roh::ist_hardware_bild(&roh) {
+            let aus_hardware = roh::ist_hardware_bild(&roh);
+            self.hw_bilder.get_or_insert(aus_hardware);
+            let quelle = if aus_hardware {
                 roh::herunterladen(&roh, &mut geladen).map_err(|e| Fehler(format!("Hardware-Dekodierung: {e}")))?;
                 &geladen
             } else {
@@ -165,7 +171,10 @@ impl Dekoder for FfmpegDekoder {
     }
 
     fn art(&self) -> &'static str {
-        self.geraet.as_ref().map_or("software", |g| g.name)
+        match (&self.geraet, self.hw_bilder) {
+            (Some(g), None | Some(true)) => g.name,
+            _ => "software",
+        }
     }
 
     fn suchen(&mut self, t_s: f64) -> Result<(), Fehler> {

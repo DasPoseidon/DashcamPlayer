@@ -314,6 +314,17 @@ Bericht wie D-13.
     Online-Karte: leer wie bisher? In einem Gebiet mit nicht-lateinischer Schrift (z. B. Griechenland in der
     Weltübersicht): Namen lateinisch oder weggelassen, keine Kästchen?
 
+52. **Windows-Nachtest (Bericht 2026-12-09-windows, nur Windows):**
+    - Systemthema: Player mit „wie das System“ starten, dann in den Einstellungen von Windows zwischen hell und
+      dunkel wechseln. Folgt der Inhalt jetzt innerhalb von etwa 2 s (nicht nur die Titelleiste)?
+    - Ohne OpenGL 2 (Mesa-DLLs entfernen): erscheint ein Meldungsfenster mit dem Hinweis auf Grafiktreiber bzw.
+      Mesa, statt dass sich der Player stumm beendet?
+    - Bildschirm 1280 × 800: ist das Startfenster maximiert statt über den Rand zu ragen?
+    - `dp-messung --hw`: meldet es bei fehlgeschlagener Hardware-Einrichtung (Basic Display Adapter) jetzt
+      `software` statt `dxva2`? Mit echter Grafikkarte: welches Gerät (`d3d11va` erwartet)?
+    - Zuschnitt: bleibt „Schneiden“ an seiner Stelle, wenn die Ergebniszeilen erscheinen? Mit `--fenster
+      zuschnitt` kommt der Assistent nicht mehr dazwischen.
+
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 
 `ocrs` (github.com/robertknight/ocrs) ist eine OCR in reinem Rust; sie bräuchte unter Windows keine

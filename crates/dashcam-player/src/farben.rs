@@ -70,6 +70,13 @@ pub fn je(dunkel: bool, d: Color32, h: Color32) -> Color32 {
     if dunkel { d } else { h }
 }
 
+/// Anfangsort für Dialoge, die beim Arbeiten wachsen: waagerecht mittig, oben mit etwas Abstand (Pivot
+/// `CENTER_TOP`) – mittig verankert sprängen ihre Knöpfe nach oben, sobald Ergebniszeilen dazukommen.
+pub fn oben_mittig(ctx: &egui::Context) -> egui::Pos2 {
+    let r = ctx.content_rect();
+    egui::pos2(r.center().x, r.top() + (r.height() * 0.08).clamp(24.0, 80.0))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
