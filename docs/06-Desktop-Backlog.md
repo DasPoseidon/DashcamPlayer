@@ -325,6 +325,13 @@ Bericht wie D-13.
     - Zuschnitt: bleibt „Schneiden“ an seiner Stelle, wenn die Ergebniszeilen erscheinen? Mit `--fenster
       zuschnitt` kommt der Assistent nicht mehr dazwischen.
 
+53. **Vergleich im Tunnel (vom Nutzer gemeldet):** In einigen Tunneln liefen die Clips kurz auseinander, vermutlich
+    durch einzelne falsche oder verzögerte GPS-Werte. Abgleich lässt jetzt kurze Ausreißer (bis 20 s, B spränge vor
+    und zurück) weg; wo GPS fehlt, steht „GPS-Lücke“ statt „Anderer Weg“. Mit den Fahrten vom 07.–09.12. die
+    Tunnelstellen im Vergleich ansehen: laufen die Videos durch, ohne zu springen? Falls nicht: mit
+    `DP_VERGLEICH_PROTOKOLL=…csv` die Zeiten um die Stelle festhalten (nur Zeiten, keine Koordinaten) und, wenn
+    möglich, die GPS-Punkte dort beschreiben (eingefroren, Sprung, hinkt hinterher, Tempo 0?).
+
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 
 `ocrs` (github.com/robertknight/ocrs) ist eine OCR in reinem Rust; sie bräuchte unter Windows keine

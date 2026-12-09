@@ -85,6 +85,10 @@ pub struct Vergleich {
     paare: Vec<Paar>,
     /// Ohne GPS in einer der Fahrten: B ist vom Bezugspunkt bis zum Ende gleichmäßig auf A gestreckt.
     pub ohne_gps: bool,
+    /// Zeiten der GPS-Punkte von A und B, die für den Abgleich zählen (ohne eingefrorene) – zeigt, ob zwischen zwei
+    /// gemeinsamen Stellen GPS fehlt (Tunnel) oder die Wege getrennt sind.
+    zeiten_a: Vec<f64>,
+    zeiten_b: Vec<f64>,
 }
 
 /// Wie die zweite Fahrt der ersten folgt (L-10.7).
@@ -92,9 +96,12 @@ pub struct Vergleich {
 pub enum Lauf {
     /// An derselben Stelle wie A.
     Ortsgleich,
-    /// Die Wege sind getrennt (oder GPS fehlt zwischendurch): B läuft gleichmäßig so, dass beide zugleich an der
-    /// nächsten gemeinsamen Stelle ankommen.
+    /// Die Wege sind getrennt: B läuft gleichmäßig so, dass beide zugleich an der nächsten gemeinsamen Stelle
+    /// ankommen.
     Ueberbrueckt,
+    /// Wie [`Lauf::Ueberbrueckt`], aber hier fehlt GPS in einer der Fahrten (Tunnel, kein Empfang) – ob die Wege
+    /// gleich sind, ist nicht bekannt.
+    Luecke,
     /// Keine GPS-Daten: B ist vom Bezugspunkt bis zum Ende gleichmäßig auf A gestreckt.
     Gestreckt,
     /// Vor der ersten oder nach der letzten gemeinsamen Stelle: B läuft im selben Tempo wie A.
@@ -228,6 +235,86 @@ fn ohne_eingefrorene(gps: &[GpsPunkt]) -> Vec<GpsPunkt> {
     aus
 }
 
+/// Fehlt zwischen `von` und `bis` GPS länger als [`LUECKE_S`]? (`zeiten` steigend)
+fn gps_fehlt(zeiten: &[f64], von: f64, bis: f64) -> bool {
+    let mut vorher = von;
+    for &t in &zeiten[zeiten.partition_point(|t| *t <= von)..] {
+        if t >= bis {
+            break;
+        }
+        if t - vorher > LUECKE_S {
+            return true;
+        }
+        vorher = t;
+    }
+    bis - vorher > LUECKE_S
+}
+
+/// Ein Ausreißer ist höchstens so lang (s, in A) …
+const AUSREISSER_S: f64 = 20.0;
+/// … und weicht um mindestens so viele Sekunden von der Geraden zwischen seinen Nachbarn ab.
+const AUSREISSER_ABWEICHUNG_S: f64 = 1.0;
+
+/// Einzelne falsche oder verzögerte GPS-Punkte (oft an Tunnelausfahrten: die ersten Positionen nach dem Fix liegen
+/// daneben oder hinken einige Sekunden hinterher) ergeben abgeglichene Paare, bei denen B kurz vor- oder
+/// zurückspränge. Die Zuordnung (Zeit in B über Zeit in A) verläuft vor und nach so einem Stück gleich steil und
+/// kehrt danach auf ihre Gerade zurück – anders als echte Tempounterschiede, nach denen der Abstand bleibt. Solche
+/// Stücke (bis [`AUSREISSER_S`], mindestens [`AUSREISSER_ABWEICHUNG_S`] neben der Geraden) fallen weg; dazwischen wird
+/// gleichmäßig gerechnet. Halte (verbundene Paare) und der Bezugspunkt bleiben.
+fn ausreisser_entfernen(paare: Vec<Paar>, a0: f64) -> Vec<Paar> {
+    let steigung = |x: &Paar, y: &Paar| (y.b - x.b) / (y.a - x.a);
+    let aehnlich = |x: f64, y: f64| x > 0.0 && y > 0.0 && (x / y).max(y / x) <= 1.3;
+    let mut aus: Vec<Paar> = Vec::with_capacity(paare.len());
+    let mut i = 0;
+    while i < paare.len() {
+        // Ende eines Ausreißer-Stücks ab i
+        let mut weg = None;
+        if let Some(p) = aus.last().copied()
+            && !paare[i].verbunden
+        {
+            let davor = aus.len().checked_sub(2).map(|n| aus[n]).filter(|d| !p.verbunden && p.a - d.a <= LUECKE_S);
+            for k in i..paare.len() {
+                let x = &paare[k];
+                if x.a - paare[i].a > AUSREISSER_S || x.a == a0 || x.verbunden {
+                    break;
+                }
+                let Some(q) = paare.get(k + 1) else { break };
+                if q.verbunden || q.a - p.a > AUSREISSER_S + 2.0 * LUECKE_S {
+                    break;
+                }
+                let danach = paare.get(k + 2).filter(|d| !d.verbunden && d.a - q.a <= LUECKE_S);
+                // vor und nach dem Stück gleich steil, und q liegt auf der Verlängerung von davor–p: Die Zuordnung
+                // kehrt auf ihre Gerade zurück
+                let m = match (davor.map(|d| steigung(&d, &p)), danach.map(|d| steigung(q, d))) {
+                    (Some(v), Some(n)) if aehnlich(v, n) => (v + n) / 2.0,
+                    (Some(e), None) | (None, Some(e)) => e,
+                    _ => continue,
+                };
+                let erwartet = p.b + m * (q.a - p.a);
+                if !(0.33..=3.0).contains(&m) || (q.b - erwartet).abs() > 0.5 + 0.05 * (q.a - p.a) {
+                    continue;
+                }
+                let bruecke = steigung(&p, q);
+                // das Stück beginnt und endet neben der Geraden (sonst gehörten Paare auf der Geraden dazu)
+                let neben = |y: &Paar| (y.b - (p.b + bruecke * (y.a - p.a))).abs();
+                let abweichung = paare[i..=k].iter().map(neben).fold(0.0, f64::max);
+                let rand = AUSREISSER_ABWEICHUNG_S / 2.0;
+                if abweichung >= AUSREISSER_ABWEICHUNG_S && neben(&paare[i]) >= rand && neben(x) >= rand {
+                    weg = Some(k);
+                    break;
+                }
+            }
+        }
+        if let Some(k) = weg {
+            i = k + 1;
+            continue;
+        }
+        aus.push(paare[i]);
+        i += 1;
+    }
+    aus
+}
+
 /// Abgeglichenes Zeitpaar (A, B); `verbunden`: gehört mit dem vorigen zusammen, auch über eine längere Zeit (ein
 /// Halt von A).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -326,7 +413,8 @@ impl Vergleich {
         let a = Streckenzeit::neu(gps_a);
         let sa0 = a.strecke(a0)?;
         Streckenzeit::neu(gps_b).strecke(b0)?;
-        let (ka, kb) = (knoten(&ohne_eingefrorene(gps_a)), knoten(&ohne_eingefrorene(gps_b)));
+        let (ga, gb) = (ohne_eingefrorene(gps_a), ohne_eingefrorene(gps_b));
+        let (ka, kb) = (knoten(&ga), knoten(&gb));
         let i0 = ka.partition_point(|k| k.ab < a0).min(ka.len() - 1);
         let j0 = kb.partition_point(|k| k.ab < b0).min(kb.len() - 1);
         let mut paare = abgleichen(&ka, &kb, i0, j0, false);
@@ -334,6 +422,7 @@ impl Vergleich {
         paare.retain(|p| p.a < a0 && p.b <= b0);
         paare.push(Paar { a: a0, b: b0, verbunden: false });
         paare.extend(abgleichen(&ka, &kb, i0, j0, true).into_iter().filter(|p| p.a > a0 && p.b >= b0));
+        let paare = ausreisser_entfernen(paare, a0);
         // kurze Stücke weg: Wo sich zwei verschiedene Wege nur berühren, spränge B sonst hin und her
         let mut stuecke: Vec<Vec<Paar>> = Vec::new();
         for p in paare {
@@ -353,7 +442,8 @@ impl Vergleich {
             })
             .flatten()
             .collect();
-        Some(Self { a, a0, b0, sa0, paare, ohne_gps: false })
+        let zeiten = |g: &[GpsPunkt]| g.iter().map(|p| p.t_s).collect();
+        Some(Self { a, a0, b0, sa0, paare, ohne_gps: false, zeiten_a: zeiten(&ga), zeiten_b: zeiten(&gb) })
     }
 
     /// Vergleich ohne GPS (L-10.7): A ab `a0` bis `ende_a` und B ab `b0` bis `ende_b` laufen gleichmäßig gestreckt
@@ -365,7 +455,7 @@ impl Vergleich {
         let a = Streckenzeit::neu(gps_a);
         let sa0 = a.strecke(a0).unwrap_or(0.0);
         let paare = vec![Paar { a: a0, b: b0, verbunden: false }, Paar { a: ende_a, b: ende_b, verbunden: true }];
-        Some(Self { a, a0, b0, sa0, paare, ohne_gps: true })
+        Some(Self { a, a0, b0, sa0, paare, ohne_gps: true, zeiten_a: Vec::new(), zeiten_b: Vec::new() })
     }
 
     /// Zeit in B zur Zeit `t_a` in A und wie B folgt – anders als [`Self::zeit_b`] auch dort, wo die Wege getrennt
@@ -420,7 +510,10 @@ impl Vergleich {
         }
         let i = self.paare.partition_point(|p| p.a <= t_a);
         let (t, lauf) = match (i.checked_sub(1).map(|j| self.paare[j]), self.paare.get(i)) {
-            (Some(x), Some(y)) => (x.b + (y.b - x.b) * (t_a - x.a) / (y.a - x.a), Lauf::Ueberbrueckt),
+            (Some(x), Some(y)) => {
+                let luecke = gps_fehlt(&self.zeiten_a, x.a, y.a) || gps_fehlt(&self.zeiten_b, x.b, y.b);
+                (x.b + (y.b - x.b) * (t_a - x.a) / (y.a - x.a), if luecke { Lauf::Luecke } else { Lauf::Ueberbrueckt })
+            }
             (Some(x), None) => (x.b + (t_a - x.a), Lauf::Frei),
             (None, Some(y)) => (y.b + (t_a - y.a), Lauf::Frei),
             (None, None) => return None,
@@ -968,7 +1061,31 @@ mod tests {
             assert!((1.5..2.6).contains(&tempo), "bei {t}: Tempo von B {tempo}");
             t += 0.5;
         }
-        assert_eq!(v.folgen(60.0).unwrap().1, Lauf::Ueberbrueckt, "im Tunnel überbrückt");
+        assert_eq!(v.folgen(60.0).unwrap().1, Lauf::Luecke, "im Tunnel überbrückt, als GPS-Lücke");
+    }
+
+    #[test]
+    fn falsche_und_verzoegerte_punkte() {
+        // Gerade Strecke, B halb so schnell (B bei der doppelten Zeit). Bei B liegt ein Punkt 200 m daneben voraus,
+        // fünf Punkte hinken 4 s hinterher (Tunnelausfahrt); bei A liegt ein Punkt 150 m zurück. Das darf B nicht
+        // kurz vor- und zurückspringen lassen.
+        let zug = [(0.0, 0.0), (0.0, 4000.0)];
+        let mut a = linienzug(&zug, 20.0, 0.0, (f64::MAX, f64::MAX));
+        let mut b = linienzug(&zug, 10.0, 0.0, (f64::MAX, f64::MAX));
+        let grad_je_m = 1.0 / ERDRADIUS_M.to_radians();
+        b[60].lat += 200.0 * grad_je_m;
+        for i in 200..205 {
+            b[i].lat = b[i - 4].lat;
+        }
+        a[150].lat -= 150.0 * grad_je_m;
+        let v = Vergleich::neu(&a, 0.0, &b, 0.0).unwrap();
+        let mut t = 0.0;
+        while t < 190.0 {
+            let (tb, lauf) = v.folgen(t).unwrap();
+            assert!((tb - 2.0 * t).abs() < 1.0, "bei {t}: B bei {tb} statt {}", 2.0 * t);
+            assert_eq!(lauf, Lauf::Ortsgleich, "bei {t}");
+            t += 0.5;
+        }
     }
 
     #[test]

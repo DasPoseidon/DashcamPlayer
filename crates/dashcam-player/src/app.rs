@@ -1510,7 +1510,11 @@ impl App {
                                         // gemeinsamen Stelle
                                         if lauf == Some(Lauf::Ueberbrueckt) {
                                             ui.label(RichText::new(tr.t("Anderer Weg")).weak()).on_hover_text(tr.t(
-                                                "Die Fahrten trennen sich hier (oder GPS fehlt): Das Video läuft gleichmäßig so, dass beide zugleich an der nächsten gemeinsamen Stelle ankommen.",
+                                                "Die Fahrten trennen sich hier: Das Video läuft gleichmäßig so, dass beide zugleich an der nächsten gemeinsamen Stelle ankommen.",
+                                            ));
+                                        } else if lauf == Some(Lauf::Luecke) {
+                                            ui.label(RichText::new(tr.t("GPS-Lücke")).weak()).on_hover_text(tr.t(
+                                                "Hier fehlt GPS (z. B. im Tunnel): Das Video läuft gleichmäßig so, dass beide zugleich an der nächsten gemeinsamen Stelle ankommen.",
                                             ));
                                         }
                                         let text = if d >= 0.0 {

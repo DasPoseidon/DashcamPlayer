@@ -2538,8 +2538,14 @@ msgstr "The speed this video is playing at right now – the first drive at the 
 msgid "Anderer Weg"
 msgstr "Different route"
 
-msgid "Die Fahrten trennen sich hier (oder GPS fehlt): Das Video läuft gleichmäßig so, dass beide zugleich an der nächsten gemeinsamen Stelle ankommen."
-msgstr "The drives part ways here (or GPS is missing): the video plays at an even speed so that both reach the next shared spot at the same time."
+msgid "Die Fahrten trennen sich hier: Das Video läuft gleichmäßig so, dass beide zugleich an der nächsten gemeinsamen Stelle ankommen."
+msgstr "The drives part ways here: the video plays at an even speed so that both reach the next shared spot at the same time."
+
+msgid "GPS-Lücke"
+msgstr "GPS gap"
+
+msgid "Hier fehlt GPS (z. B. im Tunnel): Das Video läuft gleichmäßig so, dass beide zugleich an der nächsten gemeinsamen Stelle ankommen."
+msgstr "No GPS here (e.g. in a tunnel): the video plays at an even speed so that both reach the next shared spot at the same time."
 
 msgid "Keine gemeinsame Strecke"
 msgstr "No shared route"
