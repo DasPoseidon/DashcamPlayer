@@ -40,7 +40,7 @@ in der Tabelle mit „(Windows)“ ergänzen, z. B. „erledigt (Windows)“.
 | D-6 | erledigt | Offline-Karte mit der eigenen Bibliothek laden, Größe und Darstellung prüfen |
 | D-7 | teilweise (Windows: kein Live-Wechsel, s. Bericht 2026-12-09-windows) | Erscheinungsbild folgt dem Systemthema (hell/dunkel) |
 | D-8 | teilweise (Windows: 1, 7, 8 – s. Bericht 2026-12-09-windows) | Nachtest nach den Korrekturen aus dem Bericht 2026-12-02 |
-| D-9 | erledigt (Windows; Zuschnitt und HW offen – s. Bericht 2026-12-09-windows) | Portable Ausgaben (AppImage, Windows-ZIP, Einzel-EXE) ausprobieren |
+| D-9 | erledigt (Windows; nur HW-Dekodierung offen – s. Bericht 2026-12-09-windows) | Portable Ausgaben (AppImage, Windows-ZIP, Einzel-EXE) ausprobieren |
 | D-10 | erledigt (über D-13, s. Bericht 2026-12-04-D-13) | OCR-Rückfall mit echten Clips ohne eingebettete Telemetrie |
 | D-11 | erledigt (ohne Ohr, Messung s. Bericht 2026-12-04-D-11) | Ton echter Clips: hörbar, synchron zum Bild, über Dateigrenzen; Zeitversatz je Perspektive; laute Stellen/Hupen |
 | D-12 | teilweise (2, 8, 10, 11, 16–18 + Export; s. Bericht 2026-12-04-D-12) | Bedienung neuer Funktionen: eigene Layouts, Notizen/Schlagwörter, Namensvorlage für Zuschnitte, Duplikate, Einlesen abbrechen, Vergleich vorgemerkter Fahrten, GPS-Korrektur, Fahrten trennen/zusammenführen, Einrasten, Überschreib-Schätzung und Import-Ordnerstruktur, Profile, Vorschläge zum Nachsichern, Diagramme, Markierungen im Bild, Videoexport, Proxies |
