@@ -222,6 +222,8 @@ mod tests {
         }
         assert_eq!(n, 50);
         assert!((letzte - 49.0 / 25.0).abs() < 0.02, "{letzte}");
+        // Dekoder schließen – Windows löscht keine offenen Dateien
+        drop(d);
         assert_eq!(belegt(&ordner.join("proxies")).1, 1);
 
         // Abbruch: keine halbe Datei

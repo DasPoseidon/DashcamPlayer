@@ -2087,6 +2087,8 @@ mod tests {
         let bild = dek.naechstes().unwrap().unwrap();
         assert_eq!((bild.breite, bild.hoehe), (1280, 720));
         let g = bild_lesen(&bild.rgba, 1280, 720, &Schrift::default(), None, &dc_ocr::OCR_REGION, None, None);
+        // Dekoder schließen – Windows löscht keine offenen Dateien
+        drop(dek);
         assert_eq!(g.zeilen.len(), 2);
         let mut sch = Schrift::default();
         for ((z, _), t) in g.zeilen.iter().zip(text) {

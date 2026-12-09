@@ -360,6 +360,8 @@ mod tests {
         t.suchen(1.0).unwrap();
         let (t0, _) = t.naechstes().unwrap().unwrap();
         assert!((t0 - 1.0).abs() < 0.03, "{t0}");
+        // Datei schließen – Windows löscht keine offenen Dateien
+        drop(t);
         // Datei ohne Ton
         let ohne = d.join("ohne.mp4");
         Command::new("ffmpeg")
@@ -395,6 +397,7 @@ mod tests {
         // Pause: schweigt und leert den Puffer
         ton.aktualisieren(2.5, false, 1.0);
         assert!(ton.puffer.lock().unwrap().start.is_none());
+        drop(ton);
         std::fs::remove_dir_all(d).unwrap();
     }
 
