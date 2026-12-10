@@ -173,7 +173,9 @@ fn messen(o: &Optionen) -> Result<Value, String> {
     let start = Instant::now();
     let mut stroeme = Vec::new();
     for (name, fabrik) in fabriken(o)? {
-        let s = Strom::starten(fabrik).map_err(|e| format!("{name}: {e}"))?;
+        let mut s = Strom::starten(fabrik).map_err(|e| format!("{name}: {e}"))?;
+        // gemessen wird der reine Durchsatz: kein Springen nach vorn, wenn der Dekoder zurückfällt
+        s.nachholen = false;
         stroeme.push((name, s));
     }
     let geoeffnet = start.elapsed().as_secs_f64();

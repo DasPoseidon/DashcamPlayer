@@ -7,6 +7,13 @@ use std::time::Instant;
 /// So viele Bilder dekodiert ein Strom voraus.
 pub const VORRAT: usize = 6;
 
+/// Liegt das gezeigte Bild so weit (Medienzeit) hinter der Uhr, weil der Dekoder nicht mitkommt, springt der Strom
+/// nach vorn, statt immer weiter zurückzufallen.
+pub const NACHHOLEN_AB_S: f64 = 0.5;
+/// Nach einem Sprung frühestens so lange (Wandzeit) bis zum nächsten Nachholen – sonst zeigt ein überlasteter
+/// Rechner nur noch Sprungziele.
+const NACHHOLEN_PAUSE_S: f64 = 1.0;
+
 enum Befehl {
     Suchen { t_s: f64, generation: u64 },
     Ende,
@@ -23,6 +30,8 @@ pub struct Statistik {
     pub haenger: u64,
     /// Dauer des letzten Sprungs bis zum ersten passenden Bild (s).
     pub letzter_sprung_s: Option<f64>,
+    /// Sprünge nach vorn, weil der Dekoder hinter der Uhr zurückgefallen war.
+    pub nachgeholt: u64,
 }
 
 /// Eine Perspektive: Dekoder im eigenen Thread, Bildwarteschlange, Auswahl des Bildes zur Uhrzeit.
@@ -38,6 +47,15 @@ pub struct Strom {
     pub fehler: Option<Fehler>,
     ende_erreicht: bool,
     faden: Option<JoinHandle<()>>,
+    /// Fällt der Dekoder hinter die Uhr zurück, nach vorn springen (Standard). Aus nur zum Messen des reinen
+    /// Durchsatzes (`dp-messung`).
+    pub nachholen: bool,
+    /// Letzter Aufruf von [`Self::bild_fuer`] (Wandzeit, Medienzeit) – daraus das Tempo der Uhr.
+    letzter_aufruf: Option<(Instant, f64)>,
+    /// Geglättetes Tempo der Uhr (Medienzeit je Wandzeit).
+    uhr_tempo: f64,
+    /// Ende des letzten Sprungs (Wandzeit).
+    sprung_ende: Option<Instant>,
 }
 
 impl Strom {
@@ -102,6 +120,10 @@ impl Strom {
             fehler: None,
             ende_erreicht: false,
             faden: Some(faden),
+            nachholen: true,
+            letzter_aufruf: None,
+            uhr_tempo: 1.0,
+            sprung_ende: None,
         };
         s.suchen(0.0);
         Ok(s)
@@ -136,7 +158,21 @@ impl Strom {
 
     /// Bild zur Medienzeit `t_s`: das mit dem größten Zeitstempel ≤ `t_s` (Toleranz eine halbe Bilddauer).
     /// Ältere werden übersprungen (gezählt als verworfen). Ohne passendes Bild bleibt das vorige stehen.
+    ///
+    /// Kommt der Dekoder nicht mit (stark ausgelasteter Rechner), läge das gezeigte Bild sonst immer weiter hinter
+    /// der Uhr – im Vergleich laufen die Fahrten dann auseinander, bis eine Pause neu ansetzt. Ab
+    /// [`NACHHOLEN_AB_S`] Rückstand springt der Strom deshalb nach vorn, um die Dauer eines Sprungs voraus.
     pub fn bild_fuer(&mut self, t_s: f64) -> Option<&Bild> {
+        let jetzt = Instant::now();
+        if let Some((w, t)) = self.letzter_aufruf {
+            let dw = jetzt.duration_since(w).as_secs_f64();
+            let dt = t_s - t;
+            // Sprünge der Uhr zählen nicht
+            if dw > 0.001 && (-0.001..=2.0).contains(&dt) {
+                self.uhr_tempo = 0.9 * self.uhr_tempo + 0.1 * (dt / dw).clamp(0.0, 16.0);
+            }
+        }
+        self.letzter_aufruf = Some((jetzt, t_s));
         self.einsammeln();
         let toleranz = 0.5 / self.info.bilder_je_s.max(1.0);
         let mut neu: Option<Bild> = None;
@@ -154,6 +190,7 @@ impl Strom {
                 {
                     self.statistik.letzter_sprung_s = Some(seit.elapsed().as_secs_f64());
                     self.sprung_seit = None;
+                    self.sprung_ende = Some(jetzt);
                 }
                 self.statistik.gezeigt += 1;
                 self.aktuell = Some(b);
@@ -167,7 +204,30 @@ impl Strom {
             }
             None => {}
         }
+        self.nachholen_bei(t_s, jetzt);
         self.aktuell.as_ref()
+    }
+
+    /// Ist der Dekoder hinter die Uhr zurückgefallen (nichts Passendes mehr vorrätig, das gezeigte Bild
+    /// [`NACHHOLEN_AB_S`] alt), nach vorn springen: um so viel voraus, wie die Uhr während eines Sprungs weiterläuft.
+    fn nachholen_bei(&mut self, t_s: f64, jetzt: Instant) {
+        if !self.nachholen || self.ende_erreicht || self.fehler.is_some() || !self.warteschlange.is_empty() {
+            return;
+        }
+        let Some(a) = &self.aktuell else { return };
+        if t_s - a.zeit_s < NACHHOLEN_AB_S || t_s >= self.info.dauer_s {
+            return;
+        }
+        // ein Sprung läuft noch (höchstens 3 s abwarten) oder der letzte ist eben erst fertig
+        if self.sprung_seit.is_some_and(|(seit, _)| seit.elapsed().as_secs_f64() < 3.0)
+            || self.sprung_ende.is_some_and(|e| jetzt.duration_since(e).as_secs_f64() < NACHHOLEN_PAUSE_S)
+        {
+            return;
+        }
+        let sprungdauer = self.statistik.letzter_sprung_s.unwrap_or(0.3).clamp(0.1, 2.0);
+        let ziel = (t_s + 1.5 * sprungdauer * self.uhr_tempo).min(self.info.dauer_s);
+        self.statistik.nachgeholt += 1;
+        self.suchen(ziel);
     }
 
     /// Wartet der Strom nach einem Sprung noch auf das erste Bild an der Zielstelle?
@@ -246,6 +306,39 @@ mod tests {
             std::thread::sleep(Duration::from_millis(1));
         }
         assert!(s.statistik.gezeigt > 100);
+    }
+
+    #[test]
+    fn zu_langsamer_dekoder_holt_auf() {
+        // Dekoder schafft nur etwa die Hälfte der Bilder in Echtzeit: ohne Nachholen fiele das gezeigte Bild immer
+        // weiter zurück (der Vergleich lief so auseinander), mit Nachholen bleibt der Rückstand begrenzt
+        let rueckstand = |nachholen: bool| {
+            let mut s = Strom::starten(|| {
+                let mut d = Testbild::neu(8, 4, 30.0, 60.0, [1, 2, 3]);
+                d.arbeit = Duration::from_millis(60);
+                Ok(Box::new(d) as Box<dyn Dekoder>)
+            })
+            .unwrap();
+            s.nachholen = nachholen;
+            warten_bis(&mut s, 0.0);
+            let beginn = Instant::now();
+            let mut max = 0.0f64;
+            while beginn.elapsed().as_secs_f64() < 4.0 {
+                let t = beginn.elapsed().as_secs_f64();
+                if let Some(b) = s.bild_fuer(t) {
+                    // die erste Sekunde einschwingen lassen
+                    if t > 1.0 {
+                        max = max.max(t - b.zeit_s);
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(16));
+            }
+            (max, s.statistik.nachgeholt)
+        };
+        let (ohne, n) = rueckstand(false);
+        assert!(ohne > 1.5 && n == 0, "ohne Nachholen wächst der Rückstand: {ohne} ({n})");
+        let (mit, n) = rueckstand(true);
+        assert!(mit < 1.2 && n > 0, "mit Nachholen begrenzt: {mit} ({n} Sprünge)");
     }
 
     #[test]

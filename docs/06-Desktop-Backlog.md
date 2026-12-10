@@ -332,6 +332,14 @@ Bericht wie D-13.
     `DP_VERGLEICH_PROTOKOLL=…csv` die Zeiten um die Stelle festhalten (nur Zeiten, keine Koordinaten) und, wenn
     möglich, die GPS-Punkte dort beschreiben (eingefroren, Sprung, hinkt hinterher, Tempo 0?).
 
+54. **Vergleich auf ausgelastetem Rechner (Windows, vom Nutzer gemeldet):** Beim Vergleich zweier Fahrten auf einem
+    stark ausgelasteten Laptop liefen die Videos immer weiter auseinander; nach einer Pause sprangen sie wieder
+    synchron. Ursache: Der Dekoder kam nicht mit, das gezeigte Bild fiel immer weiter hinter die Uhr zurück. Jetzt
+    springt ein Strom ab 0,5 s Rückstand nach vorn (um die Dauer eines Sprungs voraus). Prüfen: Vergleich zweier
+    Fahrten unter Last (z. B. zusätzlich ein Videoexport oder Tempo 2×), mehrere Minuten – bleiben die Videos
+    beieinander (Abstand der Uhrzeit-Einblendungen unter etwa 1 s)? Ruckelt es dabei stark (häufige kleine
+    Sprünge)? Mit `DP_VERGLEICH_PROTOKOLL=…csv` die Spalte „gezeigt“ gegen die Sollzeit festhalten.
+
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 
 `ocrs` (github.com/robertknight/ocrs) ist eine OCR in reinem Rust; sie bräuchte unter Windows keine
