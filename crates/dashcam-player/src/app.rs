@@ -835,13 +835,9 @@ impl App {
         if !self.einstellungen.automatik.fahrten_ergaenzen && !self.karte_ganz() {
             return Vec::new();
         }
-        let ist_karte = |o: &Path| {
-            self.kartensuche.karten.iter().any(|k| o.starts_with(&k.pfad))
-                || self.import.as_ref().is_some_and(|d| o.starts_with(d.karte_pfad()))
-        };
         let kandidaten: Vec<PathBuf> = if self.ist_bibliothek {
             self.kartensuche.karten.iter().map(|k| k.pfad.clone()).collect()
-        } else if ordner.iter().all(|o| ist_karte(o)) {
+        } else if ordner.iter().all(|o| self.ist_karte(o)) {
             self.bibliotheks_ordner()
         } else {
             Vec::new()
@@ -850,9 +846,21 @@ impl App {
         kandidaten.into_iter().filter(|k| !ordner.iter().any(|o| k.starts_with(o) || o.starts_with(k))).collect()
     }
 
-    /// „nur Speicherkarte“ wirkt: Bibliothek gezeigt und eine Karte eingesteckt.
+    /// Liegt `o` auf einer erkannten Speicherkarte (oder der im Import-Dialog)?
+    fn ist_karte(&self, o: &Path) -> bool {
+        self.kartensuche.karten.iter().any(|k| o.starts_with(&k.pfad))
+            || self.import.as_ref().is_some_and(|d| o.starts_with(d.karte_pfad()))
+    }
+
+    /// Gerade wird eine Speicherkarte durchgesehen (nicht die Bibliothek).
+    fn karte_gezeigt(&self) -> bool {
+        !self.ist_bibliothek && self.ordner.as_deref().is_some_and(|o| self.ist_karte(o))
+    }
+
+    /// „nur Speicherkarte“ wirkt: Karte durchgesehen, Haken gesetzt. Dann wird die Bibliothek ergänzend gelesen (auch
+    /// wenn das Ergänzen sonst aus ist), damit erkennbar ist, was dort schon liegt.
     fn karte_ganz(&self) -> bool {
-        self.nur_karte && self.ist_bibliothek && !self.kartensuche.karten.is_empty()
+        self.nur_karte && self.karte_gezeigt()
     }
 
     /// Alle Bibliotheksordner anzeigen. `auffrischen`: Fahrt und Stelle behalten (nach Änderungen im Ordner).
@@ -888,9 +896,8 @@ impl App {
         let mit_speicher = self.einstellungen.automatik.zwischenspeicher;
         let mut optionen = self.optionen();
         optionen.ergaenzung = self.ergaenzung(&ordner);
-        optionen.ergaenzung_ganz = self.karte_ganz();
         self.ergaenzt = optionen.ergaenzung.clone();
-        self.ergaenzt_ganz = optionen.ergaenzung_ganz;
+        self.ergaenzt_ganz = self.karte_ganz();
         let zuschnitte: Vec<PathBuf> =
             self.zuschnitt_ordner().into_iter().filter(|z| !ordner.iter().any(|o| z.starts_with(o))).collect();
         let abbrechen = Arc::new(AtomicBool::new(false));
@@ -2096,6 +2103,8 @@ impl App {
         let n = self.bibliothek.as_ref().map_or(0, |b| b.fahrten.len());
         ui.heading(if self.ist_bibliothek {
             tr.t("Bibliothek")
+        } else if self.karte_gezeigt() {
+            tr.t("Speicherkarte")
         } else if self.ordner.is_some() {
             tr.t("Ordner")
         } else {
@@ -2105,9 +2114,21 @@ impl App {
             ui.label(RichText::new(o.display().to_string()).weak().small());
         }
         let mut filter = self.filter.clone();
-        if self.karte_ganz() {
-            filter.nur_unter = self.kartensuche.karten.iter().map(|k| k.pfad.clone()).collect();
-        }
+        // „nur Speicherkarte“: Aufnahmen (Gruppen gleicher Dateien), die nur auf der Karte liegen
+        let nur_auf_karte: Option<std::collections::HashSet<usize>> = self.karte_ganz().then(|| {
+            self.bibliothek.as_ref().map_or_else(std::collections::HashSet::new, |b| {
+                let mut auf_karte = std::collections::HashSet::new();
+                let mut woanders = std::collections::HashSet::new();
+                for (i, c) in b.clips.iter().enumerate() {
+                    let gruppe = c.duplikat_von.unwrap_or(i);
+                    match &c.quelle {
+                        Quelle::Datei(p) | Quelle::NurTelemetrie(p) if self.ist_karte(p) => auf_karte.insert(gruppe),
+                        _ => woanders.insert(gruppe),
+                    };
+                }
+                auf_karte.difference(&woanders).copied().collect()
+            })
+        });
         if self.filter_ausschnitt {
             filter.ausschnitt = self.karte.ausschnitt;
         }
@@ -2119,6 +2140,12 @@ impl App {
                     let brauchen = !filter.text.trim().is_empty() || filter.schlagwort.is_some();
                     let texte = if brauchen { self.fahrt_texte(f) } else { Vec::new() };
                     filter.passt_in(b, f, &texte)
+                        && nur_auf_karte.as_ref().is_none_or(|n| {
+                            f.spuren
+                                .iter()
+                                .flat_map(|s| &s.teile)
+                                .any(|t| n.contains(&b.clips[t.clip].duplikat_von.unwrap_or(t.clip)))
+                        })
                 })
                 .collect()
         });
@@ -2592,23 +2619,13 @@ impl App {
         if let Some(monat) = &mut self.kalender {
             kalender(ui, &tr, monat, &tage, &mut self.filter.tag);
         }
+        let karte_gezeigt = self.karte_gezeigt();
         ui.horizontal(|ui| {
             ui.checkbox(&mut self.filter.nur_gesicherte, tr.t("nur gesicherte"));
-            if self.ist_bibliothek {
-                // immer sichtbar – ohne eingesteckte Karte ausgegraut, damit man den Filter findet
-                let karte = !self.kartensuche.karten.is_empty();
-                if !karte {
-                    self.nur_karte = false;
-                }
-                ui.add_enabled(karte, egui::Checkbox::new(&mut self.nur_karte, tr.t("nur Speicherkarte")))
-                    .on_hover_text(tr.t(
-                        "Nur Fahrten, die noch auf der eingesteckten Speicherkarte liegen und nicht in der Bibliothek.",
-                    ))
-                    .on_disabled_hover_text(if self.einstellungen.automatik.karten_erkennen {
-                        tr.t("Keine Speicherkarte erkannt.")
-                    } else {
-                        tr.t("Das Erkennen von Speicherkarten ist ausgeschaltet (Einstellungen, Statusleiste „Speicherkarten“).")
-                    });
+            if karte_gezeigt {
+                ui.checkbox(&mut self.nur_karte, tr.t("nur Speicherkarte")).on_hover_text(tr.t(
+                    "Nur Fahrten mit Aufnahmen, die bisher nur auf der Karte liegen – was schon in der Bibliothek ist, wird ausgeblendet.",
+                ));
             }
             if b.fahrten.iter().any(|f| f.zuschnitt) || self.filter.nur_zuschnitte {
                 ui.checkbox(&mut self.filter.nur_zuschnitte, tr.t("nur Zuschnitte"));

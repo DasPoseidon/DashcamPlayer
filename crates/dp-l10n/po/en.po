@@ -2447,8 +2447,8 @@ msgstr "{n} sidecar files written next to the clips"
 msgid "nur Speicherkarte"
 msgstr "memory card only"
 
-msgid "Nur Fahrten, die noch auf der eingesteckten Speicherkarte liegen und nicht in der Bibliothek."
-msgstr "Only trips that are still on the inserted memory card and not in the library."
+msgid "Nur Fahrten mit Aufnahmen, die bisher nur auf der Karte liegen – was schon in der Bibliothek ist, wird ausgeblendet."
+msgstr "Only trips with recordings that so far exist only on the card – anything already in the library is hidden."
 
 # Gesicherte Videos löschen (L-2.12)
 msgid "Sonst wird die Karte nur gelesen. Geschrieben wird nur auf Klick im Fenster „Speicherkarte“. Gesicherte Videos löschen geht dort immer, aber erst nach einer Warnung."
@@ -2609,9 +2609,3 @@ msgstr "Usually a graphics driver with OpenGL 2.0 is missing – please install 
 
 msgid "Ohne Grafikkarte (z. B. in einer virtuellen Maschine) hilft Mesa: opengl32.dll und libgallium_wgl.dll neben DashcamPlayer.exe legen und die Umgebungsvariable GALLIUM_DRIVER=llvmpipe setzen."
 msgstr "Without a graphics card (e.g. in a virtual machine) Mesa helps: put opengl32.dll and libgallium_wgl.dll next to DashcamPlayer.exe and set the environment variable GALLIUM_DRIVER=llvmpipe."
-
-msgid "Keine Speicherkarte erkannt."
-msgstr "No memory card detected."
-
-msgid "Das Erkennen von Speicherkarten ist ausgeschaltet (Einstellungen, Statusleiste „Speicherkarten“)."
-msgstr "Memory card detection is switched off (Settings, status bar “Memory cards”)."

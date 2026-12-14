@@ -208,9 +208,7 @@ Bericht wie D-13.
     neben die Clips schreiben“ einschalten. Liegt nach kurzer Zeit neben jedem Front-Video mit GPS eine `.gps.json`
     (Meldung unten), nicht aber neben Heck-Videos, Videos ohne GPS und auf der Karte? Wird danach nur einmal neu
     eingelesen (keine Schleife)? Ausgeschaltet: wird nichts mehr geschrieben?
-33. **„nur Speicherkarte“ (neu):** Karte einstecken, Bibliothek zeigen, links „nur Speicherkarte“ anhaken. Erscheinen
-    alle Fahrten der Karte (auch die ohne Bezug zur Bibliothek), aber keine, die schon ganz in der Bibliothek liegt?
-    Wie lange dauert das Einlesen einer vollen Karte? Haken weg bzw. Karte ziehen: wieder die normale Bibliothek?
+33. **„nur Speicherkarte“:** ersetzt durch Punkt 56 (der Filter steht jetzt beim Durchsehen der Karte).
 34. **Vergleich entlastet (neu):** Zwei Fahrten mit hochauflösender Front vergleichen (Einstellung „Auflösung“ auf
     „wie aufgenommen“). Läuft der Vergleich jetzt flüssig (Einstellungen → Wiedergabe → „Im Vergleich“ ist ab Werk
     „höchstens 1280 Pixel breit“; weitere Fahrten dekodieren nur noch ihr Frontbild)? CPU-Last vorher/nachher grob
@@ -345,9 +343,10 @@ Bericht wie D-13.
     überein (auf etwa 1–2 s)? Import nur der gesicherten: Liegt neben jedem kopierten `EV…F.MP4` eine `.gps.json`,
     und zeigt die Bibliothek danach dieselbe Strecke? Heckvideos (`…R.MP4`) als zweite Perspektive derselben
     Aufnahme? Im Bericht nur ja/nein und Zahlen, keine Koordinaten oder Ortsnamen.
-56. **Filter „nur Speicherkarte“:** In der Bibliothek steht er jetzt immer neben „nur gesicherte“ (ohne Karte
-    ausgegraut). Mit eingesteckter Karte: Ist er anklickbar, und zeigt er nur die Fahrten, die noch nicht in der
-    Bibliothek liegen?
+56. **Filter „nur Speicherkarte“:** Er steht jetzt nur beim Durchsehen einer Karte („Speicherkarte“ → „Karte
+    durchsehen“; Überschrift links „Speicherkarte“), nicht mehr in der Bibliothek. Angehakt: Verschwinden genau die
+    Fahrten, die schon vollständig importiert sind? Bleiben Fahrten mit nur ungesicherten Aufnahmen stehen? Haken weg:
+    wieder alle Fahrten der Karte?
 
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 
