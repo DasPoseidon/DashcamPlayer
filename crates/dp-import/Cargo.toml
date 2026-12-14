@@ -23,5 +23,6 @@ blake3 = { version = "1", features = ["pure"] }
 workspace = true
 
 [dev-dependencies]
+dc-begleit.workspace = true
 dc-format.workspace = true
 dc-heuristik.workspace = true

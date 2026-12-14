@@ -1,15 +1,17 @@
 //! Auswertung einer einzelnen Datei – das, was einmal gerechnet und dann zwischengespeichert wird.
 
 use dc_analyse::ereignisse::{self, Ereignis};
-use dc_format::{novatek, tesla};
+use dc_format::{novatek, siebzigmai, tesla};
 use dc_io::Datei;
 use dc_mp4::SpurArt;
 use dc_spur::Spur;
 use serde::{Deserialize, Serialize};
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 /// Steigt, wenn sich die Auswertung verbessert – ältere Einträge im Zwischenspeicher werden dann neu gerechnet.
-pub const AUSWERTER_VERSION: u32 = 10;
+pub const AUSWERTER_VERSION: u32 = 11;
 
 /// Werte für die Einblendung über dem Video (HUD), höchstens 5 je Sekunde.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -84,7 +86,7 @@ pub fn analysieren(pfad: &Path, telemetrie: bool) -> DateiAnalyse {
         return a;
     }
     let mut beschleunigung = Vec::new();
-    if let Some(b) = telemetrie_aus(&r, &film, &mut a, &mut beschleunigung) {
+    if let Some(b) = telemetrie_aus(pfad, &r, &film, &mut a, &mut beschleunigung) {
         aus_begleitung(&mut a, &b);
         if let Some(ms2) = in_ms2(&beschleunigung) {
             g_ins_hud(&mut a.hud, &ms2);
@@ -96,9 +98,11 @@ pub fn analysieren(pfad: &Path, telemetrie: bool) -> DateiAnalyse {
     a
 }
 
-/// Telemetrie aus dem Video als Begleitdatei (Tesla-SEI oder Novatek); füllt bei Tesla das HUD und G-Spitzen.
-/// Novatek: `beschleunigung` bekommt den G-Sensor (s ab dem ersten Punkt, Rohwerte), falls die Kamera ihn mitschreibt.
+/// Telemetrie aus dem Video als Begleitdatei (Tesla-SEI oder Novatek, bei 70mai aus dem GPS-Protokoll der Karte);
+/// füllt bei Tesla das HUD und G-Spitzen. Novatek und 70mai: `beschleunigung` bekommt den G-Sensor (s ab dem ersten
+/// Punkt bzw. ab Clipanfang, Rohwerte), falls die Kamera ihn mitschreibt.
 fn telemetrie_aus(
+    pfad: &Path,
     r: &Datei,
     film: &dc_mp4::Film,
     a: &mut DateiAnalyse,
@@ -136,10 +140,67 @@ fn telemetrie_aus(
         *beschleunigung =
             p.iter().filter_map(|q| Some(((sek(&q.zeit) - erster).rem_euclid(86_400.0), q.beschleunigung?))).collect();
     }
-    (!p.is_empty()).then(|| {
+    if !p.is_empty() {
         a.telemetrie_quelle = Some("novatek".into());
-        novatek::begleitdatei(&p, None)
+        return Some(novatek::begleitdatei(&p, None));
+    }
+    // 70mai: Protokoll im Wurzelordner der Karte
+    let name = pfad.file_name()?.to_string_lossy();
+    let schluessel = siebzigmai::schluessel(&name)?;
+    let protokoll = siebzigmai_protokoll(pfad)?;
+    let messungen = protokoll.get(&schluessel)?;
+    let (b, g) = siebzigmai::begleitdatei(messungen, a.dauer_s, None);
+    *beschleunigung = g;
+    (!b.points.is_empty()).then(|| {
+        a.telemetrie_quelle = Some("70mai".into());
+        b
     })
+}
+
+type Protokoll = Arc<HashMap<String, Vec<siebzigmai::Messung>>>;
+
+/// Zwischenspeicher der gelesenen 70mai-Protokolle: Ordner → (Fingerabdruck der Dateien, Inhalt). Das Protokoll
+/// gilt für die ganze Karte und wäre sonst für jedes Video neu zu lesen.
+static PROTOKOLLE: Mutex<Vec<(PathBuf, u64, Protokoll)>> = Mutex::new(Vec::new());
+
+/// GPS-Protokoll einer 70mai-Karte zum Video `pfad`: `GPSData*.txt` im Ordner des Videos oder bis zu zwei Ebenen
+/// darüber (`Karte/Normal/Front/NO….MP4`). Mehrere Protokolldateien werden zusammengelegt.
+fn siebzigmai_protokoll(pfad: &Path) -> Option<Protokoll> {
+    for ordner in pfad.ancestors().skip(1).take(3) {
+        let Ok(rd) = std::fs::read_dir(ordner) else { continue };
+        let mut dateien: Vec<PathBuf> = rd
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_file() && p.file_name().is_some_and(|n| siebzigmai::ist_protokoll(&n.to_string_lossy())))
+            .collect();
+        if dateien.is_empty() {
+            continue;
+        }
+        dateien.sort();
+        let mut stand: u64 = 0;
+        for d in &dateien {
+            if let Ok(m) = std::fs::metadata(d) {
+                let t = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+                stand = stand.wrapping_mul(31).wrapping_add(m.len() ^ t.map_or(0, |d| d.as_secs()));
+            }
+        }
+        let mut speicher = PROTOKOLLE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((_, _, p)) = speicher.iter().find(|(o, s, _)| o == ordner && *s == stand) {
+            return Some(p.clone());
+        }
+        let mut alle: HashMap<String, Vec<siebzigmai::Messung>> = HashMap::new();
+        for d in &dateien {
+            let Some(p) = std::fs::read_to_string(d).ok().and_then(|t| siebzigmai::lesen(&t)) else { continue };
+            for (k, mut m) in p {
+                alle.entry(k).or_default().append(&mut m);
+            }
+        }
+        let p = Arc::new(alle);
+        speicher.retain(|(o, ..)| o != ordner);
+        speicher.push((ordner.to_path_buf(), stand, p.clone()));
+        return Some(p);
+    }
+    None
 }
 
 /// HUD nur mit dem Tempo der Spur (Kameras ohne eigene Fahrzeugdaten).
@@ -301,7 +362,8 @@ pub fn telemetrie_lesen(pfad: &Path) -> Option<dc_begleit::Begleitdatei> {
         let d = v.dauer_s();
         a.bilder_je_s = (d > 0.0).then(|| v.proben.len() as f64 / d);
     }
-    let mut b = telemetrie_aus(&r, &film, &mut a, &mut Vec::new())?;
+    a.dauer_s = Some(film.dauer_s());
+    let mut b = telemetrie_aus(pfad, &r, &film, &mut a, &mut Vec::new())?;
     b.source = pfad.file_name().map(|n| n.to_string_lossy().into_owned());
     b.weitere.insert(FELD_DAUER.into(), serde_json::json!(film.dauer_s()));
     Some(b)

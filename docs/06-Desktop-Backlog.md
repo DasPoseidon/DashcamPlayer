@@ -340,6 +340,15 @@ Bericht wie D-13.
     beieinander (Abstand der Uhrzeit-Einblendungen unter etwa 1 s)? Ruckelt es dabei stark (häufige kleine
     Sprünge)? Mit `DP_VERGLEICH_PROTOKOLL=…csv` die Spalte „gezeigt“ gegen die Sollzeit festhalten.
 
+55. **70mai X800 (Karte des Nutzers):** Karte einstecken (bzw. als Ordner öffnen). Zeigen die Fahrten eine Strecke
+    auf der Karte, Tempo und G-Kraft (Quelle „GPS: 70mai“)? Stimmt die Position im Bild mit dem Pfeil auf der Karte
+    überein (auf etwa 1–2 s)? Import nur der gesicherten: Liegt neben jedem kopierten `EV…F.MP4` eine `.gps.json`,
+    und zeigt die Bibliothek danach dieselbe Strecke? Heckvideos (`…R.MP4`) als zweite Perspektive derselben
+    Aufnahme? Im Bericht nur ja/nein und Zahlen, keine Koordinaten oder Ortsnamen.
+56. **Filter „nur Speicherkarte“:** In der Bibliothek steht er jetzt immer neben „nur gesicherte“ (ohne Karte
+    ausgegraut). Mit eingesteckter Karte: Ist er anklickbar, und zeigt er nur die Fahrten, die noch nicht in der
+    Bibliothek liegen?
+
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 
 `ocrs` (github.com/robertknight/ocrs) ist eine OCR in reinem Rust; sie bräuchte unter Windows keine

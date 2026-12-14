@@ -2594,10 +2594,21 @@ impl App {
         }
         ui.horizontal(|ui| {
             ui.checkbox(&mut self.filter.nur_gesicherte, tr.t("nur gesicherte"));
-            if self.ist_bibliothek && !self.kartensuche.karten.is_empty() {
-                ui.checkbox(&mut self.nur_karte, tr.t("nur Speicherkarte")).on_hover_text(tr.t(
-                    "Nur Fahrten, die noch auf der eingesteckten Speicherkarte liegen und nicht in der Bibliothek.",
-                ));
+            if self.ist_bibliothek {
+                // immer sichtbar – ohne eingesteckte Karte ausgegraut, damit man den Filter findet
+                let karte = !self.kartensuche.karten.is_empty();
+                if !karte {
+                    self.nur_karte = false;
+                }
+                ui.add_enabled(karte, egui::Checkbox::new(&mut self.nur_karte, tr.t("nur Speicherkarte")))
+                    .on_hover_text(tr.t(
+                        "Nur Fahrten, die noch auf der eingesteckten Speicherkarte liegen und nicht in der Bibliothek.",
+                    ))
+                    .on_disabled_hover_text(if self.einstellungen.automatik.karten_erkennen {
+                        tr.t("Keine Speicherkarte erkannt.")
+                    } else {
+                        tr.t("Das Erkennen von Speicherkarten ist ausgeschaltet (Einstellungen, Statusleiste „Speicherkarten“).")
+                    });
             }
             if b.fahrten.iter().any(|f| f.zuschnitt) || self.filter.nur_zuschnitte {
                 ui.checkbox(&mut self.filter.nur_zuschnitte, tr.t("nur Zuschnitte"));

@@ -164,6 +164,8 @@ pub fn merk_schluessel(p: &Path) -> Option<String> {
 /// Importplan für die Karte `karte` in die Bibliothek `bibliothek`. Liest nur.
 pub fn planen(karte: &Path, bibliothek: &Path, optionen: &Optionen) -> Plan {
     let alle = dateien(karte);
+    let siebzigmai =
+        alle.iter().any(|p| p.file_name().is_some_and(|n| dc_format::siebzigmai::ist_protokoll(&n.to_string_lossy())));
     let mut plan = Plan { ohne_telemetrie: optionen.ohne_telemetrie.clone(), ..Plan::default() };
     let ohne: HashSet<String> = optionen
         .ohne_telemetrie
@@ -240,6 +242,17 @@ pub fn planen(karte: &Path, bibliothek: &Path, optionen: &Optionen) -> Plan {
             Struktur::Monat => bibliothek.join(monat(&tag_ordner(&p, geaendert))).join(rel),
             Struktur::WieKarte => bibliothek.join(rel),
         };
+        // 70mai: Die Videos tragen keine Telemetrie, sie steht im Protokoll der Karte – als Begleitdatei mitnehmen
+        if video && siebzigmai {
+            let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let begleit = dc_begleit_pfad(&ziel);
+            if dc_format::siebzigmai::schluessel(&name).is_some()
+                && matches!(dc_heuristik::erkenne_rolle(&name), None | Some(dc_heuristik::Rolle::Front))
+                && !begleit.exists()
+            {
+                plan.telemetrie.push((p.clone(), begleit));
+            }
+        }
         let k = Kopie { quelle: p, ziel, groesse: m.len(), geaendert, video, sicherung, schreibschutz };
         if schon_kopiert(&k.ziel, k.groesse, geaendert) {
             plan.schon_da.push(k);

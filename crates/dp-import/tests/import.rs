@@ -335,3 +335,56 @@ fn begleitdateien_auf_die_karte() {
     // zweiter Lauf: nur noch das Video ohne Telemetrie
     assert_eq!(ohne_begleitdatei(&karte).len(), 1);
 }
+
+/// Testclip ohne eigene Telemetrie: der Novatek-Clip mit unkenntlich gemachten GPS-Blöcken.
+fn clip_ohne_telemetrie() -> Vec<u8> {
+    let mut d = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdaten/novatek_a119s.mp4")).unwrap();
+    let marke = b"freeGPS";
+    let mut i = 0;
+    while i + marke.len() <= d.len() {
+        if &d[i..i + marke.len()] == marke {
+            d[i..i + marke.len()].copy_from_slice(b"xxxxxxx");
+        }
+        i += 1;
+    }
+    d
+}
+
+#[test]
+fn siebzigmai_protokoll_als_begleitdatei() {
+    // 70mai: GPS nur im Protokoll der Karte – gesicherte Videos bekommen ihre Begleitdatei in der Bibliothek
+    let o = ordner("70mai");
+    let (karte, bib) = (o.0.join("karte"), o.0.join("bibliothek"));
+    let clip = clip_ohne_telemetrie();
+    for rel in ["Event/Front/EV20260314-092655-000002F.MP4", "Normal/Front/NO20260314-092555-000001F.MP4"] {
+        let p = karte.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, &clip).unwrap();
+    }
+    let mut protokoll = String::from("$V02\n");
+    for (i, k) in ["092555-000001", "092655-000002"].iter().enumerate() {
+        for s in 0..10 {
+            let t = 1_700_000_000 + i * 60 + s;
+            protokoll += &format!(
+                "{t},A,48.{:06}, 11.500000,9000,1388,0,100,0,NO20260314-{k}F.MP4,0,0,0\n",
+                100_000 + i * 1000 + s * 10
+            );
+        }
+    }
+    std::fs::write(karte.join("GPSData000001.txt"), protokoll).unwrap();
+    let vorher = abbild(&karte);
+    let plan = planen(&karte, &bib, &Optionen::default());
+    assert_eq!(plan.kopien.len(), 1, "nur das gesicherte Video");
+    assert_eq!(plan.telemetrie.len(), 2, "Telemetrie beider aus dem Protokoll (die ungesicherte ohne Video)");
+    let b = ausfuehren(&plan, &AtomicBool::new(false), &mut |_| {});
+    assert!(b.fehler.is_empty(), "{:?}", b.fehler);
+    assert_eq!(b.telemetrie, 2);
+    assert_eq!(abbild(&karte), vorher, "Karte unverändert");
+    let begleit = abbild(&bib)
+        .into_keys()
+        .find(|p| p.to_string_lossy().ends_with("EV20260314-092655-000002F.MP4.gps.json"))
+        .map(|p| bib.join(p))
+        .expect("Begleitdatei in der Bibliothek");
+    let d = dc_begleit::Begleitdatei::lesen(&std::fs::read_to_string(&begleit).unwrap()).unwrap();
+    assert_eq!((d.quelle.as_deref(), d.points.len()), (Some("70mai"), 10));
+}

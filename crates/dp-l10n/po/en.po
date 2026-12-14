@@ -2609,3 +2609,9 @@ msgstr "Usually a graphics driver with OpenGL 2.0 is missing – please install 
 
 msgid "Ohne Grafikkarte (z. B. in einer virtuellen Maschine) hilft Mesa: opengl32.dll und libgallium_wgl.dll neben DashcamPlayer.exe legen und die Umgebungsvariable GALLIUM_DRIVER=llvmpipe setzen."
 msgstr "Without a graphics card (e.g. in a virtual machine) Mesa helps: put opengl32.dll and libgallium_wgl.dll next to DashcamPlayer.exe and set the environment variable GALLIUM_DRIVER=llvmpipe."
+
+msgid "Keine Speicherkarte erkannt."
+msgstr "No memory card detected."
+
+msgid "Das Erkennen von Speicherkarten ist ausgeschaltet (Einstellungen, Statusleiste „Speicherkarten“)."
+msgstr "Memory card detection is switched off (Settings, status bar “Memory cards”)."
