@@ -142,11 +142,19 @@ impl Benennung {
 }
 
 /// Ort (aus der Offline-Karte) am GPS-Punkt, der dem Zeitpunkt `t_s` am nächsten liegt.
-fn ort_bei(karte: Option<&Path>, fahrt: &Fahrt, t_s: f64) -> Option<String> {
-    let p = fahrt.gps.iter().min_by(|a, b| (a.t_s - t_s).abs().total_cmp(&(b.t_s - t_s).abs()))?;
+/// Ort des Ausschnitts: am Anfang, sonst in der Mitte, sonst am Ende (je der GPS-Punkt in höchstens einer Minute
+/// Abstand) – am Anfang fehlt GPS öfter, oder die Stelle liegt zwischen den Orten der Karte.
+fn ort_bei(karte: Option<&Path>, fahrt: &Fahrt, von_s: f64, bis_s: f64) -> Option<String> {
     let datei = dp_vektorkarte::pmtiles::Datei::oeffnen(karte?).ok()?;
-    let archiv = dp_vektorkarte::pmtiles::Archiv::oeffnen(datei).ok()?;
-    dp_vektorkarte::ortsnamen::Ortssuche::neu(archiv).beschreibung(p.lat, p.lon)
+    let suche = dp_vektorkarte::ortsnamen::Ortssuche::neu(dp_vektorkarte::pmtiles::Archiv::oeffnen(datei).ok()?);
+    [von_s, (von_s + bis_s) / 2.0, bis_s].into_iter().find_map(|t_s| {
+        let p = fahrt
+            .gps
+            .iter()
+            .filter(|p| (p.t_s - t_s).abs() <= 60.0)
+            .min_by(|a, b| (a.t_s - t_s).abs().total_cmp(&(b.t_s - t_s).abs()))?;
+        suche.beschreibung(p.lat, p.lon)
+    })
 }
 
 impl Dialog {
@@ -194,13 +202,13 @@ impl Dialog {
         self.plan = plan;
         self.von_s = von_s;
         self.bis_s = bis_s;
-        // der Ort hängt am Beginn
+        // der Ort hängt am Ausschnitt
         self.ort = None;
     }
 
     fn benennung(&mut self, fahrt: &Fahrt) -> Benennung {
         if self.vorlage.contains("{ort}") && self.ort.is_none() {
-            self.ort = Some(ort_bei(self.karte.as_deref(), fahrt, self.von_s));
+            self.ort = Some(ort_bei(self.karte.as_deref(), fahrt, self.von_s, self.bis_s));
         }
         Benennung {
             vorlage: self.vorlage.clone(),
@@ -543,8 +551,54 @@ fn frei(ordner: &Path, name: &str) -> PathBuf {
     (2..).map(|i| ordner.join(format!("{basis}_{i}.{endung}"))).find(|p| !p.exists()).expect("freier Name")
 }
 
+/// Alle Perspektiven am selben Schlüsselbild beginnen lassen (vom Nutzer gemeldet: Heck mit Schlüsselbildern alle 1 s,
+/// Front alle 0,5 s – die Zuschnitte waren verschieden lang). Gesucht wird das späteste Bild vor dem In-Punkt, das in
+/// allen Perspektiven ein Schlüsselbild ist; der Beginn rückt dafür höchstens nach vorn, nie hinter den In-Punkt.
+#[cfg(feature = "ffmpeg")]
+fn gleicher_beginn(auftraege: &[PlanSpur]) -> Vec<PlanSpur> {
+    let mut aus = auftraege.to_vec();
+    if aus.len() < 2 {
+        return aus;
+    }
+    // Beginn (s ab Fahrtbeginn) je Perspektive, wenn ab `ziel` geschnitten wird
+    let beginn = |t: &zuschnitt::PlanTeil, ziel: f64| -> Option<f64> {
+        let lokal = ziel - t.datei_start_s;
+        if lokal <= 0.05 {
+            return Some(t.datei_start_s);
+        }
+        dp_schnitt::schluesselbild_vor(&t.pfad, lokal).ok().map(|k| t.datei_start_s + k)
+    };
+    let mut ziel = f64::INFINITY;
+    for s in &aus {
+        let t = &s.teile[0];
+        let Some(b) = beginn(t, t.datei_start_s + t.in_s) else { return aus };
+        ziel = ziel.min(b);
+    }
+    let mut je: Vec<f64> = Vec::new();
+    for _ in 0..8 {
+        let Some(neu) = aus.iter().map(|s| beginn(&s.teile[0], ziel + 0.002)).collect::<Option<Vec<f64>>>() else {
+            return aus;
+        };
+        let kleinstes = neu.iter().copied().fold(f64::INFINITY, f64::min);
+        let fertig = neu.iter().all(|b| (b - kleinstes).abs() < 0.02) || (kleinstes - ziel).abs() < 1e-6;
+        (je, ziel) = (neu, kleinstes);
+        if fertig {
+            break;
+        }
+    }
+    for (s, b) in aus.iter_mut().zip(je) {
+        let t = &mut s.teile[0];
+        let lokal = b - t.datei_start_s;
+        // knapp hinter dem Schlüsselbild, damit Runden nicht auf das vorige fällt
+        t.in_s = if lokal <= 0.05 { 0.0 } else { (lokal + 0.002).min(t.in_s) };
+        t.ganz = t.in_s <= 0.05 && t.out_s >= t.dauer_s - 0.05;
+    }
+    aus
+}
+
 #[cfg(feature = "ffmpeg")]
 fn ausfuehren(auftraege: &[PlanSpur], fahrt: &Fahrt, von: f64, ablage: &Ablage, tx: &Sender<Meldung>) {
+    let auftraege = &gleicher_beginn(auftraege)[..];
     let Ablage { ordner, begleit, einbetten, benennung } = ablage;
     let (begleit, einbetten) = (*begleit, *einbetten);
     if let Err(e) = std::fs::create_dir_all(ordner) {
@@ -615,6 +669,55 @@ fn ausfuehren(auftraege: &[PlanSpur], _: &Fahrt, _: f64, ablage: &Ablage, tx: &S
 #[cfg(all(test, feature = "ffmpeg"))]
 mod tests {
     use super::*;
+
+    /// Front mit Schlüsselbildern alle 0,5 s, Heck alle 1 s: beide Zuschnitte beginnen am selben Bild und sind
+    /// gleich lang. Braucht das ffmpeg-Programm für die Testdateien (sonst übersprungen).
+    #[test]
+    fn perspektiven_gleich_lang() {
+        let d = std::env::temp_dir().join(format!("dp-zuschnitt-gop-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let (ordner, ziel) = (d.join("karte"), d.join("ziel"));
+        std::fs::create_dir_all(&ordner).unwrap();
+        for (rolle, gop) in [("front", "15"), ("back", "30")] {
+            let ok = std::process::Command::new("ffmpeg")
+                .args(["-v", "error", "-f", "lavfi", "-i", "testsrc=size=160x90:rate=30:duration=6"])
+                .args(["-c:v", "libx264", "-g", gop, "-keyint_min", gop, "-sc_threshold", "0", "-pix_fmt", "yuv420p"])
+                .arg(ordner.join(format!("2026-11-28_17-42-06-{rolle}.mp4")))
+                .status()
+                .is_ok_and(|s| s.success());
+            if !ok {
+                eprintln!("ffmpeg fehlt – übersprungen");
+                return;
+            }
+        }
+        let bib = dp_bibliothek::einlesen(&ordner, None, &dp_bibliothek::Optionen::default(), &mut |_, _| {});
+        let fahrt = &bib.fahrten[0];
+        let plan = zuschnitt::planen(&bib, fahrt, 2.7, 4.5);
+        assert_eq!(plan.len(), 2);
+        let einzeln: Vec<f64> =
+            plan.iter().map(|s| dp_schnitt::schluesselbild_vor(&s.teile[0].pfad, s.teile[0].in_s).unwrap()).collect();
+        assert!((einzeln[0] - 2.5).abs() < 0.02 && (einzeln[1] - 2.0).abs() < 0.02, "{einzeln:?}");
+        let (tx, rx) = channel();
+        let benennung = Benennung {
+            vorlage: zuschnitt::VORLAGE.into(),
+            ort: None,
+            ort_unbekannt: zuschnitt::ORT_UNBEKANNT.into(),
+            text: String::new(),
+        };
+        ausfuehren(&plan, fahrt, 2.7, &Ablage { ordner: ziel, begleit: false, einbetten: false, benennung }, &tx);
+        drop(tx);
+        let laengen: Vec<f64> = rx
+            .iter()
+            .filter_map(|m| match m {
+                Meldung::Fertig { laenge_s, .. } => Some(laenge_s),
+                Meldung::Fehler { text, .. } => panic!("{text}"),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(laengen.len(), 2);
+        assert!((laengen[0] - laengen[1]).abs() < 0.05 && laengen[0] >= 2.5 - 0.05, "{laengen:?}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn einlesen_planen_schneiden() {

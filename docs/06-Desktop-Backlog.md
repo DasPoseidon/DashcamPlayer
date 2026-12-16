@@ -377,6 +377,16 @@ Bericht wie D-13.
     eines Punkts ein oranges Band über den gesicherten Dateien stehen, mit „Zeitpunkt unbekannt“ in der Liste. Wo ist
     der Punkt noch, obwohl die Kamera den Zeitpunkt nicht kennt? Dazu „Voriger/Nächster Clip“ und die Höhe der
     Knöpfe in der Steuerleiste (Windows und Linux).
+62. **Zuschnitt Front + Heck gleich lang (vom Nutzer gemeldet):** Bei der Kamera mit Schlüsselbildern alle 0,5 s
+    vorn und 1 s hinten beide Perspektiven schneiden. Sind beide Ergebnisse gleich lang und beginnen mit demselben
+    Bild (`ffprobe -show_entries format=duration`)? Wie lange dauert das Schneiden im Vergleich zu vorher?
+63. **Ortsname im Zuschnitt (vom Nutzer gemeldet: ging nicht):** Mit Offline-Karte und Vorlage `{ort}` mehrere
+    Ausschnitte schneiden, auch abseits von Orten. Steht ein Ort im Namen? Wenn nicht: liegt die Fahrt im Gebiet der
+    Offline-Karte (Einstellungen → Karte), und hat sie GPS? Im Bericht nur ja/nein, keine Ortsnamen.
+64. **70mai-Parkaufnahmen (vom Nutzer gemeldet):** Dateien `…PF.MP4`/`…PR.MP4`: als Parkmodus, Front und Heck
+    getrennt? Zeigt der letzte Frame jetzt das eigene Bild und nicht das eines anderen Clips?
+65. **„Nur Front“:** Einstellung an, Fahrt öffnen: nur Front sichtbar, CPU-Last wie bei einer Perspektive? Knopf
+    „Nur Front“ aus: alle Perspektiven erscheinen und laufen synchron weiter?
 
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 

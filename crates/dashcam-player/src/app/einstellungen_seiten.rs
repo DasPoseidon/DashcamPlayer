@@ -616,6 +616,13 @@ impl App {
             ui.add_space(6.0);
             schalter(
                 ui,
+                &mut e.nur_front,
+                tr.t("Fahrten zuerst nur mit der Frontkamera zeigen"),
+                tr.t("Die übrigen Perspektiven werden dann nicht dekodiert. Der Knopf „Nur Front“ unten schaltet sie für die geöffnete Fahrt dazu."),
+            );
+            ui.add_space(6.0);
+            schalter(
+                ui,
                 &mut e.einrasten,
                 tr.t("Perspektiven am Raster einrasten"),
                 tr.t(

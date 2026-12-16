@@ -2717,3 +2717,15 @@ msgstr "time unknown"
 
 msgid "Hinspringen und In- und Out-Punkt um die gesicherten Dateien setzen"
 msgstr "Jump there and set the In and Out points around the saved files"
+
+msgid "Fahrten zuerst nur mit der Frontkamera zeigen"
+msgstr "Show trips with the front camera only at first"
+
+msgid "Die übrigen Perspektiven werden dann nicht dekodiert. Der Knopf „Nur Front“ unten schaltet sie für die geöffnete Fahrt dazu."
+msgstr "The other perspectives are then not decoded. The “Front only” button below adds them for the open trip."
+
+msgid "Nur Front"
+msgstr "Front only"
+
+msgid "Nur die Frontkamera zeigen; die übrigen Perspektiven ruhen"
+msgstr "Show only the front camera; the other perspectives pause"

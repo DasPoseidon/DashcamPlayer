@@ -78,6 +78,8 @@ pub struct Start {
     pub online_karte: bool,
     /// Karte mit „Alle Fahrten“ starten.
     pub alle_fahrten: bool,
+    /// Wie die Einstellung „nur mit der Frontkamera zeigen“.
+    pub nur_front: bool,
     /// Diese Offline-Karte (PMTiles) statt der im Zwischenspeicher verwenden.
     pub offline_karte: Option<PathBuf>,
     /// Test: eine Sekunde nach dem Start die Maus von (x, y) um (dx, dy) ziehen – prüft Ziehen und Einrasten ohne

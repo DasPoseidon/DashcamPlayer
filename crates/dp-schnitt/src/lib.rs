@@ -211,6 +211,35 @@ fn stroeme_waehlen(ictx: &ff::format::context::Input) -> Vec<usize> {
     video.into_iter().chain(ton).map(|(_, i)| i).collect()
 }
 
+/// Wo ein Schnitt ab `in_s` in dieser Datei tatsächlich beginnt: Zeit (s ab Dateianfang) des Schlüsselbilds, bei
+/// dem [`schneiden`] mit diesem In-Punkt anfangen würde. Damit lassen sich mehrere Perspektiven auf denselben Beginn
+/// bringen, auch wenn ihre Kameras Schlüsselbilder in verschiedenen Abständen setzen.
+pub fn schluesselbild_vor(pfad: &Path, in_s: f64) -> Result<f64, Fehler> {
+    ff::init().map_err(|e| fehler("FFmpeg", e))?;
+    let ext = pfad.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    let ss = schnitt_zeiten(in_s, in_s + 1.0, None, &ext).ss;
+    if ss <= 0.0 {
+        return Ok(0.0);
+    }
+    let mut ictx = ff::format::input(pfad).map_err(|e| fehler(pfad.display(), e))?;
+    let video =
+        ictx.streams().best(media::Type::Video).map(|s| s.index()).ok_or_else(|| Fehler("keine Videospur".into()))?;
+    let start = roh::startzeit(&ictx).unwrap_or(0);
+    let mut such = (ss * 1e6).round() as i64 + start;
+    if !roh::sucht_nach_pts(&ictx) && ictx.streams().any(|s| roh::video_verzug(&s) > 0) {
+        such -= 3 * 1_000_000 / 23;
+    }
+    ictx.seek(such, ..such).map_err(|e| fehler("Suchen", e))?;
+    let datei_beginn_s = start as f64 / 1e6;
+    for (st, pkt) in ictx.packets() {
+        if st.index() == video && pkt.is_key() {
+            let tb = f64::from(st.time_base());
+            return Ok(pkt.pts().or(pkt.dts()).map_or(in_s, |p| p as f64 * tb - datei_beginn_s));
+        }
+    }
+    Err(Fehler("kein Schlüsselbild".into()))
+}
+
 fn umpacken(quelle: &Quelle, ziel: &Path, ss: f64, t: Option<f64>, null_beginn: bool) -> Result<Umgepackt, Fehler> {
     let mut ictx = match quelle {
         Quelle::Datei(p) => ff::format::input(p).map_err(|e| fehler(p.display(), e))?,

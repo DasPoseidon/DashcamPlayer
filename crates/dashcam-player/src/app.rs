@@ -88,6 +88,8 @@ pub struct App {
     aspekte_zuletzt: Vec<f32>,
     /// Eine Perspektive füllt die ganze Fläche (Doppelklick).
     maximiert: Option<usize>,
+    /// Nur die Frontkamera zeigen und dekodieren (Einstellung beim Öffnen, Knopf „Nur Front“).
+    nur_front: bool,
     /// Das Programmfenster ist im Vollbild, weil eine Perspektive maximiert ist.
     vollbild: bool,
     /// Das Vergleichsfenster füllt die Programmfläche (Programmfenster im Vollbild).
@@ -327,6 +329,7 @@ impl App {
             flaeche: None,
             aspekte_zuletzt: Vec::new(),
             maximiert: None,
+            nur_front: false,
             vollbild: false,
             vergleich_vollbild: false,
             eigene_fenster: match start.eigenes_fenster.as_deref() {
@@ -779,6 +782,7 @@ impl App {
         }
         self.wiedergabe = Some(w);
         self.maximiert = None;
+        self.nur_front = self.einstellungen.nur_front || self.start.nur_front;
         self.marken = self.start.marken.map_or((None, None), |(a, b)| (Some(a), Some(b)));
         self.zuschnitt = None;
         self.videoexport = None;
@@ -3354,6 +3358,11 @@ fn begleit_kandidaten(
 
 /// Front-Perspektive (sonst die erste) einer Wiedergabe.
 /// Perspektiven einer Wiedergabe, die im Vergleich außer dem Frontbild laufen sollen.
+/// Die Perspektive für „Nur Front“: die Frontkamera, sonst die erste.
+fn vorn_rolle(w: &Wiedergabe) -> Rolle {
+    w.perspektiven.iter().map(|p| p.rolle).find(|r| *r == Rolle::Front).unwrap_or(w.perspektiven[0].rolle)
+}
+
 fn vergleich_rollen(w: &Wiedergabe, namen: &[String]) -> Vec<Rolle> {
     w.perspektiven.iter().map(|p| p.rolle).filter(|r| namen.iter().any(|n| n == r.name())).collect()
 }
@@ -3925,8 +3934,21 @@ impl eframe::App for App {
         if let Some(w) = &mut self.wiedergabe {
             w.zeitversatz_setzen(&self.einstellungen.ausrichtung);
             // im Vergleich läuft das Video nur dort: nur die dort gezeigten Perspektiven dekodieren
-            let rollen =
-                self.vergleich.as_ref().map(|_| vergleich_rollen(w, &self.einstellungen.vergleich_perspektiven));
+            let rollen = match &self.vergleich {
+                Some(_) => Some(vergleich_rollen(w, &self.einstellungen.vergleich_perspektiven)),
+                // „Nur Front“: die übrigen gar nicht erst dekodieren (eigene Programmfenster laufen weiter)
+                None if self.nur_front && w.perspektiven.len() > 1 => {
+                    let vorn = vorn_rolle(w);
+                    Some(
+                        w.perspektiven
+                            .iter()
+                            .map(|p| p.rolle)
+                            .filter(|r| *r == vorn || self.eigene_fenster.contains(r))
+                            .collect(),
+                    )
+                }
+                None => None,
+            };
             w.nur_rollen(rollen.as_deref());
             // im Vergleich laufen mehrere Fahrten gleichzeitig: höchstens die Auflösung für den Vergleich
             let mut aufloesung = self.einstellungen.aufloesung;
@@ -4708,6 +4730,16 @@ impl eframe::App for App {
                                 ui.selectable_value(&mut self.layout, Layout::Eigen(k), name);
                             }
                         });
+                        if w.perspektiven.len() > 1
+                            && ui
+                                .selectable_label(self.nur_front, tr.t("Nur Front"))
+                                .on_hover_text(tr.t("Nur die Frontkamera zeigen; die übrigen Perspektiven ruhen"))
+                                .clicked()
+                        {
+                            self.nur_front = !self.nur_front;
+                            self.layout_stand += 1;
+                            self.raster_rects = None;
+                        }
                         // eigenes Layout speichern: Lage der Bilder, wie sie gerade auf dem Schirm stehen
                         ui.menu_button(tr.t("Speichern …"), |ui| {
                             ui.label(tr.t("Name des Layouts"));
@@ -5105,7 +5137,15 @@ impl eframe::App for App {
                 }
                 // Perspektiven in eigenen Programmfenstern fehlen in der Videofläche; die übrigen teilen sich den Platz
                 let eigen: Vec<bool> = w.perspektiven.iter().map(|p| self.eigene_fenster.contains(&p.rolle)).collect();
-                let drin: Vec<usize> = (0..aspekte.len()).filter(|i| !eigen[*i]).collect();
+                // „Nur Front“: die übrigen Perspektiven bleiben verborgen (in eigenen Fenstern nicht)
+                let vorn = (self.nur_front && w.perspektiven.len() > 1).then(|| vorn_rolle(w));
+                let versteckt: Vec<bool> = w
+                    .perspektiven
+                    .iter()
+                    .zip(&eigen)
+                    .map(|(p, e)| !e && vorn.is_some_and(|v| v != p.rolle))
+                    .collect();
+                let drin: Vec<usize> = (0..aspekte.len()).filter(|i| !eigen[*i] && !versteckt[*i]).collect();
                 let aspekte_drin: Vec<f32> = drin.iter().map(|&i| aspekte[i]).collect();
                 let heck_drin = heck.and_then(|h| drin.iter().position(|&i| i == h));
                 let rects_drin: Vec<Rect> = match self.maximiert.filter(|m| drin.contains(m)) {
@@ -5145,7 +5185,7 @@ impl eframe::App for App {
                     (0..w.perspektiven.len()).map(|i| w.datei_bei(i, t).map(|d| d.0)).collect();
                 let maximiert = self.maximiert.filter(|m| drin.contains(m));
                 for (i, (p, r)) in w.perspektiven.iter_mut().zip(rects).enumerate() {
-                    if maximiert.is_some_and(|m| m != i) {
+                    if maximiert.is_some_and(|m| m != i) || versteckt[i] {
                         continue;
                     }
                     let Some(r) = r else {
