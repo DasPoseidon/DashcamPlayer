@@ -127,15 +127,22 @@ fn ist_video(p: &Path) -> bool {
 }
 
 /// Dateien eines Ordners; `tief`: auch in Unterordnern.
-fn dateien_finden(ordner: &Path, tief: bool, aus: &mut Vec<PathBuf>, begleit: &mut Vec<PathBuf>, fotos: &mut Vec<i64>) {
+fn dateien_finden(
+    ordner: &Path,
+    tief: bool,
+    auslassen: &[PathBuf],
+    aus: &mut Vec<PathBuf>,
+    begleit: &mut Vec<PathBuf>,
+    fotos: &mut Vec<i64>,
+) {
     let Ok(lesen) = std::fs::read_dir(ordner) else { return };
     let mut eintraege: Vec<PathBuf> = lesen.filter_map(Result::ok).map(|e| e.path()).collect();
     eintraege.sort();
     for p in eintraege {
         let versteckt = p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.'));
         if p.is_dir() {
-            if tief && !versteckt {
-                dateien_finden(&p, tief, aus, begleit, fotos);
+            if tief && !versteckt && !auslassen.contains(&p) {
+                dateien_finden(&p, tief, auslassen, aus, begleit, fotos);
             }
         } else if ist_video(&p) && !versteckt {
             aus.push(p);
@@ -178,6 +185,9 @@ pub struct Optionen {
     /// Ergänzende Ordner ganz einlesen (z. B. „nur Speicherkarte“): alle ihre Dateien, und Fahrten nur aus ihnen
     /// bleiben.
     pub ergaenzung_ganz: bool,
+    /// Unterordner, die beim Durchsuchen ausgelassen werden (z. B. der Ordner der Zuschnitte, wenn er in einem
+    /// eingelesenen Ordner liegt – er wird für sich eingelesen).
+    pub auslassen: Vec<PathBuf>,
 }
 
 /// So weit (s, zusätzlich zur längsten Pause einer Fahrt) darf eine ergänzende Datei laut Name von einer Datei der
@@ -197,6 +207,7 @@ impl Default for Optionen {
             einzeln: Vec::new(),
             ergaenzung: Vec::new(),
             ergaenzung_ganz: false,
+            auslassen: Vec::new(),
         }
     }
 }
@@ -214,16 +225,20 @@ pub fn einlesen(
 
 /// Videodateien aller Ordner, ohne doppelte Pfade (ein Ordner kann in einem anderen liegen).
 fn alle_dateien(ordner: &[PathBuf]) -> Vec<PathBuf> {
-    alle_dateien_und_telemetrie(ordner, &[]).0
+    alle_dateien_und_telemetrie(ordner, &[], &[]).0
 }
 
 /// Videos und Begleitdateien ohne Video („nur Telemetrie“) aller Ordner, ohne doppelte Pfade, dazu die Zeiten der
 /// Fotos (sortiert, aus dem Dateinamen; [`ereignis::foto_spricht_fuer_manuell`]). Ordner in `flach` ohne ihre
-/// Unterordner.
-fn alle_dateien_und_telemetrie(ordner: &[PathBuf], flach: &[PathBuf]) -> (Vec<PathBuf>, Vec<PathBuf>, Vec<i64>) {
+/// Unterordner, Unterordner in `auslassen` gar nicht.
+fn alle_dateien_und_telemetrie(
+    ordner: &[PathBuf],
+    flach: &[PathBuf],
+    auslassen: &[PathBuf],
+) -> (Vec<PathBuf>, Vec<PathBuf>, Vec<i64>) {
     let (mut pfade, mut begleit, mut fotos) = (Vec::new(), Vec::new(), Vec::new());
     for o in ordner {
-        dateien_finden(o, !flach.contains(o), &mut pfade, &mut begleit, &mut fotos);
+        dateien_finden(o, !flach.contains(o), auslassen, &mut pfade, &mut begleit, &mut fotos);
     }
     fotos.sort_unstable();
     fotos.dedup();
@@ -391,7 +406,8 @@ pub fn einlesen_melden(
     melden: &mut dyn FnMut(Meldung),
 ) -> Option<Bibliothek> {
     melden(Meldung::Stand { fertig: 0, gesamt: 0, taetigkeit: Taetigkeit::Suchen });
-    let (mut pfade, mut nur_telemetrie, mut fotos) = alle_dateien_und_telemetrie(ordner, &optionen.ohne_unterordner);
+    let (mut pfade, mut nur_telemetrie, mut fotos) =
+        alle_dateien_und_telemetrie(ordner, &optionen.ohne_unterordner, &optionen.auslassen);
     // Ergänzende Ordner: nur Dateien nahe an den übrigen (Zeit aus dem Namen, ohne Auswertung)
     let mut ergaenzt: HashSet<PathBuf> = HashSet::new();
     if !optionen.ergaenzung.is_empty() {
@@ -417,7 +433,7 @@ pub fn einlesen_melden(
         let neu = |p: &PathBuf| !eigene.contains(&std::fs::canonicalize(p).unwrap_or_else(|_| p.clone()));
         melden(Meldung::Stand { fertig: 0, gesamt: 0, taetigkeit: Taetigkeit::Ergaenzen(optionen.ergaenzung.clone()) });
         let (e_pfade, e_begleit, e_fotos) =
-            alle_dateien_und_telemetrie(&optionen.ergaenzung, &optionen.ohne_unterordner);
+            alle_dateien_und_telemetrie(&optionen.ergaenzung, &optionen.ohne_unterordner, &optionen.auslassen);
         for p in e_pfade.into_iter().filter(|p| nah(p) && neu(p)) {
             ergaenzt.insert(p.clone());
             pfade.push(p);

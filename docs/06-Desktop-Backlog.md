@@ -348,7 +348,7 @@ Bericht wie D-13.
     Fahrten, die schon vollständig importiert sind? Bleiben Fahrten mit nur ungesicherten Aufnahmen stehen? Haken weg:
     wieder alle Fahrten der Karte?
 57. **Einlesen mit Vorschau und genauer Statuszeile (vom Nutzer gemeldet):** Bibliothek mit vielen Fahrten, dazu
-    neue Clips in einen Bibliotheksordner kopieren (oder die Karte durchsehen, wenn ein Teil schon eingelesen war).
+    neue Clips nach „Ungesichtet“ kopieren (oder die Karte durchsehen, wenn ein Teil schon eingelesen war).
     Erscheinen die schon bekannten Fahrten sofort, während unten noch „n von m Dateien“ läuft? Steht rechts daneben,
     was gerade geschieht (Dateiname mit „GPS und Sensoren werden ausgelesen“, „Ordnet … zu“, „Bildet die Fahrten“,
     „Zuschnitte: …“)? Bei „m von m“: Welcher Text steht wie lange da? Im Bericht die Zeiten je Schritt (Stoppuhr
@@ -358,6 +358,11 @@ Bericht wie D-13.
     Platte (auch per USB) mit Dashcam-Ordnern oder der Bibliothek darauf: Erscheint sie nicht mehr als Speicherkarte?
     SD-Karte im eingebauten Kartenleser und in einem USB-Kartenleser: wird sie weiter erkannt? Falls ein Kartenleser
     sich als feste Platte meldet, im Bericht Modell und Laufwerksart nennen.
+59. **Ordner der Bibliothek (geändert):** Mit den bisherigen Einstellungen starten: Ist unter Einstellungen →
+    Bibliothek & Ablage das frühere Importziel jetzt „Ungesichtet“, stehen andere frühere Bibliotheksordner unter
+    „Weitere Ordner“, und zeigt „Bibliothek“ dieselben Fahrten wie vorher (Anzahl vergleichen)? Import von der Karte:
+    landet er in „Ungesichtet“ und erscheint danach in der Bibliothek? Zuschnitte bleiben Zuschnitte, auch wenn
+    „Clips“ in „Ungesichtet“ liegt?
 
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 
@@ -377,7 +382,7 @@ Dekodierung für 2–4 Perspektiven in 4K, oder brauchen wir Proxies / Zero-Copy
 ### D-2 Import und Einlesen mit der echten Karte
 
 Testanleitung §3.5 mit der eingesteckten Karte (nur lesend) und Ziel unter `/tmp/dp-bibliothek`. Zusätzlich:
-Bibliothek `/tmp/dp-bibliothek` im Player als Bibliotheksordner einrichten, Dauer des ersten Einlesens (alle Kerne)
+Bibliothek `/tmp/dp-bibliothek` im Player als „Ungesichtet“ einrichten, Dauer des ersten Einlesens (alle Kerne)
 und des zweiten (Zwischenspeicher) messen. Prüfen: stimmen Fahrten (Anzahl, Grenzen), Perspektiven, Gründe der
 Sicherung, „nur GPS“-Abschnitte für ungesicherte Aufnahmen? Auffälligkeiten mit anonymisierten Dateinamen-Mustern
 berichten (z. B. `JJJJ_MMTT_hhmmss_NNNNF.MP4`).
@@ -506,7 +511,7 @@ Ohne echte Clips mit der Demo möglich (Zuschnitt braucht echte Clips).
    Notiz, „Alle Notizen und Lesezeichen als CSV …“ öffnet sich in einer Tabellenkalkulation sauber?
 3. Zuschnitt-Fenster: Dateiname-Vorlage `{datum}_{ort}_{perspektive}` mit geladener Offline-Karte – stimmt der Ort?
    Ohne Offline-Karte: steht „?“ (bzw. der Ersatz aus den Einstellungen) für den Ort? Sonderzeichen in der Vorlage (`/`, `:`) – Name trotzdem gültig?
-4. Duplikate: einen Ordner mit Clips zusätzlich als Kopie (z. B. auf einem zweiten Laufwerk) als Bibliotheksordner
+4. Duplikate: einen Ordner mit Clips zusätzlich als Kopie (z. B. auf einem zweiten Laufwerk) als weiteren Ordner (Einstellungen aus einer älteren Fassung) bzw. nach „Ungesichtet“
    eintragen. Steht unter der Fahrtenzahl „n Duplikate“ mit den Pfaden, und gibt es jede Fahrt nur einmal?
 5. Einlesen abbrechen: großen Ordner einlesen, in der Statusleiste „Abbrechen“. Bleibt das Programm bedienbar? Danach
    neu einlesen: geht es schneller als beim ersten Mal?

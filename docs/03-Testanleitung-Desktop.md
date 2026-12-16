@@ -156,9 +156,9 @@ Wayland mit dem Nutzer zusammen – prüfen:
 - [ ] Tempo 0,25× bis 16× läuft ohne Absturz; Ende der Fahrt hält an
 - [ ] Fenster auf 900 × 600 verkleinern: nichts überlappt unbedienbar
 - [ ] CPU-Last während der Wiedergabe (`top`), Speicher nach 5 min Wiedergabe
-- [ ] Filter „Tag“ und „nur gesicherte“ in der Bibliothek
-- [ ] Bibliotheksordner (Einstellungen): zwei Ordner hinzufügen → „Bibliothek“ zeigt beide; neue Datei in einen
-      Ordner kopieren → nach spätestens ~30 s erscheint sie, laufende Fahrt und Stelle bleiben; Beobachten aus →
+- [ ] Filter „Tag“ und „Alle / nur Zuschnitte / nur ungeschnittene“ in der Bibliothek
+- [ ] Ordner der Bibliothek (Einstellungen → Bibliothek & Ablage): „Ungesichtet“ und „Clips“ wählen → „Bibliothek“
+      zeigt beide (Clips als Zuschnitte); neue Datei nach „Ungesichtet“ kopieren → nach spätestens ~30 s erscheint sie, laufende Fahrt und Stelle bleiben; Beobachten aus →
       nichts passiert
 - [ ] Karte: ohne Zustimmung keine Netzzugriffe (z. B. `ss -tp` bzw. Firewall-Log); nach „Online-Karte
       einschalten“ Kacheln sichtbar, Ziehen, Mausrad, „Folgen“, Klick auf die Strecke springt; Neustart lädt

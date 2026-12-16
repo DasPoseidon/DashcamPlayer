@@ -294,12 +294,8 @@ impl App {
         if self.ist_bibliothek && (e.ablauf != vorher.ablauf || e.zuschnitt_ziel != vorher.zuschnitt_ziel) {
             self.neu_einlesen = true;
         }
-        if e.bibliotheksordner != vorher.bibliotheksordner
-            && !e.bibliotheksordner.is_empty()
-            && self.assistent.is_none()
-        {
-            // erster Bibliotheksordner im Assistenten: nach dem Abschluss einlesen
-            self.neu_einlesen |= self.ist_bibliothek;
+        if e.weitere_ordner != vorher.weitere_ordner && self.ist_bibliothek {
+            self.neu_einlesen = true;
         }
     }
 
@@ -406,7 +402,7 @@ impl App {
             self.assistent = None;
             self.einstellungen.assistent_stand = ASSISTENT_STAND;
             self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
-            if !self.bibliotheks_ordner().is_empty() && self.bibliothek.is_none() {
+            if self.hat_bibliothek() && self.bibliothek.is_none() {
                 self.neu_einlesen = false;
                 self.bibliothek_einlesen(ui.ctx().clone(), false);
             }
@@ -435,12 +431,12 @@ impl App {
                 ui,
                 &mut a.letzten_ordner_oeffnen,
                 tr.t("Beim Start den zuletzt geöffneten Ordner einlesen"),
-                tr.t("Bzw. die Bibliothek, wenn Bibliotheksordner festgelegt sind."),
+                tr.t("Bzw. die Bibliothek, wenn ihre Ordner festgelegt sind."),
             );
             schalter(
                 ui,
                 &mut a.ordner_beobachten,
-                tr.t("Bibliotheksordner beobachten und neue Dateien einlesen"),
+                tr.t("Ordner der Bibliothek beobachten und neue Dateien einlesen"),
                 tr.t("Prüft die Ordner regelmäßig auf neue oder geänderte Dateien."),
             );
             schalter(
@@ -692,52 +688,15 @@ impl App {
 
     fn seite_bibliothek(&mut self, ui: &mut egui::Ui, tr: &Uebersetzer) {
         let e = &mut self.einstellungen;
-        gruppe(ui, tr.t("Bibliotheksordner"), |ui| {
-            let mut weg = None;
-            for (i, o) in e.bibliotheksordner.iter().enumerate() {
-                ui.horizontal(|ui| {
-                    if ui.small_button(tr.t("Entfernen")).clicked() {
-                        weg = Some(i);
-                    }
-                    ui.label(o.display().to_string());
-                });
-            }
-            if let Some(i) = weg {
-                e.bibliotheksordner.remove(i);
-            }
-            if e.bibliotheksordner.is_empty() {
-                ui.label(RichText::new(tr.t("Noch keine Bibliotheksordner.")).weak());
-            }
-            if ui.button(tr.t("Ordner hinzufügen …")).clicked()
-                && let Some(o) = crate::dialog::ordner()
-                && !e.bibliotheksordner.contains(&o)
-            {
-                e.bibliotheksordner.push(o);
-            }
-            hinweis(ui, tr.t("Alle Ordner werden zusammen als Bibliothek eingelesen; der Player schreibt nie hinein."));
-            ui.add_space(6.0);
-            schalter(
-                ui,
-                &mut e.zuschnitte_zeigen,
-                tr.t("Zuschnitte (Zielordner) als eigene Einträge zeigen"),
-                tr.t("Clips erscheinen in der Fahrtenliste neben der Originalfahrt."),
-            );
-            schalter(
-                ui,
-                &mut e.begleitdateien_bibliothek,
-                tr.t("Begleitdateien (.gps.json) neben die Clips schreiben"),
-                tr.t("Schreibt in die Bibliotheksordner: GPS und Tempo aus dem Video als Datei daneben, nur wo noch keine liegt. So bleiben sie erhalten, wenn ein anderes Programm das Video neu verpackt oder schneidet."),
-            );
-        });
-        gruppe(ui, tr.t("Ordner-Ablauf"), |ui| {
-            hinweis(ui, tr.t("Gesicherte Aufnahmen in „Ungesichtet“ sichten und schneiden, Clips herausziehen und nach dem Einsenden je Kanal ablegen. Dateien dieser Ordner bleiben für sich (keine Fahrten über Pausen)."));
+        gruppe(ui, tr.t("Ordner der Bibliothek"), |ui| {
+            hinweis(ui, tr.t("Die Bibliothek besteht aus diesen Ordnern: Der Import von der Speicherkarte kopiert nach „Ungesichtet“, Zuschnitte landen in „Clips“, eingesendete Clips je Kanal in „Eingesendet“. Der Player schreibt sonst nicht hinein."));
             ui.add_space(4.0);
             let a = &mut e.ablauf;
             egui::Grid::new("ablauf_ordner").num_columns(3).spacing([10.0, 8.0]).show(ui, |ui| {
                 for (titel, pfad, unter) in [
-                    (tr.t("Ungesichtet"), &mut a.ungesichtet, &mut a.ungesichtet_unterordner),
-                    (tr.t("Clips"), &mut e.zuschnitt_ziel, &mut a.clips_unterordner),
-                    (tr.t("Eingesendet"), &mut a.eingesendet, &mut a.eingesendet_unterordner),
+                    (tr.t("Ungesichtet"), &mut a.ungesichtet, None),
+                    (tr.t("Clips"), &mut e.zuschnitt_ziel, Some(&mut a.clips_unterordner)),
+                    (tr.t("Eingesendet"), &mut a.eingesendet, Some(&mut a.eingesendet_unterordner)),
                 ] {
                     ui.label(RichText::new(titel).strong());
                     ui.horizontal(|ui| {
@@ -753,28 +712,54 @@ impl App {
                             pfad.as_ref().map_or_else(|| tr.t("nicht gewählt").to_owned(), |p| p.display().to_string()),
                         );
                     });
-                    ui.checkbox(unter, tr.t("Unterordner einbeziehen"));
+                    match unter {
+                        Some(u) => {
+                            ui.checkbox(u, tr.t("Unterordner einbeziehen"));
+                        }
+                        None => {
+                            ui.label(RichText::new(tr.t("mit Unterordnern")).weak())
+                                .on_hover_text(tr.t("Der Import legt hier nach Datum in Unterordnern ab."));
+                        }
+                    }
                     ui.end_row();
                 }
             });
-            hinweis(
-                ui,
-                tr.t("„Clips“ ist zugleich das Ziel der Zuschnitte; in „Eingesendet“ je Kanal ein Unterordner."),
-            );
+            hinweis(ui, tr.t("In „Ungesichtet“ werden die Aufnahmen zu Fahrten verbunden; Clips und Eingesendet bleiben einzelne Einträge."));
+            if !e.weitere_ordner.is_empty() {
+                ui.add_space(6.0);
+                ui.label(RichText::new(tr.t("Weitere Ordner aus früheren Einstellungen")).strong());
+                let mut weg = None;
+                for (i, o) in e.weitere_ordner.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        if ui.small_button(tr.t("Entfernen")).clicked() {
+                            weg = Some(i);
+                        }
+                        ui.label(o.display().to_string());
+                    });
+                }
+                if let Some(i) = weg {
+                    e.weitere_ordner.remove(i);
+                }
+                hinweis(ui, tr.t("Werden weiter mit eingelesen. Am besten die Aufnahmen nach „Ungesichtet“ verschieben und den Eintrag entfernen."));
+            }
             ui.add_space(6.0);
-            schalter(ui, &mut e.ablauf.dateien_bewegen, tr.t("Verschieben und Papierkorb in diesen Ordnern erlauben"), tr.t("Nur auf Klick und nach Rückfrage: Clips nach „Eingesendet“ verschieben, Originale nach dem Schneiden und verworfene Aufnahmen in den Papierkorb legen."));
+            schalter(
+                ui,
+                &mut e.zuschnitte_zeigen,
+                tr.t("Zuschnitte (Zielordner) als eigene Einträge zeigen"),
+                tr.t("Clips erscheinen in der Fahrtenliste neben der Originalfahrt."),
+            );
+            schalter(
+                ui,
+                &mut e.begleitdateien_bibliothek,
+                tr.t("Begleitdateien (.gps.json) neben die Clips schreiben"),
+                tr.t("Schreibt in die Ordner der Bibliothek: GPS und Tempo aus dem Video als Datei daneben, nur wo noch keine liegt. So bleiben sie erhalten, wenn ein anderes Programm das Video neu verpackt oder schneidet."),
+            );
         });
-        gruppe(ui, tr.t("Zuschnitt"), |ui| {
-            schalter(ui, &mut e.zuschnitt_begleitdatei, tr.t("GPS-Begleitdatei mitschreiben (.gps.json)"), tr.t("Beim verlustfreien Schneiden gehen herstellereigene Telemetrie-Blöcke verloren – die Begleitdatei bewahrt GPS und Tempo."));
-            ui.horizontal(|ui| {
-                ui.label(tr.t("Dateiname"));
-                ui.add(egui::TextEdit::singleline(&mut e.zuschnitt_vorlage).desired_width(260.0));
-            });
-            hinweis(ui, &format!("{}: {}", tr.t("Platzhalter"), dp_bibliothek::zuschnitt::PLATZHALTER.join(" ")));
-            ui.add_space(4.0);
+        gruppe(ui, tr.t("Dateinamen"), |ui| {
             ui.horizontal(|ui| {
                 ui.label(tr.t("Unbekannter Ort"));
-                ui.add(egui::TextEdit::singleline(&mut e.ort_unbekannt).desired_width(120.0));
+                ui.add(egui::TextEdit::singleline(&mut e.ort_unbekannt).desired_width(160.0));
             });
             hinweis(
                 ui,
@@ -788,17 +773,14 @@ impl App {
         gruppe(ui, tr.t("Import"), |ui| {
             ui.horizontal(|ui| {
                 ui.label(tr.t("Ziel"));
-                if ui.small_button(tr.t("Wählen …")).clicked()
-                    && let Some(o) = crate::dialog::ordner()
-                {
-                    e.bibliothek_ordner = Some(o);
-                }
                 ui.label(
-                    e.bibliothek_ordner
+                    e.ablauf
+                        .ungesichtet
                         .as_ref()
                         .map_or_else(|| tr.t("nicht gewählt").to_owned(), |p| p.display().to_string()),
                 );
             });
+            hinweis(ui, tr.t("Der Import kopiert nach „Ungesichtet“ (Bereich „Bibliothek & Ablage“)."));
             ui.add_space(4.0);
             schalter(
                 ui,

@@ -13,8 +13,13 @@ pub struct Einstellungen {
     /// `de`, `en` oder leer (Systemsprache).
     pub sprache: Option<String>,
     pub letzter_ordner: Option<PathBuf>,
-    /// Ordner der Bibliothek (L-1.1); zusammen eingelesen und auf Wunsch beobachtet.
+    /// Früher: eigene Bibliotheksordner. Die Bibliothek besteht jetzt aus den Ordnern des Ablaufs ([`Ablauf`]);
+    /// nur noch gelesen, um ältere Einstellungen zu übernehmen ([`Einstellungen::anheben`]).
+    #[serde(skip_serializing)]
     pub bibliotheksordner: Vec<PathBuf>,
+    /// Ordner aus früheren Einstellungen, die außerhalb des Ablaufs lagen – werden weiter mit eingelesen, bis der
+    /// Nutzer sie entfernt.
+    pub weitere_ordner: Vec<PathBuf>,
     /// Telemetrie als Begleitdatei (`.gps.json`) neben die Clips in den Bibliotheksordnern schreiben (L-1.6) –
     /// nur nach ausdrücklichem Einschalten.
     pub begleitdateien_bibliothek: bool,
@@ -26,7 +31,8 @@ pub struct Einstellungen {
     pub zuschnitt_vorlage: String,
     /// Steht im Dateinamen statt eines unbekannten Orts (`{ort}`); leer: der Platzhalter fällt weg.
     pub ort_unbekannt: String,
-    /// Ziel des Imports von der Speicherkarte.
+    /// Früher: Ziel des Imports (jetzt immer „Ungesichtet“); nur noch gelesen, um es zu übernehmen.
+    #[serde(skip_serializing)]
     pub bibliothek_ordner: Option<PathBuf>,
     /// Beim Import nur gesicherte Aufnahmen kopieren (L-2.2).
     pub import_nur_gesicherte: bool,
@@ -115,6 +121,7 @@ pub struct Ablauf {
     /// (Früher „ungesichert“ genannt – ältere Einstellungsdateien bleiben lesbar.)
     #[serde(alias = "ungesichert")]
     pub ungesichtet: Option<PathBuf>,
+    /// Früher abschaltbar; „Ungesichtet“ wird jetzt immer mit Unterordnern gelesen (Ziel des Imports).
     #[serde(alias = "ungesichert_unterordner")]
     pub ungesichtet_unterordner: bool,
     /// Unterordner des Clips-Ordners (Ziel der Zuschnitte) einbeziehen.
@@ -130,10 +137,10 @@ pub struct Ablauf {
 impl Default for Ablauf {
     fn default() -> Self {
         Self {
-            ungesichtet: None,
-            ungesichtet_unterordner: false,
+            ungesichtet: dirs::video_dir().map(|d| d.join("Dashcam").join("Ungesichtet")),
+            ungesichtet_unterordner: true,
             clips_unterordner: false,
-            eingesendet: None,
+            eingesendet: dirs::video_dir().map(|d| d.join("Dashcam").join("Eingesendet")),
             eingesendet_unterordner: true,
             dateien_bewegen: false,
         }
@@ -180,13 +187,14 @@ impl Default for Einstellungen {
             sprache: None,
             letzter_ordner: None,
             bibliotheksordner: Vec::new(),
+            weitere_ordner: Vec::new(),
             begleitdateien_bibliothek: false,
-            zuschnitt_ziel: dirs::video_dir().map(|d| d.join("DashcamPlayer")),
+            zuschnitt_ziel: dirs::video_dir().map(|d| d.join("Dashcam").join("Clips")),
             zuschnitt_begleitdatei: true,
             zuschnitt_vorlage: dp_bibliothek::zuschnitt::VORLAGE.to_owned(),
             ort_unbekannt: dp_bibliothek::zuschnitt::ORT_UNBEKANNT.to_owned(),
             zuschnitte_zeigen: true,
-            bibliothek_ordner: dirs::video_dir().map(|d| d.join("Dashcam")),
+            bibliothek_ordner: None,
             import_nur_gesicherte: true,
             import_telemetrie: true,
             import_struktur: "tag".into(),
@@ -254,12 +262,10 @@ impl Einstellungen {
     /// Ordner des Ablaufs, deren Dateien für sich bleiben, und die davon ohne Unterordner (für
     /// [`dp_bibliothek::Optionen`]).
     pub fn ablauf_regeln(&self) -> (Vec<PathBuf>, Vec<PathBuf>) {
+        // „Ungesichtet“ ist das Archiv: dort normale Fahrten, immer mit Unterordnern (der Import legt nach Datum ab)
         let a = &self.ablauf;
-        let ordner = [
-            (a.ungesichtet.as_ref(), a.ungesichtet_unterordner),
-            (self.zuschnitt_ziel.as_ref(), a.clips_unterordner),
-            (a.eingesendet.as_ref(), a.eingesendet_unterordner),
-        ];
+        let ordner =
+            [(self.zuschnitt_ziel.as_ref(), a.clips_unterordner), (a.eingesendet.as_ref(), a.eingesendet_unterordner)];
         let einzeln = ordner.iter().filter_map(|(o, _)| o.cloned()).collect();
         let flach = ordner.iter().filter(|(_, u)| !u).filter_map(|(o, _)| o.cloned()).collect();
         (einzeln, flach)
@@ -282,6 +288,45 @@ impl Einstellungen {
             // Stand 1: starkes Bremsen erst ab 0,35 g (0,30 meldete zu viel)
             self.schwellen.bremsen = 0.35;
         }
+        self.ordner_uebernehmen();
+    }
+
+    /// Ältere Einstellungen mit eigenen Bibliotheksordnern und Importziel übernehmen: Das Importziel (bzw. der erste
+    /// Bibliotheksordner) wird „Ungesichtet“, sofern dort noch nichts Bestehendes gewählt ist; die übrigen Ordner
+    /// bleiben als „weitere Ordner“ in der Bibliothek. Es geht nichts verloren.
+    fn ordner_uebernehmen(&mut self) {
+        let alt = std::mem::take(&mut self.bibliotheksordner);
+        let ziel = self.bibliothek_ordner.take();
+        if alt.is_empty() {
+            return;
+        }
+        let kandidat = ziel.filter(|z| alt.contains(z)).or_else(|| alt.first().cloned());
+        let a = &mut self.ablauf;
+        if a.ungesichtet.as_ref().is_none_or(|u| !u.is_dir()) {
+            a.ungesichtet = kandidat;
+            // der Import legt in Unterordnern ab (Jahr/Monat/Tag)
+            a.ungesichtet_unterordner = true;
+        }
+        let ablauf: Vec<PathBuf> =
+            [&a.ungesichtet, &self.zuschnitt_ziel, &a.eingesendet].into_iter().flatten().cloned().collect();
+        for o in alt {
+            let drin = ablauf.iter().any(|b| o.starts_with(b));
+            if !drin && !self.weitere_ordner.contains(&o) {
+                self.weitere_ordner.push(o);
+            }
+        }
+    }
+
+    /// Alle Ordner der Bibliothek, wie gewählt (ohne Prüfung, ob es sie gibt): „Ungesichtet“, „Clips“,
+    /// „Eingesendet“ und die weiteren Ordner.
+    pub fn bibliothek_alle(&self) -> Vec<PathBuf> {
+        let a = &self.ablauf;
+        [&a.ungesichtet, &self.zuschnitt_ziel, &a.eingesendet]
+            .into_iter()
+            .flatten()
+            .chain(&self.weitere_ordner)
+            .cloned()
+            .collect()
     }
 
     /// Atomar schreiben (erst Hilfsdatei, dann umbenennen).
@@ -306,6 +351,40 @@ mod tests {
         assert_eq!(e.ablauf.ungesichtet.as_deref(), Some(Path::new("/a/b")));
         assert!(e.ablauf.ungesichtet_unterordner);
         assert!(serde_json::to_string(&e).unwrap().contains("\"ungesichtet\""));
+    }
+
+    #[test]
+    fn alte_bibliotheksordner_werden_uebernommen() {
+        let d = std::env::temp_dir().join(format!("dp-einst-ordner-{}", std::process::id()));
+        let (archiv, import) = (d.join("archiv"), d.join("import"));
+        // Importziel war einer der Bibliotheksordner, „Ungesichtet“ nicht gewählt
+        let mut e: Einstellungen = serde_json::from_str(&format!(
+            r#"{{"bibliotheksordner":[{a:?},{i:?}],"bibliothek_ordner":{i:?},"ablauf":{{"ungesichtet":null}},"zuschnitt_ziel":"/clips"}}"#,
+            a = archiv,
+            i = import
+        ))
+        .unwrap();
+        e.anheben();
+        assert_eq!(e.ablauf.ungesichtet.as_deref(), Some(import.as_path()));
+        assert!(e.ablauf.ungesichtet_unterordner);
+        assert_eq!(e.weitere_ordner, vec![archiv.clone()]);
+        assert!(e.bibliotheksordner.is_empty() && e.bibliothek_ordner.is_none());
+        // die alten Felder werden nicht mehr geschrieben
+        let text = serde_json::to_string(&e).unwrap();
+        assert!(!text.contains("bibliotheksordner") && !text.contains("bibliothek_ordner"));
+        // ein bestehendes „Ungesichtet“ bleibt; alle alten Ordner werden weitere
+        std::fs::create_dir_all(&d).unwrap();
+        let mut e: Einstellungen = serde_json::from_str(&format!(
+            r#"{{"bibliotheksordner":[{a:?}],"ablauf":{{"ungesichtet":{u:?}}}}}"#,
+            a = archiv,
+            u = d
+        ))
+        .unwrap();
+        e.anheben();
+        assert_eq!(e.ablauf.ungesichtet.as_deref(), Some(d.as_path()));
+        // „archiv“ liegt in „Ungesichtet“ (mit Unterordnern) – nicht doppelt
+        assert!(e.weitere_ordner.is_empty());
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

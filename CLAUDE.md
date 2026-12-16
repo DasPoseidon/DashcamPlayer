@@ -54,7 +54,7 @@ Lizenz AGPL-3.0-or-later, öffentlich. Planung: `docs/00-Ideen.md`, `docs/01-Las
   (`~/.cache/dashcam-player/`) oder in vom Nutzer gewählte Ziele. Ausnahmen, je nur auf Klick:
   `dp-import/src/karte_schreiben.rs` – gesicherte Videos löschen (nur nach bestätigter Warnung) und Begleitdateien
   auf die Karte (zusätzlich nur nach Opt-in in den Einstellungen) – sowie, nach Opt-in, Begleitdateien neben die
-  Clips der Bibliotheksordner (`App::begleitdateien_schreiben`, nur wo noch keine liegt).
+  Clips der Bibliothek (`App::begleitdateien_schreiben`, nur wo noch keine liegt).
 - Keine echten Dashcam-Clips, Koordinaten, Kennzeichen oder persönlichen Daten committen. Testdaten in
   `testdaten/` sind synthetisch (erzeugt mit den Skripten in `dashcam-core/werkzeuge/testdaten/`).
 - Ändert sich das Format von `DateiAnalyse`, `AUSWERTER_VERSION` in `dp-bibliothek` erhöhen.

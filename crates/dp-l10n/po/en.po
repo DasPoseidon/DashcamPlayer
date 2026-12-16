@@ -2633,3 +2633,54 @@ msgstr "Building the trips …"
 
 msgid "Sucht dazugehörige Aufnahmen in {ordner} …"
 msgstr "Looking for related recordings in {ordner} …"
+
+msgid "Die Bibliothek zeigen: Ungesichtet, Clips und Eingesendet"
+msgstr "Show the library: Unreviewed, Clips and Submitted"
+
+msgid "Ordner der Bibliothek in den Einstellungen festlegen"
+msgstr "Choose the library folders in the settings"
+
+msgid "Bzw. die Bibliothek, wenn ihre Ordner festgelegt sind."
+msgstr "Or the library, if its folders are set."
+
+msgid "Ordner der Bibliothek beobachten und neue Dateien einlesen"
+msgstr "Watch the library folders and read new files"
+
+msgid "Ordner der Bibliothek"
+msgstr "Library folders"
+
+msgid "Die Bibliothek besteht aus diesen Ordnern: Der Import von der Speicherkarte kopiert nach „Ungesichtet“, Zuschnitte landen in „Clips“, eingesendete Clips je Kanal in „Eingesendet“. Der Player schreibt sonst nicht hinein."
+msgstr "The library consists of these folders: importing from the memory card copies into “Unreviewed”, cuts go to “Clips”, submitted clips per channel to “Submitted”. Otherwise the player does not write into them."
+
+msgid "mit Unterordnern"
+msgstr "with subfolders"
+
+msgid "Der Import legt hier nach Datum in Unterordnern ab."
+msgstr "The import files recordings here in subfolders by date."
+
+msgid "In „Ungesichtet“ werden die Aufnahmen zu Fahrten verbunden; Clips und Eingesendet bleiben einzelne Einträge."
+msgstr "In “Unreviewed”, recordings are joined into trips; Clips and Submitted stay single entries."
+
+msgid "Weitere Ordner aus früheren Einstellungen"
+msgstr "Further folders from earlier settings"
+
+msgid "Werden weiter mit eingelesen. Am besten die Aufnahmen nach „Ungesichtet“ verschieben und den Eintrag entfernen."
+msgstr "Still read as part of the library. Best move the recordings to “Unreviewed” and remove the entry."
+
+msgid "Schreibt in die Ordner der Bibliothek: GPS und Tempo aus dem Video als Datei daneben, nur wo noch keine liegt. So bleiben sie erhalten, wenn ein anderes Programm das Video neu verpackt oder schneidet."
+msgstr "Writes into the library folders: GPS and speed from the video as a file next to it, only where there is none yet. This keeps them if another program re-muxes or cuts the video."
+
+msgid "Dateinamen"
+msgstr "File names"
+
+msgid "Der Import kopiert nach „Ungesichtet“ (Bereich „Bibliothek & Ablage“)."
+msgstr "The import copies into “Unreviewed” (section “Library & workflow”)."
+
+msgid "Erst den Ordner „Ungesichtet“ der Bibliothek wählen."
+msgstr "First choose the library's “Unreviewed” folder."
+
+msgid "noch etwa {n} s"
+msgstr "about {n} s left"
+
+msgid "noch etwa {n} min"
+msgstr "about {n} min left"

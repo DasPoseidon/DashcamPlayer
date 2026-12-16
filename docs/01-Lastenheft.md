@@ -67,7 +67,8 @@ kein Zusammenhang. Ziel ist ein **Player für Dashcam-Material**, der
 ## 4. Funktionale Anforderungen
 
 ### L-1 Bibliothek & einmaliges Einlesen
-- L-1.1 Der Nutzer legt einen oder mehrere **Bibliotheksordner** fest; neue Dateien darin werden erkannt.
+- L-1.1 Die Bibliothek besteht aus den Ordnern **„Ungesichtet“** (Ziel des Imports, Archiv der Aufnahmen), **„Clips“**
+  (Zuschnitte) und **„Eingesendet“**; der Nutzer wählt sie frei. Neue Dateien darin werden erkannt.
 - L-1.2 Dateien derselben Aufnahme (Front, Heck, Innen, Seiten …) werden **automatisch zu einer Gruppe**
   zusammengefasst (Zeitstempel im Namen, Ordnerstruktur, Herstellerkonvention). Die Zuordnung ist korrigierbar.
 - L-1.3 Jede Datei wird **genau einmal** ausgewertet (Medieninfo, Telemetrie, Ereignisse, Vorschaubilder,
@@ -283,7 +284,7 @@ gesichert hat, lässt sich auf der Karte durchsehen und **nachsichern**.*
 
 | Automatik | Standard | Bemerkung |
 |---|---|---|
-| Bibliotheksordner beobachten, neue Dateien einlesen | an | |
+| Ordner der Bibliothek beobachten, neue Dateien einlesen | an | |
 | Telemetrie beim Einlesen auswerten | an | |
 | OCR-Rückfall beim Einlesen | **aus** | rechenintensiv; per Knopf je Clip jederzeit möglich |
 | Proxies beim Einlesen erzeugen | an | wahlweise „nur ab Auflösung X" |
@@ -415,6 +416,7 @@ Zweite Stufe (Vorschlag): BlackVue (NMEA-Begleitdatei), GoPro (GPMF), 70mai, Thi
 | 2026-12-08 | Vergleich: Bei getrennten Wegen oder fehlendem GPS bleibt das zweite Video nicht stehen, sondern läuft gleichmäßig bis zur nächsten gemeinsamen Stelle (L-10.7); Abspieltempo je Video sichtbar. |
 | 2026-12-07 | „Karte leeren“ wird „Gesicherte Videos löschen“ (L-2.12): nur aus Gesichert-Ordnern, Kopie irgendwo in der Bibliothek, Knopf immer sichtbar, ohne Einstellung, aber erst nach bestätigter Warnung. |
 | 2026-12-03 | Katalog: kein SQLite – der Analyse-Zwischenspeicher je Datei (JSON nach Inhalt) bleibt, siehe Projektplan §3. |
+| 2026-12-16 | Keine eigenen Bibliotheksordner mehr: Die Bibliothek sind „Ungesichtet“, „Clips“ und „Eingesendet“; der Import kopiert nach „Ungesichtet“. Ältere Bibliotheksordner bleiben als „weitere Ordner“ lesbar. |
 
 ## 10. Offen
 

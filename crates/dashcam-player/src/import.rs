@@ -303,7 +303,7 @@ impl Dialog {
                 .on_hover_text(tr.t(
                     "Löscht Videos aus den Gesichert-Ordnern der Karte, die schon in der Bibliothek liegen – erst nach einer Warnung, die du bestätigen musst.",
                 ))
-                .on_disabled_hover_text(tr.t("Erst einen Bibliotheksordner bzw. ein Importziel wählen."));
+                .on_disabled_hover_text(tr.t("Erst den Ordner „Ungesichtet“ der Bibliothek wählen."));
             if knopf.clicked() {
                 aktion = Some(Aktion::Leeren);
             }
@@ -667,7 +667,7 @@ impl Dialog {
                 ui.separator();
                 ui.label(RichText::new(tr.t("In die Bibliothek importieren")).strong());
                 ui.horizontal(|ui| {
-                    ui.label(tr.t("Bibliothek"));
+                    ui.label(tr.t("Ungesichtet"));
                     ui.label(
                         self.ziel
                             .as_ref()

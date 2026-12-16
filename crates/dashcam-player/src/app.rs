@@ -51,6 +51,9 @@ struct Einlesen {
     stand: (usize, usize),
     /// Was gerade geschieht (`true`: bei den Zuschnitten).
     taetigkeit: Option<(dp_bibliothek::Taetigkeit, bool)>,
+    /// Beginn des Auswertens neuer Dateien (Zeit, dann fertige Dateien) – für die Restzeit. Was aus dem
+    /// Zwischenspeicher kommt, ist davor fertig und zählt nicht mit.
+    messung: Option<(Instant, usize)>,
     /// Fahrt und Stelle behalten (Auffrischen nach Änderungen im Ordner)?
     auffrischen: bool,
     abbrechen: Arc<AtomicBool>,
@@ -573,7 +576,7 @@ impl App {
         } else if let Some(o) = start.ordner {
             app.ordner_einlesen(o, cc.egui_ctx.clone());
         } else if app.einstellungen.automatik.letzten_ordner_oeffnen {
-            if !app.bibliotheks_ordner().is_empty() {
+            if app.hat_bibliothek() {
                 app.bibliothek_einlesen(cc.egui_ctx.clone(), false);
             } else if let Some(o) = letzter {
                 app.ordner_einlesen(o, cc.egui_ctx.clone());
@@ -893,6 +896,7 @@ impl App {
             eingriffe: self.eingriffe.e.clone(),
             ergaenzung: Vec::new(),
             ergaenzung_ganz: false,
+            auslassen: Vec::new(),
         }
     }
 
@@ -903,8 +907,9 @@ impl App {
         optionen.ergaenzung = self.ergaenzung(&ordner);
         self.ergaenzt = optionen.ergaenzung.clone();
         self.ergaenzt_ganz = self.karte_ganz();
-        let zuschnitte: Vec<PathBuf> =
-            self.zuschnitt_ordner().into_iter().filter(|z| !ordner.iter().any(|o| z.starts_with(o))).collect();
+        // Zuschnitte immer für sich – liegen sie in einem eingelesenen Ordner, dort auslassen
+        let zuschnitte = self.zuschnitt_ordner();
+        optionen.auslassen.clone_from(&zuschnitte);
         let abbrechen = Arc::new(AtomicBool::new(false));
         let halt = abbrechen.clone();
         std::thread::spawn(move || {
@@ -948,7 +953,7 @@ impl App {
             let _ = tx.send(ergebnis.map_or(Nachricht::Abgebrochen, Nachricht::Fertig));
             ctx.request_repaint();
         });
-        self.einlesen = Some(Einlesen { rx, stand: (0, 0), taetigkeit: None, auffrischen, abbrechen });
+        self.einlesen = Some(Einlesen { rx, stand: (0, 0), taetigkeit: None, messung: None, auffrischen, abbrechen });
     }
 
     /// Bibliotheksordner auf Änderungen prüfen (im Hintergrund, abschaltbar) und bei Bedarf auffrischen.
@@ -1085,6 +1090,9 @@ impl App {
                     // die Zuschnitte zählen nicht zu den Dateien der Ordner
                     if !zuschnitt {
                         e.stand = (a, b);
+                        if e.messung.is_none() && matches!(t, dp_bibliothek::Taetigkeit::Auswerten(..)) {
+                            e.messung = Some((Instant::now(), a));
+                        }
                     }
                     e.taetigkeit = Some((t, zuschnitt));
                 }
@@ -1934,10 +1942,7 @@ impl App {
         let profil = erkannt.or(crate::profile::aktiv(e)).map(|i| e.profile[i].name.clone());
         let mut d = import::Dialog::neu(
             k,
-            self.einstellungen
-                .bibliothek_ordner
-                .clone()
-                .or_else(|| self.einstellungen.bibliotheksordner.first().cloned()),
+            self.einstellungen.ablauf.ungesichtet.clone(),
             self.einstellungen.import_nur_gesicherte,
             self.einstellungen.import_telemetrie,
             dp_import::Struktur::aus_name(&self.einstellungen.import_struktur).unwrap_or_default(),
@@ -1954,19 +1959,17 @@ impl App {
         d.profile = profile;
         d.profil = profil;
         d.profil_vorher = self.einstellungen.profil.clone();
-        // Wo Kopien liegen können (L-2.12): Bibliothek, „Ungesichtet“, „Eingesendet“ und der gerade offene Ordner.
-        d.bibliothek = self.bibliotheks_ordner();
-        d.bibliothek.extend(self.einstellungen.ablauf.eingesendet.iter().chain(&self.ordner).cloned());
+        // Wo Kopien liegen können (L-2.12): alle Ordner der Bibliothek und der gerade offene Ordner.
+        d.bibliothek = self.einstellungen.bibliothek_alle();
+        d.bibliothek.extend(self.ordner.iter().cloned());
         d.begleit_erlaubt = self.einstellungen.karte_begleitdateien_erlaubt;
         self.import = Some(d);
     }
 
     /// Kartensuche und Import-Fenster.
     fn fenster_import(&mut self, ctx: &egui::Context) {
-        // ohne Dateizugriff (läuft jedes Bild): Bibliothek, „Ungesichtet“, Importziel
-        let e = &self.einstellungen;
-        let bibliothek: Vec<PathBuf> =
-            e.bibliotheksordner.iter().chain(&e.ablauf.ungesichtet).chain(&e.bibliothek_ordner).cloned().collect();
+        // ohne Dateizugriff (läuft jedes Bild): alle Ordner der Bibliothek
+        let bibliothek = self.einstellungen.bibliothek_alle();
         self.kartensuche.aktualisieren(ctx, self.einstellungen.automatik.karten_erkennen, &bibliothek);
         let tr = self.tr.clone();
         let Some(d) = &mut self.import else { return };
@@ -1994,13 +1997,10 @@ impl App {
             None => {}
         }
         if !offen {
-            // Das Importziel gehört zur Bibliothek
-            if let Some(z) = &ziel
-                && !self.einstellungen.bibliotheksordner.contains(z)
-            {
-                self.einstellungen.bibliotheksordner.push(z.clone());
+            // Ziel des Imports ist „Ungesichtet“ (im Dialog änderbar)
+            if ziel.is_some() {
+                self.einstellungen.ablauf.ungesichtet = ziel;
             }
-            self.einstellungen.bibliothek_ordner = ziel;
             self.einstellungen.import_nur_gesicherte = nur;
             self.einstellungen.import_telemetrie = tele;
             self.einstellungen.import_struktur = struktur.name().to_owned();
@@ -2015,14 +2015,14 @@ impl App {
     /// Knöpfe der oberen Leiste (in der schmalen Ansicht im Menü).
     fn aktionen_oben(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let tr = self.tr.clone();
-        let hat_bibliothek = !self.bibliotheks_ordner().is_empty();
+        let hat_bibliothek = self.hat_bibliothek();
         let knopf = egui::Button::new(tr.t("Bibliothek")).selected(self.ist_bibliothek);
         if ui
             .add(knopf)
             .on_hover_text(if hat_bibliothek {
-                tr.t("Alle Bibliotheksordner zeigen")
+                tr.t("Die Bibliothek zeigen: Ungesichtet, Clips und Eingesendet")
             } else {
-                tr.t("Bibliotheksordner in den Einstellungen festlegen")
+                tr.t("Ordner der Bibliothek in den Einstellungen festlegen")
             })
             .clicked()
         {
@@ -2441,6 +2441,9 @@ impl App {
                     ))
                     .small(),
                 );
+                if let Some(rest) = e.messung.and_then(|(t0, n0)| restzeit_s(t0.elapsed().as_secs_f64(), n0, n, m)) {
+                    ui.label(RichText::new(restzeit_text(&tr, rest)).small());
+                }
                 if let Some((t, zuschnitt)) = &e.taetigkeit {
                     let was = taetigkeit_text(&tr, t);
                     let text = if *zuschnitt { tr.tf("Zuschnitte: {was}", &[("was", was)]) } else { was };
@@ -2555,14 +2558,16 @@ impl App {
             .collect()
     }
 
-    /// Ordner der Bibliothek samt dem Ordner „Ungesichtet“ des Ablaufs.
+    /// Ordner der Bibliothek, die als Fahrten eingelesen werden: „Ungesichtet“ und die weiteren Ordner aus früheren
+    /// Einstellungen (soweit vorhanden). „Clips“ und „Eingesendet“ liest [`Self::zuschnitt_ordner`] für sich.
     fn bibliotheks_ordner(&self) -> Vec<PathBuf> {
         let e = &self.einstellungen;
-        let mut o = e.bibliotheksordner.clone();
-        if let Some(u) = e.ablauf.ungesichtet.clone().filter(|u| u.is_dir() && !o.iter().any(|b| u.starts_with(b))) {
-            o.push(u);
-        }
-        o
+        e.ablauf.ungesichtet.iter().chain(&e.weitere_ordner).filter(|o| o.is_dir()).cloned().collect()
+    }
+
+    /// Gibt es eine Bibliothek (einen der Ordner)?
+    fn hat_bibliothek(&self) -> bool {
+        !self.bibliotheks_ordner().is_empty() || !self.zuschnitt_ordner().is_empty()
     }
 
     /// Nach einem Zuschnitt: Liste auffrischen (Fahrt und Stelle bleiben), damit der neue Eintrag erscheint.
@@ -5852,5 +5857,43 @@ fn taetigkeit_text(tr: &Uebersetzer, t: &dp_bibliothek::Taetigkeit) -> String {
         }
         Taetigkeit::Zuordnen => tr.t("Ordnet Begleitdateien, Einblendungen und Sicherungen zu …").to_owned(),
         Taetigkeit::Fahrten => tr.t("Bildet die Fahrten …").to_owned(),
+    }
+}
+
+/// Geschätzte Restzeit des Einlesens (s): aus dem Tempo seit Beginn des Auswertens (`vergangen_s` seit damals,
+/// `n0` Dateien waren da schon fertig), wenn es genug zum Schätzen gibt (2 s und 2 Dateien).
+fn restzeit_s(vergangen_s: f64, n0: usize, n: usize, m: usize) -> Option<f64> {
+    let geschafft = n.checked_sub(n0)?;
+    (vergangen_s >= 2.0 && geschafft >= 2 && n < m).then(|| (m - n) as f64 * vergangen_s / geschafft as f64)
+}
+
+/// „noch etwa …“: unter einer Minute in 5 s, darüber in Minuten (aufgerundet).
+fn restzeit_text(tr: &Uebersetzer, s: f64) -> String {
+    if s < 60.0 {
+        let n = ((s / 5.0).ceil() * 5.0).max(5.0) as usize;
+        tr.tf("noch etwa {n} s", &[("n", n.to_string())])
+    } else {
+        let n = (s / 60.0).ceil() as usize;
+        tr.tf("noch etwa {n} min", &[("n", n.to_string())])
+    }
+}
+
+#[cfg(test)]
+mod restzeit_tests {
+    use super::*;
+
+    #[test]
+    fn restzeit_aus_dem_tempo() {
+        // zu früh oder zu wenig: keine Schätzung
+        assert_eq!(restzeit_s(1.0, 0, 10, 100), None);
+        assert_eq!(restzeit_s(5.0, 10, 11, 100), None);
+        assert_eq!(restzeit_s(5.0, 0, 100, 100), None);
+        // 150 aus dem Zwischenspeicher, dann 30 neue in 10 s: 120 übrig → 40 s
+        assert_eq!(restzeit_s(10.0, 150, 180, 300), Some(40.0));
+        let tr = Uebersetzer::neu(dp_l10n::Sprache::De);
+        assert_eq!(restzeit_text(&tr, 40.0), "noch etwa 40 s");
+        assert_eq!(restzeit_text(&tr, 41.0), "noch etwa 45 s");
+        assert_eq!(restzeit_text(&tr, 0.4), "noch etwa 5 s");
+        assert_eq!(restzeit_text(&tr, 61.0), "noch etwa 2 min");
     }
 }
