@@ -13,6 +13,8 @@ mod karte;
 mod karte_schreiben;
 mod kopieren;
 mod plan;
+#[cfg(windows)]
+mod roh;
 mod schaetzung;
 
 pub use karte::{Karte, Kartenart, einhaengepunkte, finden, untersuchen};

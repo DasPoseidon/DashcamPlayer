@@ -35,7 +35,8 @@ impl Kartensuche {
         std::env::var_os("DP_KARTEN").map(|v| std::env::split_paths(&v).collect()).unwrap_or_default()
     }
 
-    pub fn aktualisieren(&mut self, ctx: &egui::Context, an: bool) {
+    /// `bibliothek`: Bibliotheksordner – ein Datenträger, auf dem einer liegt, ist keine Karte.
+    pub fn aktualisieren(&mut self, ctx: &egui::Context, an: bool, bibliothek: &[PathBuf]) {
         if !an {
             self.karten.clear();
             return;
@@ -49,6 +50,7 @@ impl Kartensuche {
         if self.lauf.is_none() && self.zuletzt.is_none_or(|t| t.elapsed() > Duration::from_secs(4)) {
             self.zuletzt = Some(Instant::now());
             let bekannt = self.karten.clone();
+            let bibliothek = bibliothek.to_vec();
             let (tx, rx) = channel();
             let ctx = ctx.clone();
             std::thread::spawn(move || {
@@ -56,6 +58,7 @@ impl Kartensuche {
                     dp_import::einhaengepunkte().into_iter().chain(Self::zusaetzlich()).collect();
                 let k: Vec<Karte> = punkte
                     .iter()
+                    .filter(|p| !bibliothek.iter().any(|b| b.starts_with(p)))
                     .filter_map(|p| {
                         bekannt.iter().find(|k| &k.pfad == p).cloned().or_else(|| dp_import::untersuchen(p))
                     })

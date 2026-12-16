@@ -1212,6 +1212,7 @@ dependencies = [
  "dc-heuristik",
  "dp-bibliothek",
  "fs4",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

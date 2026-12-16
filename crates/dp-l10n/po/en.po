@@ -245,8 +245,8 @@ msgstr "Cache"
 msgid "Alle Tage"
 msgstr "All days"
 
-msgid "nur gesicherte"
-msgstr "saved only"
+msgid "nur ungeschnittene"
+msgstr "uncut only"
 
 msgid "Keine Fahrt passt zum Filter."
 msgstr "No trip matches the filter."
@@ -2609,3 +2609,27 @@ msgstr "Usually a graphics driver with OpenGL 2.0 is missing – please install 
 
 msgid "Ohne Grafikkarte (z. B. in einer virtuellen Maschine) hilft Mesa: opengl32.dll und libgallium_wgl.dll neben DashcamPlayer.exe legen und die Umgebungsvariable GALLIUM_DRIVER=llvmpipe setzen."
 msgstr "Without a graphics card (e.g. in a virtual machine) Mesa helps: put opengl32.dll and libgallium_wgl.dll next to DashcamPlayer.exe and set the environment variable GALLIUM_DRIVER=llvmpipe."
+
+msgid "Zuschnitte: {was}"
+msgstr "Cuts: {was}"
+
+msgid "Sucht Videos in den Ordnern …"
+msgstr "Looking for videos in the folders …"
+
+msgid "Sieht im Zwischenspeicher nach, was schon ausgewertet ist …"
+msgstr "Checking the cache for files already analysed …"
+
+msgid "{datei}: Aufbau des Videos wird gelesen"
+msgstr "{datei}: reading the video structure"
+
+msgid "{datei}: GPS und Sensoren werden ausgelesen"
+msgstr "{datei}: extracting GPS and sensor data"
+
+msgid "Ordnet Begleitdateien, Einblendungen und Sicherungen zu …"
+msgstr "Matching sidecar files, overlays and saved recordings …"
+
+msgid "Bildet die Fahrten …"
+msgstr "Building the trips …"
+
+msgid "Sucht dazugehörige Aufnahmen in {ordner} …"
+msgstr "Looking for related recordings in {ordner} …"

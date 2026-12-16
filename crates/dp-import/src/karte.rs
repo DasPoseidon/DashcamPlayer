@@ -83,7 +83,12 @@ pub fn einhaengepunkte() -> Vec<PathBuf> {
     }
     #[cfg(windows)]
     {
-        ('D'..='Z').map(|b| PathBuf::from(format!("{b}:\\"))).filter(|p| p.is_dir()).collect()
+        // nur Wechseldatenträger (Kartenleser, USB-Sticks) – keine festen Platten, auch nicht per USB (Bericht
+        // 2026-12-16: zweite Festplatte mit der Bibliothek wurde als Karte erkannt)
+        ('D'..='Z')
+            .map(|b| PathBuf::from(format!("{b}:\\")))
+            .filter(|p| crate::roh::wechseldatentraeger(p) && p.is_dir())
+            .collect()
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     {

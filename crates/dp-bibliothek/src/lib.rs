@@ -18,12 +18,12 @@ pub mod zeit;
 pub mod zuschnitt;
 
 pub use analyse::{
-    AUSWERTER_VERSION, DateiAnalyse, ERFASSEN_AB_G, FELD_EINBLENDUNG_START, HudPunkt, Schwellen, analysieren,
-    analysieren_begleitdatei, telemetrie_lesen,
+    AUSWERTER_VERSION, DateiAnalyse, ERFASSEN_AB_G, FELD_EINBLENDUNG_START, HudPunkt, Schritt, Schwellen, analysieren,
+    analysieren_begleitdatei, analysieren_mit, telemetrie_lesen,
 };
 pub use demo::demo;
 pub use fahrt::{FahrtEreignis, FahrtEreignisArt, GpsPunkt, PerspektivenSpur, Teil};
-pub use speicher::{Speicher, inhalt, schluessel};
+pub use speicher::{Fingerabdruecke, Speicher, fingerabdruecke, inhalt, schluessel};
 
 pub use dc_analyse::fahrten::Eingriffe;
 use dc_format::ereignis::{self, Einordnung, Sicherung};
@@ -343,6 +343,54 @@ pub fn einlesen_abbrechbar(
     abbrechen: &std::sync::atomic::AtomicBool,
     fortschritt: &mut dyn FnMut(usize, usize),
 ) -> Option<Bibliothek> {
+    let mut zuletzt = 0;
+    einlesen_melden(ordner, speicher, optionen, abbrechen, &mut |m| {
+        if let Meldung::Stand { fertig, gesamt, .. } = m
+            && fertig > zuletzt
+        {
+            zuletzt = fertig;
+            fortschritt(fertig, gesamt);
+        }
+    })
+}
+
+/// Was das Einlesen gerade tut – für eine Statuszeile.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Taetigkeit {
+    /// Videos und Begleitdateien in den Ordnern suchen.
+    Suchen,
+    /// In den ergänzenden Ordnern (z. B. der eingesteckten Karte, [`Optionen::ergaenzung`]) nach dazugehörigen
+    /// Aufnahmen suchen.
+    Ergaenzen(Vec<PathBuf>),
+    /// Im Zwischenspeicher nachsehen, was schon ausgewertet ist.
+    Zwischenspeicher,
+    /// Eine Datei auswerten (Dateiname, Schritt).
+    Auswerten(String, analyse::Schritt),
+    /// Begleitdateien, Einblendungen und Sicherungen den Dateien zuordnen.
+    Zuordnen,
+    /// Fahrten bilden.
+    Fahrten,
+}
+
+/// Rückmeldung beim Einlesen ([`einlesen_melden`]).
+#[derive(Debug)]
+pub enum Meldung {
+    /// Fertige und alle Dateien, dazu was gerade geschieht.
+    Stand { fertig: usize, gesamt: usize, taetigkeit: Taetigkeit },
+    /// Fahrten aus den schon früher ausgewerteten Dateien (Zwischenspeicher) – kommt, bevor neue Dateien ausgewertet
+    /// werden, damit sie gleich gezeigt werden können. Nur wenn beides vorkommt.
+    Vorschau(Bibliothek),
+}
+
+/// Wie [`einlesen_abbrechbar`], meldet aber genauer, was geschieht, und schickt eine Vorschau ([`Meldung`]).
+pub fn einlesen_melden(
+    ordner: &[PathBuf],
+    speicher: Option<&Speicher>,
+    optionen: &Optionen,
+    abbrechen: &std::sync::atomic::AtomicBool,
+    melden: &mut dyn FnMut(Meldung),
+) -> Option<Bibliothek> {
+    melden(Meldung::Stand { fertig: 0, gesamt: 0, taetigkeit: Taetigkeit::Suchen });
     let (mut pfade, mut nur_telemetrie, mut fotos) = alle_dateien_und_telemetrie(ordner, &optionen.ohne_unterordner);
     // Ergänzende Ordner: nur Dateien nahe an den übrigen (Zeit aus dem Namen, ohne Auswertung)
     let mut ergaenzt: HashSet<PathBuf> = HashSet::new();
@@ -367,6 +415,7 @@ pub fn einlesen_abbrechbar(
             .map(|p| std::fs::canonicalize(p).unwrap_or_else(|_| p.clone()))
             .collect();
         let neu = |p: &PathBuf| !eigene.contains(&std::fs::canonicalize(p).unwrap_or_else(|_| p.clone()));
+        melden(Meldung::Stand { fertig: 0, gesamt: 0, taetigkeit: Taetigkeit::Ergaenzen(optionen.ergaenzung.clone()) });
         let (e_pfade, e_begleit, e_fotos) =
             alle_dateien_und_telemetrie(&optionen.ergaenzung, &optionen.ohne_unterordner);
         for p in e_pfade.into_iter().filter(|p| nah(p) && neu(p)) {
@@ -404,51 +453,171 @@ pub fn einlesen_abbrechbar(
                 }
         })
         .collect();
-    // 2) Auswerten auf allen Kernen – jede Datei für sich
-    type Ergebnis = ((DateiAnalyse, bool), Option<u64>);
-    let mut analysen: Vec<Option<Ergebnis>> = (0..pfade.len()).map(|_| None).collect();
-    let faeden = std::thread::available_parallelism().map_or(4, |n| n.get()).min(pfade.len().max(1));
-    let naechste = std::sync::atomic::AtomicUsize::new(0);
+    // 2) Auswerten auf allen Kernen – jede Datei für sich. Erst was im Zwischenspeicher liegt (daraus eine Vorschau),
+    //    dann die übrigen.
+    let gesamt = pfade.len();
+    let mut analysen: Vec<Option<Ergebnis>> = (0..gesamt).map(|_| None).collect();
+    // in zwei Rückrufen gebraucht
+    let fertig = std::cell::Cell::new(0);
+    let mut letzte: Option<(usize, Taetigkeit)> = None;
+    let mut stand = |fertig: usize, t: Taetigkeit, melden: &mut dyn FnMut(Meldung)| {
+        if letzte.as_ref() != Some(&(fertig, t.clone())) {
+            letzte = Some((fertig, t.clone()));
+            melden(Meldung::Stand { fertig, gesamt, taetigkeit: t });
+        }
+    };
+    let abdruecke: Vec<Option<speicher::Fingerabdruecke>>;
+    {
+        stand(0, Taetigkeit::Zwischenspeicher, melden);
+        let alle: Vec<usize> = (0..gesamt).collect();
+        let mut abd: Vec<Option<speicher::Fingerabdruecke>> = vec![None; gesamt];
+        parallel(
+            &alle,
+            abbrechen,
+            |i, _| {
+                let f = speicher::fingerabdruecke(&pfade[i]);
+                let a = speicher.zip(f).and_then(|(s, f)| s.lesen(f.schluessel, mit_telemetrie[i]));
+                (f, a)
+            },
+            |i, (f, a)| {
+                abd[i] = f;
+                if let Some(a) = a {
+                    analysen[i] = Some(((a, true), f.map(|f| f.inhalt)));
+                    fertig.set(fertig.get() + 1);
+                }
+            },
+            |_| stand(fertig.get(), Taetigkeit::Zwischenspeicher, melden),
+        );
+        abdruecke = abd;
+    }
+    let offen: Vec<usize> = (0..gesamt).filter(|&i| analysen[i].is_none()).collect();
+    if fertig.get() > 0 && !offen.is_empty() && !abbrechen.load(std::sync::atomic::Ordering::Relaxed) {
+        stand(fertig.get(), Taetigkeit::Fahrten, melden);
+        let vorschau = zusammensetzen(
+            &pfade,
+            &namen,
+            analysen.clone(),
+            &nur_telemetrie,
+            fotos.clone(),
+            &ergaenzt,
+            optionen,
+            &mut |_| {},
+        );
+        melden(Meldung::Vorschau(vorschau));
+    }
+    parallel(
+        &offen,
+        abbrechen,
+        |i, schritt| {
+            let k = speicher.zip(abdruecke[i].map(|f| f.schluessel));
+            let a = speicher::auswerten_mit(k, &pfade[i], mit_telemetrie[i], schritt);
+            (a, abdruecke[i].map(|f| f.inhalt))
+        },
+        |i, a| {
+            analysen[i] = Some(a);
+            fertig.set(fertig.get() + 1);
+        },
+        |laufend| {
+            // die am längsten laufende Datei zeigen
+            let t = laufend
+                .iter()
+                .min_by_key(|(i, _)| *i)
+                .map_or(Taetigkeit::Fahrten, |&(i, s)| Taetigkeit::Auswerten(namen[i].clone(), s));
+            stand(fertig.get(), t, melden)
+        },
+    );
+    if abbrechen.load(std::sync::atomic::Ordering::Relaxed) {
+        return None;
+    }
+    // 3) Einordnen und zusammensetzen
+    let bib = zusammensetzen(&pfade, &namen, analysen, &nur_telemetrie, fotos, &ergaenzt, optionen, &mut |t| {
+        stand(gesamt, t, melden)
+    });
+    Some(bib)
+}
+
+type Ergebnis = ((DateiAnalyse, bool), Option<u64>);
+
+/// `arbeit(i, schritt)` für jeden Index auf allen Kernen; `fertig(i, ergebnis)` im aufrufenden Faden, dazwischen
+/// (nach jedem Ergebnis und spätestens alle 0,2 s) `zwischendurch` mit den laufenden Dateien und ihrem Schritt.
+fn parallel<T: Send>(
+    indizes: &[usize],
+    abbrechen: &std::sync::atomic::AtomicBool,
+    arbeit: impl Fn(usize, &dyn Fn(analyse::Schritt)) -> T + Sync,
+    mut fertig: impl FnMut(usize, T),
+    mut zwischendurch: impl FnMut(&[(usize, analyse::Schritt)]),
+) {
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    if indizes.is_empty() {
+        return;
+    }
+    let faeden = std::thread::available_parallelism().map_or(4, |n| n.get()).min(indizes.len());
+    let laufend: Vec<Mutex<Option<(usize, analyse::Schritt)>>> = (0..faeden).map(|_| Mutex::new(None)).collect();
+    let naechste = AtomicUsize::new(0);
     std::thread::scope(|bereich| {
         let (tx, rx) = std::sync::mpsc::channel();
-        for _ in 0..faeden {
-            let (tx, naechste, pfade, mit_telemetrie) = (tx.clone(), &naechste, &pfade, &mit_telemetrie);
+        for platz in &laufend {
+            let (tx, naechste, arbeit) = (tx.clone(), &naechste, &arbeit);
             bereich.spawn(move || {
                 loop {
-                    if abbrechen.load(std::sync::atomic::Ordering::Relaxed) {
+                    if abbrechen.load(Ordering::Relaxed) {
                         break;
                     }
-                    let i = naechste.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    if i >= pfade.len() {
-                        break;
+                    let n = naechste.fetch_add(1, Ordering::Relaxed);
+                    let Some(&i) = indizes.get(n) else { break };
+                    let setzen = |s: analyse::Schritt| {
+                        if let Ok(mut p) = platz.lock() {
+                            *p = Some((i, s));
+                        }
+                    };
+                    setzen(analyse::Schritt::Zwischenspeicher);
+                    let t = arbeit(i, &setzen);
+                    if let Ok(mut p) = platz.lock() {
+                        *p = None;
                     }
-                    let a = speicher::auswerten(speicher, &pfade[i], mit_telemetrie[i]);
-                    let inhalt = speicher::inhalt(&pfade[i]);
-                    if tx.send((i, (a, inhalt))).is_err() {
+                    if tx.send((i, t)).is_err() {
                         break;
                     }
                 }
             });
         }
         drop(tx);
-        for (fertig, (i, a)) in rx.iter().enumerate() {
-            analysen[i] = Some(a);
-            fortschritt(fertig + 1, pfade.len());
+        loop {
+            match rx.recv_timeout(std::time::Duration::from_millis(200)) {
+                Ok((i, t)) => fertig(i, t),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+            let jetzt: Vec<(usize, analyse::Schritt)> = laufend.iter().filter_map(|p| *p.lock().ok()?).collect();
+            zwischendurch(&jetzt);
         }
     });
-    if abbrechen.load(std::sync::atomic::Ordering::Relaxed) {
-        return None;
-    }
-    // 3) Einordnen und zusammensetzen
+}
+
+/// Schritt 3 des Einlesens: Dateien einordnen (Begleitdateien, Sicherung, Zeit) und Fahrten bilden. Dateien ohne
+/// Auswertung (`None`, etwa für die Vorschau) fehlen.
+#[allow(clippy::too_many_arguments)]
+fn zusammensetzen(
+    pfade: &[PathBuf],
+    namen: &[String],
+    analysen: Vec<Option<Ergebnis>>,
+    nur_telemetrie: &[PathBuf],
+    fotos: Vec<i64>,
+    ergaenzt: &HashSet<PathBuf>,
+    optionen: &Optionen,
+    melden: &mut dyn FnMut(Taetigkeit),
+) -> Bibliothek {
+    melden(Taetigkeit::Zuordnen);
     let mut tesla_events: HashMap<PathBuf, Option<ereignis::TeslaEreignis>> = HashMap::new();
     let mut bib = Bibliothek::default();
     // (Name, Inhalt) → erster Clip damit: eine Kopie derselben Aufnahme behält ihren Namen, bekommt aber oft eine
     // neue Änderungszeit
     let mut erster: HashMap<(&str, u64), usize> = HashMap::new();
-    for ((pfad, name), a) in pfade.iter().zip(&namen).zip(analysen) {
+    for ((pfad, name), a) in pfade.iter().zip(namen).zip(analysen) {
+        let Some(((mut analyse, aus_speicher), inhalt)) = a else { continue };
         let schluessel = aufnahme_schluessel(name);
         let rolle = erkenne_rolle(name).unwrap_or(Rolle::Front);
-        let ((mut analyse, aus_speicher), inhalt) = a.expect("jede Datei ausgewertet");
         let duplikat_von = inhalt.and_then(|k| match erster.entry((name.as_str(), k)) {
             std::collections::hash_map::Entry::Occupied(e) => Some(*e.get()),
             std::collections::hash_map::Entry::Vacant(e) => {
@@ -508,7 +677,7 @@ pub fn einlesen_abbrechbar(
         });
     }
     // Begleitdateien ohne Video: Telemetrie ungesicherter Aufnahmen (L-2.3)
-    for b in &nur_telemetrie {
+    for b in nur_telemetrie {
         let name = b
             .file_name()
             .map(|n| n.to_string_lossy().trim_end_matches(dc_begleit::ENDUNG).to_owned())
@@ -559,6 +728,7 @@ pub fn einlesen_abbrechbar(
             }
         }
     }
+    melden(Taetigkeit::Fahrten);
     bib.fahrten = fahrt::bilden(&bib.clips, &bib.fotos, optionen, &verbinden, |c| {
         c.einordnung.merkmal.starts_with("tesla:").then(|| tesla_events.get(&c.ordner()?).cloned().flatten()).flatten()
     });
@@ -566,7 +736,7 @@ pub fn einlesen_abbrechbar(
     if !ergaenzt.is_empty() && !optionen.ergaenzung_ganz {
         bib.fahrten.retain(|f| f.spuren.iter().flat_map(|s| &s.teile).any(|t| !ist_ergaenzt(&bib.clips[t.clip])));
     }
-    Some(bib)
+    bib
 }
 
 impl Bibliothek {

@@ -447,3 +447,83 @@ fn ergaenzung_aus_karte_und_ungesichtet() {
     let b = einlesen(&leer, None, &optionen, &mut |_, _| {});
     assert_eq!(b.fahrten.len(), 1);
 }
+
+/// Schon ausgewertete Dateien erscheinen als Vorschau, bevor neue ausgewertet werden; die Meldungen sagen, was
+/// geschieht.
+#[test]
+fn vorschau_aus_dem_zwischenspeicher() {
+    let k = ordner("vorschau");
+    let d = k.join("clips");
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::copy(testdatei("novatek_a119s.mp4"), d.join("2026_0314_092650_0001F.MP4")).unwrap();
+    let speicher = Speicher::neu(k.join("speicher")).unwrap();
+    let opt = Optionen::default();
+    let halt = std::sync::atomic::AtomicBool::new(false);
+    let mut meldungen = Vec::new();
+    einlesen_melden(std::slice::from_ref(&d), Some(&speicher), &opt, &halt, &mut |m| meldungen.push(m)).unwrap();
+    // nichts im Speicher: keine Vorschau
+    assert!(!meldungen.iter().any(|m| matches!(m, Meldung::Vorschau(_))));
+    assert!(matches!(meldungen[0], Meldung::Stand { taetigkeit: Taetigkeit::Suchen, .. }));
+    // eine zweite, andere Aufnahme dazu (andere Größe → anderer Inhalt), viel später: eigene Fahrt
+    let mut inhalt = std::fs::read(testdatei("tesla_h264.mp4")).unwrap();
+    inhalt.extend_from_slice(b"anders");
+    std::fs::write(d.join("2026_0314_150000_0002F.MP4"), inhalt).unwrap();
+    let mut meldungen = Vec::new();
+    let b =
+        einlesen_melden(std::slice::from_ref(&d), Some(&speicher), &opt, &halt, &mut |m| meldungen.push(m)).unwrap();
+    let vorschau: Vec<&Bibliothek> =
+        meldungen.iter().filter_map(|m| if let Meldung::Vorschau(v) = m { Some(v) } else { None }).collect();
+    assert_eq!(vorschau.len(), 1);
+    assert_eq!(vorschau[0].clips.len(), 1, "nur die schon ausgewertete Datei");
+    assert_eq!(vorschau[0].fahrten.len(), 1);
+    assert_eq!(b.clips.len(), 2);
+    assert_eq!(b.statistik.aus_speicher, 1);
+    assert_eq!(b.statistik.neu_ausgewertet, 1);
+    // am Ende: zuordnen, dann Fahrten bilden – mit allen Dateien fertig
+    let stand: Vec<(usize, usize, Taetigkeit)> = meldungen
+        .into_iter()
+        .filter_map(|m| {
+            if let Meldung::Stand { fertig, gesamt, taetigkeit } = m {
+                Some((fertig, gesamt, taetigkeit))
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert_eq!(stand.last(), Some(&(2, 2, Taetigkeit::Fahrten)));
+    assert!(stand.contains(&(2, 2, Taetigkeit::Zuordnen)));
+    std::fs::remove_dir_all(k).unwrap();
+}
+
+/// Ein Lesen für beide Fingerabdrücke – gleiche Werte wie die frühere Rechnung je Abdruck (der Zwischenspeicher
+/// bleibt gültig).
+#[test]
+fn fingerabdruecke_wie_frueher() {
+    // FNV-1a über Größe, (Änderungszeit,) erste und letzte 64 KiB
+    fn frueher(p: &std::path::Path, mit_zeit: bool) -> u64 {
+        let daten = std::fs::read(p).unwrap();
+        let m = std::fs::metadata(p).unwrap();
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        let mut mischen = |b: &[u8]| {
+            for &x in b {
+                h ^= u64::from(x);
+                h = h.wrapping_mul(0x0000_0100_0000_01b3);
+            }
+        };
+        mischen(&(daten.len() as u64).to_le_bytes());
+        if mit_zeit {
+            let t = m.modified().unwrap().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+            mischen(&t.to_le_bytes());
+        }
+        mischen(&daten[..daten.len().min(65_536)]);
+        if daten.len() > 65_536 {
+            mischen(&daten[daten.len() - 65_536..]);
+        }
+        h
+    }
+    let p = testdatei("novatek_a119s.mp4");
+    assert!(std::fs::metadata(&p).unwrap().len() > 65_536);
+    let f = fingerabdruecke(&p).unwrap();
+    assert_eq!(f.schluessel, frueher(&p, true));
+    assert_eq!(f.inhalt, frueher(&p, false));
+}

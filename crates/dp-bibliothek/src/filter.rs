@@ -25,6 +25,8 @@ pub struct Filter {
     pub nur_gesicherte: bool,
     /// Nur Zuschnitte (L-13) – z. B. zum Einsenden.
     pub nur_zuschnitte: bool,
+    /// Nur die ungeschnittenen Fahrten (keine Zuschnitte).
+    pub nur_ungeschnittene: bool,
     /// Fahrt führt durch diesen Ort.
     pub ort: Option<Ort>,
     /// Fahrt hat einen Punkt in diesem Ausschnitt.
@@ -137,6 +139,7 @@ impl Filter {
         self.tag.is_none_or(|t| zeit::tag(f.start_s) == t)
             && (!self.nur_gesicherte || f.gesichert())
             && (!self.nur_zuschnitte || f.zuschnitt)
+            && (!self.nur_ungeschnittene || !f.zuschnitt)
             && self.ort.as_ref().is_none_or(|o| durch_ort(f, o))
             && self.ausschnitt.is_none_or(|r| im_ausschnitt(f, r))
             && (!self.mit_ereignis || hat_ereignis(f))
@@ -241,6 +244,11 @@ mod tests {
         assert!(k("tesla").passt_in(&b, &b.fahrten[0], &[]));
         assert!(
             Filter { nur_zuschnitte: true, ..Default::default() }.passt(&Fahrt { zuschnitt: true, ..f.clone() }, &[])
+        );
+        assert!(Filter { nur_ungeschnittene: true, ..Default::default() }.passt(&f, &[]));
+        assert!(
+            !Filter { nur_ungeschnittene: true, ..Default::default() }
+                .passt(&Fahrt { zuschnitt: true, ..f.clone() }, &[])
         );
         assert!(Filter { tempo_ab_kmh: Some(75.0), ..Default::default() }.passt(&f, &[]));
         assert!(!Filter { tempo_ab_kmh: Some(90.0), ..Default::default() }.passt(&f, &[]));

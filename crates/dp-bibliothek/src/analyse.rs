@@ -59,7 +59,24 @@ pub struct DateiAnalyse {
 
 /// Datei auswerten. `telemetrie = false` liest nur die Medieninfo (Nebenperspektiven einer Aufnahme).
 pub fn analysieren(pfad: &Path, telemetrie: bool) -> DateiAnalyse {
+    analysieren_mit(pfad, telemetrie, &|_| {})
+}
+
+/// Schritt beim Auswerten einer Datei (für die Statuszeile).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Schritt {
+    /// Im Zwischenspeicher nachsehen.
+    Zwischenspeicher,
+    /// Aufbau der Videodatei lesen (Spuren, Dauer, Auflösung).
+    Oeffnen,
+    /// GPS und Sensoren aus Video, Begleit- oder Protokolldatei lesen.
+    Telemetrie,
+}
+
+/// Wie [`analysieren`]; `schritt` erfährt, woran gerade gearbeitet wird.
+pub fn analysieren_mit(pfad: &Path, telemetrie: bool, schritt: &dyn Fn(Schritt)) -> DateiAnalyse {
     let mut a = DateiAnalyse::default();
+    schritt(Schritt::Oeffnen);
     let r = match Datei::oeffnen(pfad) {
         Ok(r) => r,
         Err(e) => {
@@ -85,6 +102,7 @@ pub fn analysieren(pfad: &Path, telemetrie: bool) -> DateiAnalyse {
     if !telemetrie {
         return a;
     }
+    schritt(Schritt::Telemetrie);
     let mut beschleunigung = Vec::new();
     if let Some(b) = telemetrie_aus(pfad, &r, &film, &mut a, &mut beschleunigung) {
         aus_begleitung(&mut a, &b);

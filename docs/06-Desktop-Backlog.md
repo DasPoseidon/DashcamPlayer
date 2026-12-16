@@ -347,6 +347,17 @@ Bericht wie D-13.
     durchsehen“; Überschrift links „Speicherkarte“), nicht mehr in der Bibliothek. Angehakt: Verschwinden genau die
     Fahrten, die schon vollständig importiert sind? Bleiben Fahrten mit nur ungesicherten Aufnahmen stehen? Haken weg:
     wieder alle Fahrten der Karte?
+57. **Einlesen mit Vorschau und genauer Statuszeile (vom Nutzer gemeldet):** Bibliothek mit vielen Fahrten, dazu
+    neue Clips in einen Bibliotheksordner kopieren (oder die Karte durchsehen, wenn ein Teil schon eingelesen war).
+    Erscheinen die schon bekannten Fahrten sofort, während unten noch „n von m Dateien“ läuft? Steht rechts daneben,
+    was gerade geschieht (Dateiname mit „GPS und Sensoren werden ausgelesen“, „Ordnet … zu“, „Bildet die Fahrten“,
+    „Zuschnitte: …“)? Bei „m von m“: Welcher Text steht wie lange da? Im Bericht die Zeiten je Schritt (Stoppuhr
+    genügt) – wo die Zeit nach dem letzten Zählerschritt hingeht, ist die eigentliche Frage. Ist das erste Einlesen
+    einer vollen Karte schneller als vorher (jede Datei wird jetzt nur einmal angelesen statt zweimal)?
+58. **Windows: nur Wechseldatenträger als Karte (vom Nutzer gemeldet, nur Windows):** Mit einer zweiten festen
+    Platte (auch per USB) mit Dashcam-Ordnern oder der Bibliothek darauf: Erscheint sie nicht mehr als Speicherkarte?
+    SD-Karte im eingebauten Kartenleser und in einem USB-Kartenleser: wird sie weiter erkannt? Falls ein Kartenleser
+    sich als feste Platte meldet, im Bericht Modell und Laufwerksart nennen.
 
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 

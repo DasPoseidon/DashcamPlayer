@@ -1,6 +1,6 @@
 //! Zwischenspeicher der Auswertungen: eine JSON-Datei je Dateiinhalt in einem eigenen Ordner (nie im eingelesenen).
 
-use crate::analyse::{AUSWERTER_VERSION, DateiAnalyse, analysieren};
+use crate::analyse::{AUSWERTER_VERSION, DateiAnalyse};
 use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -36,71 +36,98 @@ impl Speicher {
 
 /// Schlüssel aus dem Dateiinhalt: Größe, Änderungszeit, erste und letzte 64 KiB (FNV-1a, 64 Bit).
 pub fn schluessel(pfad: &Path) -> Option<u64> {
-    fingerabdruck(pfad, true)
+    fingerabdruecke(pfad).map(|f| f.schluessel)
 }
 
 /// Fingerabdruck nur aus dem Inhalt (Größe, erste und letzte 64 KiB), ohne Änderungszeit – erkennt Kopien derselben
 /// Aufnahme (L-1.4), die beim Kopieren eine neue Änderungszeit bekommen haben.
 pub fn inhalt(pfad: &Path) -> Option<u64> {
-    fingerabdruck(pfad, false)
+    fingerabdruecke(pfad).map(|f| f.inhalt)
 }
 
-fn fingerabdruck(pfad: &Path, mit_zeit: bool) -> Option<u64> {
+/// Beide Fingerabdrücke einer Datei.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fingerabdruecke {
+    /// Mit Änderungszeit: Schlüssel im Zwischenspeicher ([`schluessel`]).
+    pub schluessel: u64,
+    /// Ohne Änderungszeit: erkennt Kopien ([`inhalt`]).
+    pub inhalt: u64,
+}
+
+/// [`schluessel`] und [`inhalt`] mit einem Lesen der Datei (auf Speicherkarten zählt jeder Zugriff).
+pub fn fingerabdruecke(pfad: &Path) -> Option<Fingerabdruecke> {
     let mut f = File::open(pfad).ok()?;
     let m = f.metadata().ok()?;
     let groesse = m.len();
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    let mut mischen = |b: &[u8]| {
+    let geaendert =
+        m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
+    let mischen = |h: &mut u64, b: &[u8]| {
         for &x in b {
-            h ^= u64::from(x);
-            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+            *h ^= u64::from(x);
+            *h = h.wrapping_mul(0x0000_0100_0000_01b3);
         }
     };
-    mischen(&groesse.to_le_bytes());
-    if mit_zeit {
-        let geaendert =
-            m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
-        mischen(&geaendert.to_le_bytes());
-    }
+    let (mut mit, mut ohne) = (0xcbf2_9ce4_8422_2325_u64, 0xcbf2_9ce4_8422_2325_u64);
+    mischen(&mut mit, &groesse.to_le_bytes());
+    mischen(&mut ohne, &groesse.to_le_bytes());
+    mischen(&mut mit, &geaendert.to_le_bytes());
     let mut puffer = vec![0u8; 65_536];
     let n = f.read(&mut puffer).ok()?;
-    mischen(&puffer[..n]);
+    mischen(&mut mit, &puffer[..n]);
+    mischen(&mut ohne, &puffer[..n]);
     if groesse > 65_536 {
         f.seek(SeekFrom::Start(groesse.saturating_sub(65_536))).ok()?;
         let n = f.read(&mut puffer).ok()?;
-        mischen(&puffer[..n]);
+        mischen(&mut mit, &puffer[..n]);
+        mischen(&mut ohne, &puffer[..n]);
     }
-    Some(h)
+    Some(Fingerabdruecke { schluessel: mit, inhalt: ohne })
 }
 
-/// Auswertung aus dem Speicher oder neu (und dann ablegen). → (Analyse, aus dem Speicher?)
-pub fn auswerten(speicher: Option<&Speicher>, pfad: &Path, telemetrie: bool) -> (DateiAnalyse, bool) {
-    let speicher = speicher.zip(schluessel(pfad));
-    // mit Telemetrie zuerst (genügt immer); ältere Speicher hatten beides in der Datei ohne Zusatz
-    for t in [true, false] {
-        if let Some((s, k)) = speicher
-            && let Ok(text) = std::fs::read_to_string(s.pfad(k, t))
-            && let Ok(e) = serde_json::from_str::<Eintrag>(&text)
-            && e.version == AUSWERTER_VERSION
-            && (e.telemetrie || !telemetrie)
-        {
-            return (e.analyse, true);
-        }
+impl Speicher {
+    /// Auswertung zum Schlüssel, falls schon (mit diesem Auswerter, bei `telemetrie` mit Telemetrie) abgelegt.
+    pub fn lesen(&self, schluessel: u64, telemetrie: bool) -> Option<DateiAnalyse> {
+        // mit Telemetrie zuerst (genügt immer); ältere Speicher hatten beides in der Datei ohne Zusatz
+        [true, false].into_iter().find_map(|t| {
+            let text = std::fs::read_to_string(self.pfad(schluessel, t)).ok()?;
+            let e = serde_json::from_str::<Eintrag>(&text).ok()?;
+            (e.version == AUSWERTER_VERSION && (e.telemetrie || !telemetrie)).then_some(e.analyse)
+        })
     }
-    let analyse = analysieren(pfad, telemetrie);
-    if let Some((s, k)) = speicher
-        && let Ok(text) =
+
+    /// Auswertung ablegen (atomar: erst in eine Hilfsdatei, dann umbenennen).
+    pub fn ablegen(&self, schluessel: u64, telemetrie: bool, analyse: &DateiAnalyse) {
+        let Ok(text) =
             serde_json::to_string(&Eintrag { version: AUSWERTER_VERSION, telemetrie, analyse: analyse.clone() })
-    {
-        // atomar: erst temporär schreiben, dann umbenennen
+        else {
+            return;
+        };
         // eindeutige Hilfsdatei: mehrere Fäden können dieselbe Datei (Duplikat) gleichzeitig schreiben
         static ZAEHLER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let n = ZAEHLER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let z = s.pfad(k, telemetrie);
+        let z = self.pfad(schluessel, telemetrie);
         let tmp = z.with_extension(format!("{}-{n}.tmp", std::process::id()));
         if std::fs::write(&tmp, text).is_ok() {
             let _ = std::fs::rename(&tmp, &z);
         }
+    }
+}
+
+/// Auswertung aus dem Speicher (mit schon berechnetem Schlüssel) oder neu – und dann ablegen. → (Analyse, aus dem
+/// Speicher?). `schritt` erfährt, woran gerade gearbeitet wird.
+pub fn auswerten_mit(
+    speicher: Option<(&Speicher, u64)>,
+    pfad: &Path,
+    telemetrie: bool,
+    schritt: &dyn Fn(crate::analyse::Schritt),
+) -> (DateiAnalyse, bool) {
+    schritt(crate::analyse::Schritt::Zwischenspeicher);
+    if let Some(a) = speicher.and_then(|(s, k)| s.lesen(k, telemetrie)) {
+        return (a, true);
+    }
+    let analyse = crate::analyse::analysieren_mit(pfad, telemetrie, schritt);
+    if let Some((s, k)) = speicher {
+        s.ablegen(k, telemetrie, &analyse);
     }
     (analyse, false)
 }

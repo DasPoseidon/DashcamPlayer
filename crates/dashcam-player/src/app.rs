@@ -36,7 +36,10 @@ enum Layout {
 const BEOBACHTEN_ALLE: std::time::Duration = std::time::Duration::from_secs(20);
 
 enum Nachricht {
-    Fortschritt(usize, usize),
+    /// Fertige und alle Dateien, was gerade geschieht; `true`: beim Einlesen der Zuschnitte.
+    Stand(usize, usize, dp_bibliothek::Taetigkeit, bool),
+    /// Fahrten aus dem Zwischenspeicher, solange neue Dateien noch ausgewertet werden.
+    Vorschau(Bibliothek),
     Fertig(Bibliothek),
     Abgebrochen,
 }
@@ -46,6 +49,8 @@ struct Einlesen {
     rx: Receiver<Nachricht>,
     /// Fertige und alle Dateien.
     stand: (usize, usize),
+    /// Was gerade geschieht (`true`: bei den Zuschnitten).
+    taetigkeit: Option<(dp_bibliothek::Taetigkeit, bool)>,
     /// Fahrt und Stelle behalten (Auffrischen nach Änderungen im Ordner)?
     auffrischen: bool,
     abbrechen: Arc<AtomicBool>,
@@ -907,29 +912,43 @@ impl App {
                 crate::pfade::cache().filter(|_| mit_speicher).and_then(|d| Speicher::neu(d.join("analysen")).ok());
             let tx2 = tx.clone();
             let ctx2 = ctx.clone();
+            let melden = |zuschnitt: bool| {
+                let (tx, ctx) = (tx2.clone(), ctx2.clone());
+                move |m: dp_bibliothek::Meldung| {
+                    let _ = tx.send(match m {
+                        dp_bibliothek::Meldung::Stand { fertig, gesamt, taetigkeit } => {
+                            Nachricht::Stand(fertig, gesamt, taetigkeit, zuschnitt)
+                        }
+                        // Vorschau nur für die eigentlichen Ordner
+                        dp_bibliothek::Meldung::Vorschau(_) if zuschnitt => return,
+                        dp_bibliothek::Meldung::Vorschau(b) => Nachricht::Vorschau(b),
+                    });
+                    ctx.request_repaint();
+                }
+            };
             let ergebnis =
-                dp_bibliothek::einlesen_abbrechbar(&ordner, speicher.as_ref(), &optionen, &halt, &mut |n, m| {
-                    let _ = tx2.send(Nachricht::Fortschritt(n, m));
-                    ctx2.request_repaint();
-                })
-                .and_then(|mut b| {
-                    // Zuschnitte getrennt einlesen: sonst landen sie (gleiche Kamerazeit) in der Originalfahrt
-                    if !zuschnitte.is_empty() {
-                        let zb = dp_bibliothek::einlesen_abbrechbar(
-                            &zuschnitte,
-                            speicher.as_ref(),
-                            &optionen,
-                            &halt,
-                            &mut |_, _| {},
-                        )?;
-                        b.anhaengen(zb, true);
-                    }
-                    Some(b)
-                });
+                dp_bibliothek::einlesen_melden(&ordner, speicher.as_ref(), &optionen, &halt, &mut melden(false))
+                    .and_then(|mut b| {
+                        // Zuschnitte getrennt einlesen: sonst landen sie (gleiche Kamerazeit) in der Originalfahrt. Ohne
+                        // Ergänzung – sonst würde die eingesteckte Karte hier ein zweites Mal durchsucht (Bericht
+                        // 2026-12-16: lange Pause nach „m von m Dateien“) und ihre Dateien kämen zu den Zuschnitten.
+                        if !zuschnitte.is_empty() {
+                            let ohne = Optionen { ergaenzung: Vec::new(), ergaenzung_ganz: false, ..optionen.clone() };
+                            let zb = dp_bibliothek::einlesen_melden(
+                                &zuschnitte,
+                                speicher.as_ref(),
+                                &ohne,
+                                &halt,
+                                &mut melden(true),
+                            )?;
+                            b.anhaengen(zb, true);
+                        }
+                        Some(b)
+                    });
             let _ = tx.send(ergebnis.map_or(Nachricht::Abgebrochen, Nachricht::Fertig));
             ctx.request_repaint();
         });
-        self.einlesen = Some(Einlesen { rx, stand: (0, 0), auffrischen, abbrechen });
+        self.einlesen = Some(Einlesen { rx, stand: (0, 0), taetigkeit: None, auffrischen, abbrechen });
     }
 
     /// Bibliotheksordner auf Änderungen prüfen (im Hintergrund, abschaltbar) und bei Bedarf auffrischen.
@@ -1057,16 +1076,33 @@ impl App {
 
     fn einlesen_pruefen(&mut self) {
         let Some(e) = &mut self.einlesen else { return };
-        let auffrischen = e.auffrischen;
         let mut fertig = None;
+        let mut vorschau = None;
         let mut abgebrochen = false;
         while let Ok(n) = e.rx.try_recv() {
             match n {
-                Nachricht::Fortschritt(a, b) => e.stand = (a, b),
+                Nachricht::Stand(a, b, t, zuschnitt) => {
+                    // die Zuschnitte zählen nicht zu den Dateien der Ordner
+                    if !zuschnitt {
+                        e.stand = (a, b);
+                    }
+                    e.taetigkeit = Some((t, zuschnitt));
+                }
+                Nachricht::Vorschau(b) => vorschau = Some(b),
                 Nachricht::Fertig(b) => fertig = Some(b),
                 Nachricht::Abgebrochen => abgebrochen = true,
             }
         }
+        // schon ausgewertete Fahrten gleich zeigen (nicht beim Auffrischen – da ist die alte Liste noch da – und nicht,
+        // wenn danach an eine bestimmte Stelle gesprungen werden soll); das Ende frischt dann nur noch auf
+        if let Some(b) = vorschau.filter(|_| !e.auffrischen && self.sprung_nach_einlesen.is_none())
+            && fertig.is_none()
+        {
+            e.auffrischen = true;
+            self.bibliothek_setzen(b);
+        }
+        let Some(e) = &self.einlesen else { return };
+        let auffrischen = e.auffrischen;
         if abgebrochen {
             self.einlesen = None;
             self.hinweis = Some(if self.einstellungen.automatik.zwischenspeicher {
@@ -1927,7 +1963,11 @@ impl App {
 
     /// Kartensuche und Import-Fenster.
     fn fenster_import(&mut self, ctx: &egui::Context) {
-        self.kartensuche.aktualisieren(ctx, self.einstellungen.automatik.karten_erkennen);
+        // ohne Dateizugriff (läuft jedes Bild): Bibliothek, „Ungesichtet“, Importziel
+        let e = &self.einstellungen;
+        let bibliothek: Vec<PathBuf> =
+            e.bibliotheksordner.iter().chain(&e.ablauf.ungesichtet).chain(&e.bibliothek_ordner).cloned().collect();
+        self.kartensuche.aktualisieren(ctx, self.einstellungen.automatik.karten_erkennen, &bibliothek);
         let tr = self.tr.clone();
         let Some(d) = &mut self.import else { return };
         let wunsch = d.zeigen(ctx, &tr);
@@ -2401,6 +2441,11 @@ impl App {
                     ))
                     .small(),
                 );
+                if let Some((t, zuschnitt)) = &e.taetigkeit {
+                    let was = taetigkeit_text(&tr, t);
+                    let text = if *zuschnitt { tr.tf("Zuschnitte: {was}", &[("was", was)]) } else { was };
+                    ui.add(egui::Label::new(RichText::new(text).small().weak()).truncate());
+                }
                 let halt = e.abbrechen.load(Ordering::Relaxed);
                 if ui
                     .add_enabled(!halt, egui::Button::new(RichText::new(tr.t("Abbrechen")).small()))
@@ -2620,17 +2665,28 @@ impl App {
             kalender(ui, &tr, monat, &tage, &mut self.filter.tag);
         }
         let karte_gezeigt = self.karte_gezeigt();
-        ui.horizontal(|ui| {
-            ui.checkbox(&mut self.filter.nur_gesicherte, tr.t("nur gesicherte"));
-            if karte_gezeigt {
-                ui.checkbox(&mut self.nur_karte, tr.t("nur Speicherkarte")).on_hover_text(tr.t(
-                    "Nur Fahrten mit Aufnahmen, die bisher nur auf der Karte liegen – was schon in der Bibliothek ist, wird ausgeblendet.",
-                ));
-            }
-            if b.fahrten.iter().any(|f| f.zuschnitt) || self.filter.nur_zuschnitte {
-                ui.checkbox(&mut self.filter.nur_zuschnitte, tr.t("nur Zuschnitte"));
-            }
-        });
+        // Zuschnitte oder ungeschnittene Fahrten (nur, wenn es Zuschnitte gibt bzw. einer der Filter gilt)
+        if b.fahrten.iter().any(|f| f.zuschnitt) || self.filter.nur_zuschnitte || self.filter.nur_ungeschnittene {
+            ui.horizontal(|ui| {
+                let f = &mut self.filter;
+                let mut wahl = if f.nur_zuschnitte {
+                    1
+                } else if f.nur_ungeschnittene {
+                    2
+                } else {
+                    0
+                };
+                ui.radio_value(&mut wahl, 0, tr.t("Alle"));
+                ui.radio_value(&mut wahl, 1, tr.t("nur Zuschnitte"));
+                ui.radio_value(&mut wahl, 2, tr.t("nur ungeschnittene"));
+                (f.nur_zuschnitte, f.nur_ungeschnittene) = (wahl == 1, wahl == 2);
+            });
+        }
+        if karte_gezeigt {
+            ui.checkbox(&mut self.nur_karte, tr.t("nur Speicherkarte")).on_hover_text(tr.t(
+                "Nur Fahrten mit Aufnahmen, die bisher nur auf der Karte liegen – was schon in der Bibliothek ist, wird ausgeblendet.",
+            ));
+        }
         let offen = self.start.fenster.as_deref() == Some("kalender") || self.filter.schlagwort.is_some();
         // alle Schlagwörter aus Fahrt- und Lesezeichen-Notizen, alphabetisch
         let mut schlagwoerter: Vec<String> = self
@@ -5774,5 +5830,27 @@ mod raster {
         assert!(f.contains_rect(einrasten(Rect::from_min_max(pos2(900.0, 400.0), pos2(1200.0, 700.0)), f)));
         let rel = relativ(r, f);
         assert!((absolut(rel, f).min - r.min).length() < 1e-3 && (absolut(rel, f).size() - r.size()).length() < 1e-3);
+    }
+}
+
+/// Was das Einlesen gerade tut, als Text für die Statuszeile.
+fn taetigkeit_text(tr: &Uebersetzer, t: &dp_bibliothek::Taetigkeit) -> String {
+    use dp_bibliothek::{Schritt, Taetigkeit};
+    match t {
+        Taetigkeit::Suchen => tr.t("Sucht Videos in den Ordnern …").to_owned(),
+        Taetigkeit::Ergaenzen(ordner) => tr.tf(
+            "Sucht dazugehörige Aufnahmen in {ordner} …",
+            &[("ordner", ordner.iter().map(|o| o.display().to_string()).collect::<Vec<_>>().join(", "))],
+        ),
+        Taetigkeit::Zwischenspeicher => tr.t("Sieht im Zwischenspeicher nach, was schon ausgewertet ist …").to_owned(),
+        Taetigkeit::Auswerten(datei, s) => {
+            let d = [("datei", datei.clone())];
+            match s {
+                Schritt::Zwischenspeicher | Schritt::Oeffnen => tr.tf("{datei}: Aufbau des Videos wird gelesen", &d),
+                Schritt::Telemetrie => tr.tf("{datei}: GPS und Sensoren werden ausgelesen", &d),
+            }
+        }
+        Taetigkeit::Zuordnen => tr.t("Ordnet Begleitdateien, Einblendungen und Sicherungen zu …").to_owned(),
+        Taetigkeit::Fahrten => tr.t("Bildet die Fahrten …").to_owned(),
     }
 }
