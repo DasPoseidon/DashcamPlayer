@@ -495,6 +495,40 @@ fn vorschau_aus_dem_zwischenspeicher() {
     std::fs::remove_dir_all(k).unwrap();
 }
 
+/// Nach einem neuen Auswerter: die ältere Auswertung im Zwischenspeicher dient als Vorschau, bis die neue da ist.
+#[test]
+fn vorschau_aus_aelterer_auswertung() {
+    let k = ordner("vorschau-alt");
+    let d = k.join("clips");
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::copy(testdatei("novatek_a119s.mp4"), d.join("2026_0314_092650_0001F.MP4")).unwrap();
+    let speicher = Speicher::neu(k.join("speicher")).unwrap();
+    let opt = Optionen::default();
+    let halt = std::sync::atomic::AtomicBool::new(false);
+    einlesen_melden(std::slice::from_ref(&d), Some(&speicher), &opt, &halt, &mut |_| {}).unwrap();
+    // die abgelegte Auswertung zu einer älteren machen
+    let mut geaendert = 0;
+    for e in std::fs::read_dir(k.join("speicher")).unwrap() {
+        let p = e.unwrap().path();
+        let text = std::fs::read_to_string(&p).unwrap();
+        let alt = text.replacen(&format!("\"version\":{}", dp_bibliothek::AUSWERTER_VERSION), "\"version\":0", 1);
+        if alt != text {
+            std::fs::write(&p, alt).unwrap();
+            geaendert += 1;
+        }
+    }
+    assert!(geaendert > 0, "Auswertung im Zwischenspeicher gefunden");
+    let mut meldungen = Vec::new();
+    let b =
+        einlesen_melden(std::slice::from_ref(&d), Some(&speicher), &opt, &halt, &mut |m| meldungen.push(m)).unwrap();
+    let vorschau: Vec<&Bibliothek> =
+        meldungen.iter().filter_map(|m| if let Meldung::Vorschau(v) = m { Some(v) } else { None }).collect();
+    assert_eq!(vorschau.len(), 1);
+    assert_eq!(vorschau[0].clips.len(), 1, "die ältere Auswertung");
+    assert_eq!(b.statistik.neu_ausgewertet, 1, "trotzdem neu ausgewertet");
+    std::fs::remove_dir_all(k).unwrap();
+}
+
 /// Ein Lesen für beide Fingerabdrücke – gleiche Werte wie die frühere Rechnung je Abdruck (der Zwischenspeicher
 /// bleibt gültig).
 #[test]

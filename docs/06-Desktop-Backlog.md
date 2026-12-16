@@ -354,6 +354,11 @@ Bericht wie D-13.
     „Zuschnitte: …“)? Bei „m von m“: Welcher Text steht wie lange da? Im Bericht die Zeiten je Schritt (Stoppuhr
     genügt) – wo die Zeit nach dem letzten Zählerschritt hingeht, ist die eigentliche Frage. Ist das erste Einlesen
     einer vollen Karte schneller als vorher (jede Datei wird jetzt nur einmal angelesen statt zweimal)?
+    Nachtrag (2026-12-16, Nutzer: „steht wieder bei 285 von 285 und lädt einen Haufen weiter ein“): Die Fahrten
+    erscheinen jetzt auch ohne Zwischenspeicher nach wenigen Sekunden und wachsen mit; nach einem Update kommen sie
+    vorläufig aus der älteren Auswertung. Nach „m von m“ zeigen sie sich sofort, unten läuft dann „Lese Zuschnitte
+    ein … n von m Dateien“. Stimmt die angezeigte Restzeit ungefähr (Stoppuhr)? Springt die gewählte Fahrt beim
+    Auffrischen, oder läuft ein angefangenes Video ungestört weiter?
 58. **Windows: nur Wechseldatenträger als Karte (vom Nutzer gemeldet, nur Windows):** Mit einer zweiten festen
     Platte (auch per USB) mit Dashcam-Ordnern oder der Bibliothek darauf: Erscheint sie nicht mehr als Speicherkarte?
     SD-Karte im eingebauten Kartenleser und in einem USB-Kartenleser: wird sie weiter erkannt? Falls ein Kartenleser

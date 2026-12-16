@@ -2610,8 +2610,8 @@ msgstr "Usually a graphics driver with OpenGL 2.0 is missing – please install 
 msgid "Ohne Grafikkarte (z. B. in einer virtuellen Maschine) hilft Mesa: opengl32.dll und libgallium_wgl.dll neben DashcamPlayer.exe legen und die Umgebungsvariable GALLIUM_DRIVER=llvmpipe setzen."
 msgstr "Without a graphics card (e.g. in a virtual machine) Mesa helps: put opengl32.dll and libgallium_wgl.dll next to DashcamPlayer.exe and set the environment variable GALLIUM_DRIVER=llvmpipe."
 
-msgid "Zuschnitte: {was}"
-msgstr "Cuts: {was}"
+msgid "Lese Zuschnitte ein … {zahl}"
+msgstr "Reading cuts … {zahl}"
 
 msgid "Sucht Videos in den Ordnern …"
 msgstr "Looking for videos in the folders …"

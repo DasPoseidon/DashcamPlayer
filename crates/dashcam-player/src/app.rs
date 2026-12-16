@@ -54,6 +54,10 @@ struct Einlesen {
     /// Beginn des Auswertens neuer Dateien (Zeit, dann fertige Dateien) – für die Restzeit. Was aus dem
     /// Zwischenspeicher kommt, ist davor fertig und zählt nicht mit.
     messung: Option<(Instant, usize)>,
+    /// Stand der Zuschnitte (fertig, alle), sobald sie eingelesen werden.
+    stand_zuschnitte: Option<(usize, usize)>,
+    /// Vorschauen werden gezeigt (die Liste stammt aus diesem Einlesen und wird mit jeder weiteren aufgefrischt).
+    vorschau: bool,
     /// Fahrt und Stelle behalten (Auffrischen nach Änderungen im Ordner)?
     auffrischen: bool,
     abbrechen: Arc<AtomicBool>,
@@ -934,6 +938,10 @@ impl App {
             let ergebnis =
                 dp_bibliothek::einlesen_melden(&ordner, speicher.as_ref(), &optionen, &halt, &mut melden(false))
                     .and_then(|mut b| {
+                        // die Fahrten schon zeigen, während die Zuschnitte noch eingelesen werden
+                        if !zuschnitte.is_empty() {
+                            melden(false)(dp_bibliothek::Meldung::Vorschau(b.clone()));
+                        }
                         // Zuschnitte getrennt einlesen: sonst landen sie (gleiche Kamerazeit) in der Originalfahrt. Ohne
                         // Ergänzung – sonst würde die eingesteckte Karte hier ein zweites Mal durchsucht (Bericht
                         // 2026-12-16: lange Pause nach „m von m Dateien“) und ihre Dateien kämen zu den Zuschnitten.
@@ -953,7 +961,16 @@ impl App {
             let _ = tx.send(ergebnis.map_or(Nachricht::Abgebrochen, Nachricht::Fertig));
             ctx.request_repaint();
         });
-        self.einlesen = Some(Einlesen { rx, stand: (0, 0), taetigkeit: None, messung: None, auffrischen, abbrechen });
+        self.einlesen = Some(Einlesen {
+            rx,
+            stand: (0, 0),
+            taetigkeit: None,
+            messung: None,
+            stand_zuschnitte: None,
+            vorschau: false,
+            auffrischen,
+            abbrechen,
+        });
     }
 
     /// Bibliotheksordner auf Änderungen prüfen (im Hintergrund, abschaltbar) und bei Bedarf auffrischen.
@@ -1087,12 +1104,17 @@ impl App {
         while let Ok(n) = e.rx.try_recv() {
             match n {
                 Nachricht::Stand(a, b, t, zuschnitt) => {
-                    // die Zuschnitte zählen nicht zu den Dateien der Ordner
-                    if !zuschnitt {
-                        e.stand = (a, b);
-                        if e.messung.is_none() && matches!(t, dp_bibliothek::Taetigkeit::Auswerten(..)) {
-                            e.messung = Some((Instant::now(), a));
+                    // die Zuschnitte zählen für sich (mit eigener Restzeit)
+                    if zuschnitt {
+                        if e.stand_zuschnitte.is_none() {
+                            e.messung = None;
                         }
+                        e.stand_zuschnitte = Some((a, b));
+                    } else {
+                        e.stand = (a, b);
+                    }
+                    if e.messung.is_none() && matches!(t, dp_bibliothek::Taetigkeit::Auswerten(..)) {
+                        e.messung = Some((Instant::now(), a));
                     }
                     e.taetigkeit = Some((t, zuschnitt));
                 }
@@ -1102,12 +1124,18 @@ impl App {
             }
         }
         // schon ausgewertete Fahrten gleich zeigen (nicht beim Auffrischen – da ist die alte Liste noch da – und nicht,
-        // wenn danach an eine bestimmte Stelle gesprungen werden soll); das Ende frischt dann nur noch auf
-        if let Some(b) = vorschau.filter(|_| !e.auffrischen && self.sprung_nach_einlesen.is_none())
+        // wenn danach an eine bestimmte Stelle gesprungen werden soll); weitere Vorschauen und das Ende frischen nur
+        // noch auf (die gewählte Fahrt bleibt)
+        if let Some(b) = vorschau
             && fertig.is_none()
         {
-            e.auffrischen = true;
-            self.bibliothek_setzen(b);
+            if e.vorschau {
+                self.bibliothek_auffrischen(b);
+            } else if !e.auffrischen && self.sprung_nach_einlesen.is_none() {
+                e.vorschau = true;
+                e.auffrischen = true;
+                self.bibliothek_setzen(b);
+            }
         }
         let Some(e) = &self.einlesen else { return };
         let auffrischen = e.auffrischen;
@@ -2431,23 +2459,23 @@ impl App {
                 ui.separator();
             };
             if let Some(e) = &self.einlesen {
-                let (n, m) = e.stand;
+                let (n, m) = e.stand_zuschnitte.unwrap_or(e.stand);
+                let zahl = tr.tf("{n} von {m} Dateien", &[("n", n.to_string()), ("m", m.to_string())]);
                 ui.spinner();
                 ui.label(
-                    RichText::new(format!(
-                        "{} {}",
-                        tr.t("Lese ein …"),
-                        tr.tf("{n} von {m} Dateien", &[("n", n.to_string()), ("m", m.to_string())])
-                    ))
+                    RichText::new(if e.stand_zuschnitte.is_some() {
+                        tr.tf("Lese Zuschnitte ein … {zahl}", &[("zahl", zahl)])
+                    } else {
+                        format!("{} {zahl}", tr.t("Lese ein …"))
+                    })
                     .small(),
                 );
                 if let Some(rest) = e.messung.and_then(|(t0, n0)| restzeit_s(t0.elapsed().as_secs_f64(), n0, n, m)) {
                     ui.label(RichText::new(restzeit_text(&tr, rest)).small());
                 }
-                if let Some((t, zuschnitt)) = &e.taetigkeit {
+                if let Some((t, _)) = &e.taetigkeit {
                     let was = taetigkeit_text(&tr, t);
-                    let text = if *zuschnitt { tr.tf("Zuschnitte: {was}", &[("was", was)]) } else { was };
-                    ui.add(egui::Label::new(RichText::new(text).small().weak()).truncate());
+                    ui.add(egui::Label::new(RichText::new(was).small().weak()).truncate());
                 }
                 let halt = e.abbrechen.load(Ordering::Relaxed);
                 if ui

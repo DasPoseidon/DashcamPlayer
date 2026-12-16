@@ -392,8 +392,9 @@ pub enum Taetigkeit {
 pub enum Meldung {
     /// Fertige und alle Dateien, dazu was gerade geschieht.
     Stand { fertig: usize, gesamt: usize, taetigkeit: Taetigkeit },
-    /// Fahrten aus den schon früher ausgewerteten Dateien (Zwischenspeicher) – kommt, bevor neue Dateien ausgewertet
-    /// werden, damit sie gleich gezeigt werden können. Nur wenn beides vorkommt.
+    /// Fahrten aus dem, was schon ausgewertet ist – zuerst aus dem Zwischenspeicher (auch von einem älteren
+    /// Auswerter), dann alle paar Sekunden mit den neu ausgewerteten Dateien, damit sie gleich gezeigt werden können.
+    /// Nur solange noch Dateien offen sind; das Ergebnis am Ende ersetzt sie.
     Vorschau(Bibliothek),
 }
 
@@ -472,7 +473,9 @@ pub fn einlesen_melden(
     // 2) Auswerten auf allen Kernen – jede Datei für sich. Erst was im Zwischenspeicher liegt (daraus eine Vorschau),
     //    dann die übrigen.
     let gesamt = pfade.len();
-    let mut analysen: Vec<Option<Ergebnis>> = (0..gesamt).map(|_| None).collect();
+    let analysen: std::cell::RefCell<Vec<Option<Ergebnis>>> = std::cell::RefCell::new(vec![None; gesamt]);
+    // Auswertungen eines älteren Auswerters – nur für die Vorschau, bis die neue Auswertung da ist
+    let mut alt: Vec<Option<DateiAnalyse>> = vec![None; gesamt];
     // in zwei Rückrufen gebraucht
     let fertig = std::cell::Cell::new(0);
     let mut letzte: Option<(usize, Taetigkeit)> = None;
@@ -493,12 +496,15 @@ pub fn einlesen_melden(
             |i, _| {
                 let f = speicher::fingerabdruecke(&pfade[i]);
                 let a = speicher.zip(f).and_then(|(s, f)| s.lesen(f.schluessel, mit_telemetrie[i]));
-                (f, a)
+                let frueher =
+                    if a.is_none() { speicher.zip(f).and_then(|(s, f)| s.lesen_alt(f.schluessel)) } else { None };
+                (f, a, frueher)
             },
-            |i, (f, a)| {
+            |i, (f, a, frueher)| {
                 abd[i] = f;
+                alt[i] = frueher;
                 if let Some(a) = a {
-                    analysen[i] = Some(((a, true), f.map(|f| f.inhalt)));
+                    analysen.borrow_mut()[i] = Some(((a, true), f.map(|f| f.inhalt)));
                     fertig.set(fertig.get() + 1);
                 }
             },
@@ -506,20 +512,39 @@ pub fn einlesen_melden(
         );
         abdruecke = abd;
     }
-    let offen: Vec<usize> = (0..gesamt).filter(|&i| analysen[i].is_none()).collect();
-    if fertig.get() > 0 && !offen.is_empty() && !abbrechen.load(std::sync::atomic::Ordering::Relaxed) {
+    let offen: Vec<usize> = (0..gesamt).filter(|&i| analysen.borrow()[i].is_none()).collect();
+    // Vorschau: was fertig ist, sonst die ältere Auswertung
+    let vorschau = |analysen: &[Option<Ergebnis>]| {
+        let v: Vec<Option<Ergebnis>> = analysen
+            .iter()
+            .zip(&alt)
+            .map(|(a, f)| a.clone().or_else(|| f.clone().map(|f| ((f, true), None))))
+            .collect();
+        let gezeigt = v.iter().filter(|a| a.is_some()).count();
+        (gezeigt > 0).then(|| {
+            zusammensetzen(&pfade, &namen, v, &nur_telemetrie, fotos.clone(), &ergaenzt, optionen, &mut |_| {})
+        })
+    };
+    // (Zeitpunkt, fertige Dateien) der letzten Vorschau und der Abstand bis zur nächsten
+    let mut letzte_vorschau: Option<(std::time::Instant, usize)> = None;
+    let mut abstand = VORSCHAU_ABSTAND;
+    // `immer`: gleich, sonst nur wenn Neues fertig ist und der Abstand um ist
+    let mut vorschau_senden = |melden: &mut dyn FnMut(Meldung), immer: bool| {
+        let n = fertig.get();
+        if !immer && (n >= gesamt || letzte_vorschau.is_none_or(|(t, m)| n <= m || t.elapsed() < abstand)) {
+            return;
+        }
+        let beginn = std::time::Instant::now();
+        if let Some(b) = vorschau(&analysen.borrow()) {
+            melden(Meldung::Vorschau(b));
+            // nie mehr als ein Zehntel der Zeit mit Vorschauen verbringen
+            abstand = VORSCHAU_ABSTAND.max(beginn.elapsed() * 10);
+        }
+        letzte_vorschau = Some((std::time::Instant::now(), n));
+    };
+    if !offen.is_empty() && !abbrechen.load(std::sync::atomic::Ordering::Relaxed) {
         stand(fertig.get(), Taetigkeit::Fahrten, melden);
-        let vorschau = zusammensetzen(
-            &pfade,
-            &namen,
-            analysen.clone(),
-            &nur_telemetrie,
-            fotos.clone(),
-            &ergaenzt,
-            optionen,
-            &mut |_| {},
-        );
-        melden(Meldung::Vorschau(vorschau));
+        vorschau_senden(melden, true);
     }
     parallel(
         &offen,
@@ -530,7 +555,7 @@ pub fn einlesen_melden(
             (a, abdruecke[i].map(|f| f.inhalt))
         },
         |i, a| {
-            analysen[i] = Some(a);
+            analysen.borrow_mut()[i] = Some(a);
             fertig.set(fertig.get() + 1);
         },
         |laufend| {
@@ -539,20 +564,26 @@ pub fn einlesen_melden(
                 .iter()
                 .min_by_key(|(i, _)| *i)
                 .map_or(Taetigkeit::Fahrten, |&(i, s)| Taetigkeit::Auswerten(namen[i].clone(), s));
-            stand(fertig.get(), t, melden)
+            stand(fertig.get(), t, melden);
+            // neu Ausgewertetes alle paar Sekunden dazu zeigen
+            vorschau_senden(melden, false);
         },
     );
     if abbrechen.load(std::sync::atomic::Ordering::Relaxed) {
         return None;
     }
     // 3) Einordnen und zusammensetzen
-    let bib = zusammensetzen(&pfade, &namen, analysen, &nur_telemetrie, fotos, &ergaenzt, optionen, &mut |t| {
-        stand(gesamt, t, melden)
-    });
+    let bib =
+        zusammensetzen(&pfade, &namen, analysen.into_inner(), &nur_telemetrie, fotos, &ergaenzt, optionen, &mut |t| {
+            stand(gesamt, t, melden)
+        });
     Some(bib)
 }
 
 type Ergebnis = ((DateiAnalyse, bool), Option<u64>);
+
+/// Kleinster Abstand zwischen zwei Vorschauen beim Einlesen.
+const VORSCHAU_ABSTAND: std::time::Duration = std::time::Duration::from_secs(4);
 
 /// `arbeit(i, schritt)` für jeden Index auf allen Kernen; `fertig(i, ergebnis)` im aufrufenden Faden, dazwischen
 /// (nach jedem Ergebnis und spätestens alle 0,2 s) `zwischendurch` mit den laufenden Dateien und ihrem Schritt.

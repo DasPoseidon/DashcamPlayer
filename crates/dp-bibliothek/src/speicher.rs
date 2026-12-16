@@ -95,6 +95,15 @@ impl Speicher {
         })
     }
 
+    /// Eine Auswertung zum Schlüssel, auch von einem älteren Auswerter (nur für eine Vorschau: die Werte können
+    /// veraltet sein; `None`, wenn das alte Format nicht mehr lesbar ist).
+    pub fn lesen_alt(&self, schluessel: u64) -> Option<DateiAnalyse> {
+        [true, false].into_iter().find_map(|t| {
+            let text = std::fs::read_to_string(self.pfad(schluessel, t)).ok()?;
+            serde_json::from_str::<Eintrag>(&text).ok().map(|e| e.analyse)
+        })
+    }
+
     /// Auswertung ablegen (atomar: erst in eine Hilfsdatei, dann umbenennen).
     pub fn ablegen(&self, schluessel: u64, telemetrie: bool, analyse: &DateiAnalyse) {
         let Ok(text) =
