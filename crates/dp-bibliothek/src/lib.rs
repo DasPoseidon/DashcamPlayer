@@ -95,6 +95,21 @@ impl Fahrt {
             .map(|t| (t.start_s, t.start_s + t.dauer_s))
             .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
     }
+
+    /// Wohin „Voriger Clip“ bzw. „Nächster Clip“ (`vor`) von `t_s` aus springt: an den Beginn der nächsten Aufnahme
+    /// bzw. – wie bei einem Player üblich – an den Beginn der laufenden, wenn sie schon über 2 s läuft, sonst an den
+    /// der vorigen. `None` am Ende bzw. Anfang der Fahrt.
+    pub fn clip_sprung(&self, t_s: f64, vor: bool) -> Option<f64> {
+        let mut anfaenge: Vec<f64> = self.spuren.iter().flat_map(|s| &s.teile).map(|t| t.start_s).collect();
+        anfaenge.sort_by(f64::total_cmp);
+        // Perspektiven derselben Aufnahme beginnen nicht aufs Bild genau gleich
+        anfaenge.dedup_by(|b, a| *b - *a <= 1.5);
+        if vor {
+            anfaenge.into_iter().find(|&a| a > t_s + 0.5)
+        } else {
+            anfaenge.into_iter().rev().find(|&a| a < t_s - 2.0)
+        }
+    }
 }
 
 /// Zähler des Einlesens.

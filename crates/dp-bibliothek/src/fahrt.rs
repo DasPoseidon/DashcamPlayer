@@ -56,6 +56,15 @@ pub enum FahrtEreignisArt {
 pub struct FahrtEreignis {
     pub t_s: f64,
     pub art: FahrtEreignisArt,
+    /// Nur bei einer Sicherung ohne bekannten Zeitpunkt (keine Auslösezeit, kein Foto): die gesicherten Dateien
+    /// (von, bis) relativ zur Fahrt. Der Zeitpunkt liegt irgendwo darin; `t_s` ist dann deren Anfang.
+    pub bereich: Option<(f64, f64)>,
+}
+
+impl FahrtEreignis {
+    pub fn neu(t_s: f64, art: FahrtEreignisArt) -> Self {
+        FahrtEreignis { t_s, art, bereich: None }
+    }
 }
 
 fn tesla_zeit(z: &str) -> Option<f64> {
@@ -188,24 +197,25 @@ pub(crate) fn bilden(
                         Art::StarkesBremsen => FahrtEreignisArt::StarkesBremsen { g: e.staerke_g },
                         Art::Ausweichen => FahrtEreignisArt::Ausweichen { g: e.staerke_g },
                     };
-                    ereignisse.push(crate::FahrtEreignis { t_s: versatz + e.t_s, art });
+                    ereignisse.push(crate::FahrtEreignis::neu(versatz + e.t_s, art));
                 }
                 if c.einordnung.sicherung == Sicherung::Parkmodus {
-                    ereignisse.push(crate::FahrtEreignis { t_s: versatz, art: FahrtEreignisArt::Parkmodus })
+                    ereignisse.push(crate::FahrtEreignis::neu(versatz, FahrtEreignisArt::Parkmodus))
                 }
             }
             // Ein Ereignis je Sicherung (mehrere Dateien ohne Lücke): zur Auslösezeit laut Tesla, sonst zur Zeit des
-            // Fotos beim Sichern, sonst am Ende der ersten Datei (Kameras beginnen beim Auslösen meist eine neue)
+            // Fotos beim Sichern. Sonst ist der Zeitpunkt unbekannt: dann gilt der ganze gesicherte Bereich, statt
+            // eine Stelle zu raten.
             for (laeufe, von, bis) in sicherungen(clips, f.clips.iter().copied()) {
                 let tesla = laeufe.iter().find_map(|&i| tesla_zeit(tesla_event(&clips[i])?.zeit.as_deref()?));
-                let erste = laeufe
-                    .iter()
-                    .map(|&i| clips[i].start_s.unwrap_or(von) + clips[i].analyse.dauer_s.unwrap_or(0.0))
-                    .fold(f64::MAX, f64::min);
-                let t = tesla.or_else(|| foto_in(fotos, von, bis)).unwrap_or(erste.min(bis));
+                let bekannt = tesla.or_else(|| foto_in(fotos, von, bis));
                 let gruende: Vec<&Grund> = laeufe.iter().filter_map(|&i| clips[i].einordnung.grund.as_ref()).collect();
                 let grund = gruende.iter().find(|g| ***g == Grund::Manuell).or(gruende.first()).map(|g| (*g).clone());
-                ereignisse.push(crate::FahrtEreignis { t_s: t - f.start_s, art: FahrtEreignisArt::Gesichert(grund) });
+                ereignisse.push(crate::FahrtEreignis {
+                    t_s: bekannt.unwrap_or(von) - f.start_s,
+                    art: FahrtEreignisArt::Gesichert(grund),
+                    bereich: bekannt.is_none().then_some((von - f.start_s, bis - f.start_s)),
+                });
             }
             gps.sort_by(|a, b| a.t_s.total_cmp(&b.t_s));
             hud.sort_by(|a, b| a.t_s.total_cmp(&b.t_s));

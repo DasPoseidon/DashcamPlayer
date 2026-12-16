@@ -27,6 +27,14 @@ pub fn grund(tr: &Uebersetzer, g: Option<&Grund>) -> String {
     }
 }
 
+/// Wie [`ereignis`], mit Hinweis, wenn der Zeitpunkt einer Sicherung nicht bekannt ist.
+pub fn fahrt_ereignis(tr: &Uebersetzer, e: &dp_bibliothek::FahrtEreignis) -> String {
+    match e.bereich {
+        Some(_) => format!("{} ({})", ereignis(tr, &e.art), tr.t("Zeitpunkt unbekannt")),
+        None => ereignis(tr, &e.art),
+    }
+}
+
 pub fn ereignis(tr: &Uebersetzer, art: &FahrtEreignisArt) -> String {
     match art {
         FahrtEreignisArt::Gesichert(g) => tr.tf("Gesichert: {grund}", &[("grund", grund(tr, g.as_ref()))]),

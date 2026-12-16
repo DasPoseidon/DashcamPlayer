@@ -77,8 +77,8 @@ pub fn demo() -> Bibliothek {
         gps,
         hud,
         ereignisse: vec![
-            FahrtEreignis { t_s: 57.0, art: FahrtEreignisArt::StarkesBremsen { g: 0.52 } },
-            FahrtEreignis { t_s: 60.0, art: FahrtEreignisArt::Gesichert(Some(Grund::Hupe)) },
+            FahrtEreignis::neu(57.0, FahrtEreignisArt::StarkesBremsen { g: 0.52 }),
+            FahrtEreignis::neu(60.0, FahrtEreignisArt::Gesichert(Some(Grund::Hupe))),
         ],
         zuschnitt: false,
     };

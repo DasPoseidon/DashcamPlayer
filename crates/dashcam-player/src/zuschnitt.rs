@@ -15,9 +15,30 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 #[cfg_attr(not(feature = "ffmpeg"), allow(dead_code))]
 enum Meldung {
     Fortschritt(f64),
-    Fertig { rolle: Rolle, datei: PathBuf, laenge_s: f64, luecke: bool, zu_kurz: bool, begleitdatei: bool },
-    Fehler { rolle: Rolle, text: String },
+    Fertig {
+        rolle: Rolle,
+        datei: PathBuf,
+        laenge_s: f64,
+        luecke: bool,
+        zu_kurz: bool,
+        begleitdatei: bool,
+        einbettung: Option<Einbettung>,
+    },
+    Fehler {
+        rolle: Rolle,
+        text: String,
+    },
     Ende,
+}
+
+/// Wie das Einbetten des GPS ins Ergebnis ausging.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(not(feature = "ffmpeg"), allow(dead_code))]
+enum Einbettung {
+    Punkte(usize),
+    /// Am Anfang des Ausschnitts fehlt GPS (die Spur ließe sich dem Bild nicht zuordnen) bzw. es gibt keins.
+    KeinGps,
+    Fehler(String),
 }
 
 /// Ergebniszeile für die Anzeige.
@@ -26,6 +47,7 @@ struct Zeile {
     /// Dateiname und Länge bzw. Fehlertext.
     text: String,
     begleitdatei: bool,
+    einbettung: Option<Einbettung>,
     luecke: bool,
     zu_kurz: bool,
     fehler: bool,
@@ -39,6 +61,10 @@ pub struct Dialog {
     auswahl: Vec<bool>,
     ziel: Option<PathBuf>,
     begleitdatei: bool,
+    /// GPS als Novatek-Blöcke ins Ergebnis schreiben.
+    gps_einbetten: bool,
+    /// Ordner der Bibliothek: nur Originale von dort werden zum Papierkorb angeboten (nie von einer Karte).
+    bibliothek: Vec<PathBuf>,
     lauf: Option<Receiver<Meldung>>,
     fortschritt: f64,
     zeilen: Vec<Zeile>,
@@ -53,8 +79,8 @@ pub struct Dialog {
     perspektiven: BTreeMap<String, String>,
     /// Freier Text für `{text}` (z. B. was im Clip passiert).
     pub text: String,
-    /// Dateien der Fahrt, aus der geschnitten wird (für „Original in den Papierkorb“), je mit Auswahl.
-    pub originale: Vec<(Rolle, PathBuf, bool)>,
+    /// Dateien, aus denen geschnitten wurde (für „Originale in den Papierkorb verschieben“), je mit Auswahl.
+    originale: Vec<(Rolle, PathBuf, bool)>,
     /// Geschnittene Dateien dieses Dialogs.
     pub ergebnisse: Vec<PathBuf>,
     /// Rückfrage zum Papierkorb offen.
@@ -68,6 +94,9 @@ pub struct Dialog {
 pub struct Vorgaben {
     pub ziel: Option<PathBuf>,
     pub begleitdatei: bool,
+    pub gps_einbetten: bool,
+    /// Ordner der Bibliothek (für „Originale in den Papierkorb“).
+    pub bibliothek: Vec<PathBuf>,
     /// Vorlage für die Dateinamen.
     pub vorlage: String,
     /// Offline-Karte für `{ort}`.
@@ -82,6 +111,7 @@ pub struct Vorgaben {
 struct Ablage {
     ordner: PathBuf,
     begleit: bool,
+    einbetten: bool,
     benennung: Benennung,
 }
 
@@ -121,7 +151,8 @@ fn ort_bei(karte: Option<&Path>, fahrt: &Fahrt, t_s: f64) -> Option<String> {
 
 impl Dialog {
     pub fn neu(bib: &Bibliothek, fahrt: &Fahrt, von_s: f64, bis_s: f64, vorgaben: Vorgaben) -> Self {
-        let Vorgaben { ziel, begleitdatei, vorlage, karte, ort_unbekannt, perspektiven } = vorgaben;
+        let Vorgaben { ziel, begleitdatei, gps_einbetten, bibliothek, vorlage, karte, ort_unbekannt, perspektiven } =
+            vorgaben;
         let plan = zuschnitt::planen(bib, fahrt, von_s, bis_s);
         Self {
             offen: true,
@@ -131,6 +162,8 @@ impl Dialog {
             plan,
             ziel,
             begleitdatei,
+            gps_einbetten,
+            bibliothek,
             lauf: None,
             fortschritt: 0.0,
             zeilen: Vec::new(),
@@ -181,9 +214,9 @@ impl Dialog {
         self.lauf.is_some()
     }
 
-    /// Zielordner und Begleitdatei-Wahl – zum Merken in den Einstellungen.
-    pub fn wahl(&self) -> (Option<&Path>, bool) {
-        (self.ziel.as_deref(), self.begleitdatei)
+    /// Zielordner, Begleitdatei- und Einbetten-Wahl – zum Merken in den Einstellungen.
+    pub fn wahl(&self) -> (Option<&Path>, bool, bool) {
+        (self.ziel.as_deref(), self.begleitdatei, self.gps_einbetten)
     }
 
     fn pruefen(&mut self) {
@@ -192,13 +225,14 @@ impl Dialog {
         while let Ok(m) = rx.try_recv() {
             match m {
                 Meldung::Fortschritt(f) => self.fortschritt = f,
-                Meldung::Fertig { rolle, datei, laenge_s, luecke, zu_kurz, begleitdatei } => {
+                Meldung::Fertig { rolle, datei, laenge_s, luecke, zu_kurz, begleitdatei, einbettung } => {
                     let name = datei.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                     self.ergebnisse.push(datei);
                     self.zeilen.push(Zeile {
                         rolle,
                         text: format!("{name} ({laenge_s:.1} s)"),
                         begleitdatei,
+                        einbettung,
                         luecke,
                         zu_kurz,
                         fehler: false,
@@ -208,6 +242,7 @@ impl Dialog {
                     rolle,
                     text,
                     begleitdatei: false,
+                    einbettung: None,
                     luecke: false,
                     zu_kurz: false,
                     fehler: true,
@@ -339,6 +374,11 @@ impl Dialog {
                     self.lauf.is_none(),
                     egui::Checkbox::new(&mut self.begleitdatei, tr.t("GPS-Begleitdatei mitschreiben (.gps.json)")),
                 );
+                ui.add_enabled(
+                    self.lauf.is_none(),
+                    egui::Checkbox::new(&mut self.gps_einbetten, tr.t("GPS-Daten ins Video einbetten")),
+                )
+                .on_hover_text(tr.t("Wie bei Viofo- und Novatek-Kameras: ein GPS-Block je Sekunde hinter den Videodaten. Player überspringen ihn; dashcam-core und exiftool lesen ihn. Das Video selbst bleibt unverändert."));
                 ui.add_space(6.0);
                 let bereit = self.ziel.is_some() && self.auswahl.iter().any(|a| *a) && self.lauf.is_none();
                 ui.horizontal(|ui| {
@@ -365,6 +405,16 @@ impl Dialog {
                     if z.begleitdatei {
                         text.push_str(" + .gps.json");
                     }
+                    match &z.einbettung {
+                        Some(Einbettung::Punkte(_)) => text.push_str(&format!(" + {}", tr.t("GPS im Video"))),
+                        Some(Einbettung::KeinGps) => {
+                            text.push_str(&format!(" · {}", tr.t("GPS nicht eingebettet: fehlt am Anfang des Ausschnitts")))
+                        }
+                        Some(Einbettung::Fehler(e)) => {
+                            text.push_str(&format!(" · {}", tr.tf("GPS nicht eingebettet: {fehler}", &[("fehler", e.clone())])))
+                        }
+                        None => {}
+                    }
                     if z.luecke {
                         text.push_str(&format!(" · {}", tr.t("Lücke im Material")));
                     }
@@ -374,7 +424,7 @@ impl Dialog {
                             tr.t("kürzer als gewünscht – Quelle nicht vollständig lesbar?")
                         ));
                     }
-                    let farbe = if z.fehler || z.zu_kurz {
+                    let farbe = if z.fehler || z.zu_kurz || matches!(z.einbettung, Some(Einbettung::Fehler(_))) {
                         Color32::from_rgb(255, 107, 92)
                     } else {
                         Color32::from_rgb(61, 220, 132)
@@ -389,7 +439,7 @@ impl Dialog {
         self.offen = offen;
     }
 
-    /// Nach dem Schneiden: Originale (aus „Ungesichtet“) auf Wunsch in den Papierkorb – je Datei wählbar, mit
+    /// Nach dem Schneiden: die Originale (aus der Bibliothek) auf Wunsch in den Papierkorb – je Datei wählbar, mit
     /// Rückfrage.
     fn originale_zeigen(&mut self, ui: &mut egui::Ui, tr: &Uebersetzer) {
         if self.originale.is_empty() || self.lauf.is_some() || self.ergebnisse.is_empty() {
@@ -402,9 +452,11 @@ impl Dialog {
             return;
         }
         ui.separator();
-        ui.label(RichText::new(tr.t("Original in den Papierkorb")).strong());
+        ui.label(RichText::new(tr.t("Originale in den Papierkorb verschieben")).strong());
         ui.label(
-            RichText::new(tr.t("Die Aufnahme liegt in „Ungesichtet“. Was nicht mehr gebraucht wird:")).weak().small(),
+            RichText::new(tr.t("Die Dateien, aus denen geschnitten wurde. Was nicht mehr gebraucht wird:"))
+                .weak()
+                .small(),
         );
         for (r, p, g) in &mut self.originale {
             let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -451,8 +503,25 @@ impl Dialog {
             self.plan.iter().zip(&self.auswahl).filter(|(_, a)| **a).map(|(s, _)| s.clone()).collect();
         let (tx, rx) = channel();
         let fahrt = fahrt.clone();
-        let ablage = Ablage { ordner, begleit: self.begleitdatei, benennung: self.benennung(&fahrt) };
+        let ablage = Ablage {
+            ordner,
+            begleit: self.begleitdatei,
+            einbetten: self.gps_einbetten,
+            benennung: self.benennung(&fahrt),
+        };
         let von = self.von_s;
+        // nach dem Schneiden zum Papierkorb angeboten: die Dateien, aus denen geschnitten wird – nur aus der Bibliothek
+        let mut originale: Vec<(Rolle, PathBuf, bool)> = Vec::new();
+        for s in &auftraege {
+            for t in &s.teile {
+                if self.bibliothek.iter().any(|b| t.pfad.starts_with(b))
+                    && !originale.iter().any(|(_, p, _)| *p == t.pfad)
+                {
+                    originale.push((s.rolle, t.pfad.clone(), true));
+                }
+            }
+        }
+        self.originale = originale;
         self.zeilen.clear();
         self.fortschritt = 0.0;
         self.lauf = Some(rx);
@@ -476,8 +545,8 @@ fn frei(ordner: &Path, name: &str) -> PathBuf {
 
 #[cfg(feature = "ffmpeg")]
 fn ausfuehren(auftraege: &[PlanSpur], fahrt: &Fahrt, von: f64, ablage: &Ablage, tx: &Sender<Meldung>) {
-    let Ablage { ordner, begleit, benennung } = ablage;
-    let begleit = *begleit;
+    let Ablage { ordner, begleit, einbetten, benennung } = ablage;
+    let (begleit, einbetten) = (*begleit, *einbetten);
     if let Err(e) = std::fs::create_dir_all(ordner) {
         for s in auftraege {
             let _ = tx.send(Meldung::Fehler { rolle: s.rolle, text: format!("{}: {e}", ordner.display()) });
@@ -506,6 +575,15 @@ fn ausfuehren(auftraege: &[PlanSpur], fahrt: &Fahrt, von: f64, ablage: &Ablage, 
                 let b = if begleit { zuschnitt::begleitdatei(fahrt, beginn, e.laenge_s, &name) } else { None };
                 let geschrieben =
                     b.is_some_and(|b| std::fs::write(dc_begleit::pfad_fuer(&ziel), b.schreiben()).is_ok());
+                let einbettung = einbetten.then(|| {
+                    let punkte = zuschnitt::gps_zum_einbetten(fahrt, beginn, e.laenge_s);
+                    if punkte.is_empty() {
+                        Einbettung::KeinGps
+                    } else {
+                        dc_format::novatek::einbetten(&ziel, &punkte)
+                            .map_or_else(Einbettung::Fehler, Einbettung::Punkte)
+                    }
+                });
                 let _ = tx.send(Meldung::Fertig {
                     rolle: s.rolle,
                     datei: ziel,
@@ -513,6 +591,7 @@ fn ausfuehren(auftraege: &[PlanSpur], fahrt: &Fahrt, von: f64, ablage: &Ablage, 
                     luecke: s.luecke,
                     zu_kurz: !e.zu_kurz.is_empty(),
                     begleitdatei: geschrieben,
+                    einbettung,
                 });
             }
             Err(e) => {
@@ -561,21 +640,21 @@ mod tests {
             ort_unbekannt: zuschnitt::ORT_UNBEKANNT.into(),
             text: String::new(),
         };
-        let ablage = |begleit, benennung| Ablage { ordner: ziel.clone(), begleit, benennung };
+        let ablage = |begleit, benennung| Ablage { ordner: ziel.clone(), begleit, einbetten: true, benennung };
         ausfuehren(&plan, fahrt, 1.5, &ablage(true, standard()), &tx);
         drop(tx);
         let fertig: Vec<_> = rx
             .iter()
             .filter_map(|m| match m {
-                Meldung::Fertig { datei, laenge_s, begleitdatei, zu_kurz, .. } => {
-                    Some((datei, laenge_s, begleitdatei, zu_kurz))
+                Meldung::Fertig { datei, laenge_s, begleitdatei, zu_kurz, einbettung, .. } => {
+                    Some((datei, laenge_s, begleitdatei, zu_kurz, einbettung))
                 }
                 Meldung::Fehler { text, .. } => panic!("{text}"),
                 _ => None,
             })
             .collect();
         assert_eq!(fertig.len(), 1);
-        let (datei, laenge, begleit, zu_kurz) = &fertig[0];
+        let (datei, laenge, begleit, zu_kurz, einbettung) = &fertig[0];
         assert_eq!(datei.file_name().unwrap(), "2026-11-28_17-42-07_Front.mp4");
         assert!(*laenge >= 3.0 - 0.05, "Schlüsselbild bei 1 s → mindestens 1..4,5 s: {laenge}");
         assert!(*begleit && !zu_kurz);
@@ -583,6 +662,12 @@ mod tests {
             dc_begleit::Begleitdatei::lesen(&std::fs::read_to_string(dc_begleit::pfad_fuer(datei)).unwrap()).unwrap();
         assert!(!b.points.is_empty());
         assert_eq!(b.zeitbezug.as_deref(), Some("clip"));
+        // GPS steckt auch im Video und lässt sich dort wieder lesen
+        let Some(Einbettung::Punkte(n)) = einbettung else { panic!("nicht eingebettet: {einbettung:?}") };
+        assert!(*n >= 3, "ein Punkt je Sekunde: {n}");
+        let inhalt = std::fs::read(datei).unwrap();
+        assert_eq!(inhalt.windows(8).filter(|w| w == b"freeGPS ").count(), *n);
+        assert_eq!(dp_bibliothek::analysieren(datei, false).dauer_s.map(|d| (d - *laenge).abs() < 0.1), Some(true));
         // Quelle unverändert, nichts in den Quellordner geschrieben
         assert_eq!(std::fs::read_dir(&ordner).unwrap().count(), 2);
         // zweiter Lauf: freier Name statt Überschreiben
@@ -632,6 +717,8 @@ mod bereich_tests {
         let vorgaben = Vorgaben {
             ziel: None,
             begleitdatei: true,
+            gps_einbetten: true,
+            bibliothek: Vec::new(),
             vorlage: zuschnitt::VORLAGE.into(),
             karte: None,
             ort_unbekannt: String::new(),

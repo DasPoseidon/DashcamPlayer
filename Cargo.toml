@@ -14,15 +14,15 @@ publish = false
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 # Gemeinsamer Fachkern – fester Stand, bewusst aktualisieren
-dc-io = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "5b77cac" }
-dc-mp4 = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "5b77cac" }
-dc-format = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "5b77cac" }
-dc-begleit = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "5b77cac" }
-dc-spur = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "5b77cac" }
-dc-heuristik = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "5b77cac" }
-dc-schnitt = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "5b77cac" }
-dc-analyse = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "5b77cac" }
-dc-ocr = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "5b77cac" }
+dc-io = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "e980275" }
+dc-mp4 = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "e980275" }
+dc-format = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "e980275" }
+dc-begleit = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "e980275" }
+dc-spur = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "e980275" }
+dc-heuristik = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "e980275" }
+dc-schnitt = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "e980275" }
+dc-analyse = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "e980275" }
+dc-ocr = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "e980275" }
 dp-wiedergabe = { path = "crates/dp-wiedergabe" }
 dp-bibliothek = { path = "crates/dp-bibliothek" }
 dp-l10n = { path = "crates/dp-l10n" }

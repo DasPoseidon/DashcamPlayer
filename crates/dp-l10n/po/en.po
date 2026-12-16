@@ -2078,12 +2078,6 @@ msgstr "Include the free text in the file name"
 msgid "Originale im Papierkorb."
 msgstr "Originals moved to the trash."
 
-msgid "Original in den Papierkorb"
-msgstr "Move original to the trash"
-
-msgid "Die Aufnahme liegt in „Ungesichtet“. Was nicht mehr gebraucht wird:"
-msgstr "The recording is in “Unreviewed”. What is no longer needed:"
-
 msgid "In den Papierkorb …"
 msgstr "Move to trash …"
 
@@ -2684,3 +2678,42 @@ msgstr "about {n} s left"
 
 msgid "noch etwa {n} min"
 msgstr "about {n} min left"
+
+msgid "Voriger Clip"
+msgstr "Previous clip"
+
+msgid "An den Beginn dieser Aufnahme bzw. der vorigen"
+msgstr "To the start of this recording or the previous one"
+
+msgid "Nächster Clip"
+msgstr "Next clip"
+
+msgid "An den Beginn der nächsten Aufnahme"
+msgstr "To the start of the next recording"
+
+msgid "GPS-Daten ins Video einbetten"
+msgstr "Embed GPS data in the video"
+
+msgid "Wie bei Viofo- und Novatek-Kameras: ein GPS-Block je Sekunde hinter den Videodaten. Player überspringen ihn; dashcam-core und exiftool lesen ihn. Das Video selbst bleibt unverändert."
+msgstr "As with Viofo and Novatek cameras: one GPS block per second after the video data. Players skip it; dashcam-core and exiftool read it. The video itself stays unchanged."
+
+msgid "GPS im Video"
+msgstr "GPS in video"
+
+msgid "GPS nicht eingebettet: fehlt am Anfang des Ausschnitts"
+msgstr "GPS not embedded: missing at the start of the cut"
+
+msgid "Originale in den Papierkorb verschieben"
+msgstr "Move originals to the trash"
+
+msgid "Die Dateien, aus denen geschnitten wurde. Was nicht mehr gebraucht wird:"
+msgstr "The files the cut was made from. What is no longer needed:"
+
+msgid "GPS nicht eingebettet: {fehler}"
+msgstr "GPS not embedded: {fehler}"
+
+msgid "Zeitpunkt unbekannt"
+msgstr "time unknown"
+
+msgid "Hinspringen und In- und Out-Punkt um die gesicherten Dateien setzen"
+msgstr "Jump there and set the In and Out points around the saved files"

@@ -91,6 +91,7 @@ fn tesla_gesichert_mit_grund() {
     assert_eq!(g.len(), 1);
     assert_eq!(g[0].art, FahrtEreignisArt::Gesichert(Some(Grund::Hupe)));
     assert!((g[0].t_s - 2.0).abs() < 1e-9, "{}", g[0].t_s);
+    assert_eq!(g[0].bereich, None, "Auslösezeit bekannt");
     assert!(f.hud.iter().any(|h| h.blinker_links));
     // Diagramme (L-4.4): Gaspedal und G-Kraft aus den Tesla-Daten
     assert!(f.hud.iter().all(|h| h.gaspedal.is_some() && h.g.is_some_and(|g| g >= 0.0)));
@@ -123,6 +124,13 @@ fn aufnahme_zur_zeit() {
     assert_eq!(f.aufnahme_bei(60.5), Some((1.0, 120.0)));
     assert_eq!(f.aufnahme_bei(125.0), None);
     assert_eq!(f.aufnahme_bei(135.0), Some((130.0, 140.0)));
+    // „Nächster Clip“ / „Voriger Clip“: Anfänge 0, 60 (Heck 61 gehört dazu), 130
+    assert_eq!(f.clip_sprung(30.0, true), Some(60.0));
+    assert_eq!(f.clip_sprung(60.0, true), Some(130.0), "61 s ist dieselbe Aufnahme");
+    assert_eq!(f.clip_sprung(135.0, true), None);
+    assert_eq!(f.clip_sprung(70.0, false), Some(60.0), "an den Beginn der laufenden");
+    assert_eq!(f.clip_sprung(61.0, false), Some(0.0), "gerade erst begonnen: die vorige");
+    assert_eq!(f.clip_sprung(1.0, false), None);
 }
 
 #[test]
@@ -363,6 +371,23 @@ fn eine_sicherung_ueber_zwei_dateien() {
     // zur Zeit des Fotos (7 s nach Beginn), Grund manuell
     assert!((gesichert[0].t_s - 7.0).abs() < 1e-6, "{gesichert:?}");
     assert_eq!(gesichert[0].art, FahrtEreignisArt::Gesichert(Some(Grund::Manuell)));
+    assert_eq!(gesichert[0].bereich, None, "Zeitpunkt aus dem Foto");
+}
+
+#[test]
+fn sicherung_ohne_bekannten_zeitpunkt() {
+    // ohne Foto und Auslösezeit wird keine Stelle geraten: Das Ereignis deckt die gesicherten Dateien ab
+    let k = ordner("sicherung-ohne-zeitpunkt");
+    std::fs::create_dir_all(k.join("Event")).unwrap();
+    std::fs::copy(testdatei("novatek_a119s.mp4"), k.join("Event/20260314_092655_0001_E_A.MP4")).unwrap();
+    std::fs::copy(testdatei("novatek_a119s.mp4"), k.join("Event/20260314_092700_0002_E_A.MP4")).unwrap();
+    let b = einlesen(&k, None, &Optionen::default(), &mut |_, _| {});
+    let f = &b.fahrten[0];
+    let gesichert: Vec<_> = f.ereignisse.iter().filter(|e| matches!(e.art, FahrtEreignisArt::Gesichert(_))).collect();
+    assert_eq!(gesichert.len(), 1, "{gesichert:?}");
+    let (von, bis) = gesichert[0].bereich.expect("Zeitpunkt unbekannt");
+    assert!(von.abs() < 1e-6 && (bis - f.dauer_s).abs() < 1e-6, "{von}..{bis} von {}", f.dauer_s);
+    assert!(gesichert[0].t_s.abs() < 1e-6);
 }
 
 #[test]

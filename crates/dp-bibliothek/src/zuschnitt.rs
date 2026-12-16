@@ -228,6 +228,70 @@ pub fn begleitdatei(fahrt: &Fahrt, beginn_s: f64, laenge_s: f64, name: &str) -> 
     Some(b)
 }
 
+/// Größte Lücke zwischen zwei GPS-Punkten der Fahrt, über die beim Einbetten noch eingepasst wird (s).
+const EINBETTEN_LUECKE_S: f64 = 5.0;
+
+/// GPS-Punkte zum Einbetten in ein Ergebnis, das in der Fahrt bei `beginn_s` beginnt und `laenge_s` lang ist: einer je
+/// Sekunde ab dem Anfang des Ergebnisses (Novatek-Blöcke tragen nur ganze Sekunden, die Leser zählen ab dem ersten
+/// Punkt), zwischen den Punkten der Fahrt eingepasst; in längeren Lücken keiner. Zeit ist die Kamerazeit (als
+/// Ortszeit). Leer, wenn GPS am Anfang fehlt – die Spur ließe sich sonst nicht mehr dem Bild zuordnen.
+pub fn gps_zum_einbetten(fahrt: &Fahrt, beginn_s: f64, laenge_s: f64) -> Vec<dc_format::novatek::NovatekPunkt> {
+    use dc_format::novatek::{NovatekPunkt, Variante, Zeit};
+    let g = &fahrt.gps;
+    let bei = |t: f64| -> Option<(f64, f64, Option<f64>, Option<f64>)> {
+        let i = g.partition_point(|p| p.t_s < t);
+        match (i.checked_sub(1).and_then(|j| g.get(j)), g.get(i)) {
+            (_, Some(b)) if (b.t_s - t).abs() < 1e-6 => Some((b.lat, b.lon, b.kmh, b.kurs)),
+            (Some(a), Some(b)) if b.t_s - a.t_s <= EINBETTEN_LUECKE_S => {
+                let f = (t - a.t_s) / (b.t_s - a.t_s);
+                let mix = |x: f64, y: f64| x + (y - x) * f;
+                let kmh = match (a.kmh, b.kmh) {
+                    (Some(x), Some(y)) => Some(mix(x, y)),
+                    (x, y) => x.or(y),
+                };
+                Some((mix(a.lat, b.lat), mix(a.lon, b.lon), kmh, if f < 0.5 { a.kurs } else { b.kurs }))
+            }
+            // knapp vor dem ersten bzw. hinter dem letzten Punkt
+            (Some(a), None) if t - a.t_s <= 1.0 => Some((a.lat, a.lon, a.kmh, a.kurs)),
+            (None, Some(b)) if b.t_s - t <= 1.0 => Some((b.lat, b.lon, b.kmh, b.kurs)),
+            _ => None,
+        }
+    };
+    let erste = (fahrt.start_s + beginn_s).floor();
+    let n = laenge_s.max(0.0).floor() as usize + 1;
+    let punkte: Vec<(usize, NovatekPunkt)> = (0..n)
+        .filter_map(|k| {
+            let (lat, lon, kmh, kurs) = bei(beginn_s + k as f64)?;
+            let (jahr, monat, tag, stunde, minute, sekunde) = zeit::zerlegen(erste + k as f64);
+            let u = |v: i64| u32::try_from(v).unwrap_or(0);
+            Some((
+                k,
+                NovatekPunkt {
+                    zeit: Zeit {
+                        jahr: u(jahr),
+                        monat: u(monat),
+                        tag: u(tag),
+                        stunde: u(stunde),
+                        minute: u(minute),
+                        sekunde: u(sekunde),
+                        ortszeit: true,
+                    },
+                    lat,
+                    lon,
+                    kmh: kmh.unwrap_or(0.0),
+                    kurs: kurs.unwrap_or(0.0),
+                    beschleunigung: None,
+                    variante: Variante::A119v3,
+                },
+            ))
+        })
+        .collect();
+    if punkte.first().is_none_or(|(k, _)| *k > 0) {
+        return Vec::new();
+    }
+    punkte.into_iter().map(|(_, p)| p).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -275,6 +339,33 @@ mod tests {
             zuschnitt: false,
         };
         (bib, f)
+    }
+
+    /// Einbetten: ein Punkt je Sekunde ab dem Anfang, eingepasst, mit Kamerazeit; ohne GPS am Anfang keiner.
+    #[test]
+    fn gps_je_sekunde_zum_einbetten() {
+        let (_, mut f) = fahrt();
+        // Breite steigt je Sekunde um 0,001°
+        for p in &mut f.gps {
+            p.lat = 51.0 + p.t_s * 0.001;
+        }
+        let p = gps_zum_einbetten(&f, 10.5, 3.2);
+        assert_eq!(p.len(), 4, "0, 1, 2, 3 s");
+        assert!((p[0].lat - 51.0105).abs() < 1e-9, "zwischen 10 s und 11 s: {}", p[0].lat);
+        assert!((p[3].lat - 51.0135).abs() < 1e-9);
+        assert_eq!(p[0].kmh, 50.0);
+        // Kamerazeit des Beginns (1_795_887_663 + 10,5 → ganze Sekunde) als Ortszeit
+        let z = &p[0].zeit;
+        assert!(z.ortszeit);
+        assert_eq!((z.jahr, z.monat, z.tag), (2026, 11, 28));
+        assert_eq!(p[1].zeit.sekunde, (z.sekunde + 1) % 60);
+        // GPS fehlt am Anfang: nichts
+        f.gps.retain(|g| g.t_s >= 20.0);
+        assert!(gps_zum_einbetten(&f, 15.0, 10.0).is_empty());
+        // Lücke in der Mitte: dort kein Punkt, danach weiter
+        let (_, mut f) = fahrt();
+        f.gps.retain(|g| !(31.0..=39.0).contains(&g.t_s));
+        assert_eq!(gps_zum_einbetten(&f, 28.0, 14.0).len(), 15 - 9, "28–30 und 40–42 s");
     }
 
     #[test]

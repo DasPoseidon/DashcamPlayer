@@ -297,7 +297,14 @@ pub fn zeichnen(
         p.rect_filled(r, 0.0, je((42, 47, 55), (205, 210, 216)));
     }
     let im = |s: f64| (a.von..=a.bis).contains(&s);
-    for e in fahrt.ereignisse.iter().filter(|e| im(e.t_s)) {
+    // Sicherung ohne bekannten Zeitpunkt: ein Band über die gesicherten Dateien statt eines geratenen Punkts
+    for (von, bis) in fahrt.ereignisse.iter().filter_map(|e| e.bereich) {
+        if bis >= a.von && von <= a.bis {
+            let r = Rect::from_x_y_ranges(x(von.max(a.von))..=x(bis.min(a.bis)), rect.top() + 2.0..=rect.top() + 6.0);
+            p.rect_filled(r, 2.0, ORANGE.gamma_multiply(0.75));
+        }
+    }
+    for e in fahrt.ereignisse.iter().filter(|e| e.bereich.is_none() && im(e.t_s)) {
         let mx = x(e.t_s);
         let mitte = pos2(mx, rect.top() + 11.0);
         match e.art {

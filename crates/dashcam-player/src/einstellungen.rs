@@ -27,6 +27,8 @@ pub struct Einstellungen {
     /// Zuschnitte aus dem Zielordner als eigene Einträge in der Fahrtenliste zeigen (L-13).
     pub zuschnitte_zeigen: bool,
     pub zuschnitt_begleitdatei: bool,
+    /// GPS als Novatek-Blöcke in die Zuschnitte einbetten (lesbar für dashcam-core und exiftool).
+    pub zuschnitt_gps_einbetten: bool,
     /// Vorlage für die Dateinamen von Zuschnitten (L-13.4), z. B. `{datum}_{ort}_{perspektive}`.
     pub zuschnitt_vorlage: String,
     /// Steht im Dateinamen statt eines unbekannten Orts (`{ort}`); leer: der Platzhalter fällt weg.
@@ -191,6 +193,7 @@ impl Default for Einstellungen {
             begleitdateien_bibliothek: false,
             zuschnitt_ziel: dirs::video_dir().map(|d| d.join("Dashcam").join("Clips")),
             zuschnitt_begleitdatei: true,
+            zuschnitt_gps_einbetten: true,
             zuschnitt_vorlage: dp_bibliothek::zuschnitt::VORLAGE.to_owned(),
             ort_unbekannt: dp_bibliothek::zuschnitt::ORT_UNBEKANNT.to_owned(),
             zuschnitte_zeigen: true,

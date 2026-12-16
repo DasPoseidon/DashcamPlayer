@@ -821,6 +821,8 @@ impl App {
                 zuschnitt::Vorgaben {
                     ziel: self.einstellungen.zuschnitt_ziel.clone(),
                     begleitdatei: self.einstellungen.zuschnitt_begleitdatei,
+                    gps_einbetten: self.einstellungen.zuschnitt_gps_einbetten,
+                    bibliothek: self.papierkorb_ordner(),
                     vorlage: self.einstellungen.zuschnitt_vorlage.clone(),
                     karte: self.offline_pfad(),
                     ort_unbekannt: self.einstellungen.ort_unbekannt.clone(),
@@ -2594,6 +2596,13 @@ impl App {
     }
 
     /// Gibt es eine Bibliothek (einen der Ordner)?
+    /// Ordner, aus denen Originale nach dem Schneiden in den Papierkorb dürfen: die der Bibliothek (nie eine Karte).
+    fn papierkorb_ordner(&self) -> Vec<PathBuf> {
+        let mut o = self.bibliotheks_ordner();
+        o.extend(self.zuschnitt_ordner());
+        o
+    }
+
     fn hat_bibliothek(&self) -> bool {
         !self.bibliotheks_ordner().is_empty() || !self.zuschnitt_ordner().is_empty()
     }
@@ -4027,6 +4036,8 @@ impl eframe::App for App {
             });
             return;
         };
+        // für den Zuschnitt (Originale in den Papierkorb)
+        let bibliothek_ordner = self.papierkorb_ordner();
         let Some(w) = &mut self.wiedergabe else {
             egui::CentralPanel::default_margins().show(ui, |_| {});
             return;
@@ -4544,24 +4555,32 @@ impl eframe::App for App {
                                     dp_bibliothek::FahrtEreignisArt::StarkesBremsen { .. } => fb(ui, ROT),
                                     _ => ui.visuals().strong_text_color(),
                                 };
-                                let text = format!("{}  {}", tr.dauer(e.t_s), texte::ereignis(&tr, &e.art));
+                                let zeit = match e.bereich {
+                                    Some((von, bis)) => format!("{}–{}", tr.dauer(von), tr.dauer(bis)),
+                                    None => tr.dauer(e.t_s),
+                                };
+                                let text = format!("{zeit}  {}", texte::fahrt_ereignis(&tr, e));
                                 ui.horizontal(|ui| {
-                                    if ui
-                                        .small_button(tr.t("In/Out"))
-                                        .on_hover_text(
-                                            tr.t("Hinspringen und In- und Out-Punkt um das Ereignis setzen (10 s davor bis 5 s danach)"),
-                                        )
-                                        .clicked()
-                                    {
-                                        self.marken = (Some((e.t_s - 10.0).max(0.0)), Some((e.t_s + 5.0).min(fahrt.dauer_s)));
-                                        sprung = Some((e.t_s - 3.0).max(0.0));
+                                    let hinweis = match e.bereich {
+                                        Some(_) => tr.t("Hinspringen und In- und Out-Punkt um die gesicherten Dateien setzen"),
+                                        None => tr.t("Hinspringen und In- und Out-Punkt um das Ereignis setzen (10 s davor bis 5 s danach)"),
+                                    };
+                                    if ui.small_button(tr.t("In/Out")).on_hover_text(hinweis).clicked() {
+                                        self.marken = match e.bereich {
+                                            Some((von, bis)) => (Some(von.max(0.0)), Some(bis.min(fahrt.dauer_s))),
+                                            None => (Some((e.t_s - 10.0).max(0.0)), Some((e.t_s + 5.0).min(fahrt.dauer_s))),
+                                        };
+                                        sprung = Some(match e.bereich {
+                                            Some((von, _)) => von,
+                                            None => (e.t_s - 3.0).max(0.0),
+                                        });
                                     }
                                     if ui
                                         .add(egui::Button::new(RichText::new(text).color(farbe)).frame(false))
                                         .on_hover_text(tr.t("An die Stelle springen"))
                                         .clicked()
                                     {
-                                        sprung = Some((e.t_s - 3.0).max(0.0));
+                                        sprung = Some(if e.bereich.is_some() { e.t_s } else { (e.t_s - 3.0).max(0.0) });
                                     }
                                 });
                             }
@@ -4575,7 +4594,22 @@ impl eframe::App for App {
                 egui::Panel::bottom("unten").show(ui, |ui| {
                     ui.add_space(4.0);
                     ui.horizontal_wrapped(|ui| {
-                        if ui.button("‹ 1").on_hover_text(tr.t("Ein Bild zurück")).clicked() {
+                        // alle so hoch wie „Abspielen“: beim Umbrechen setzt egui frühere, niedrigere Knöpfe an die
+                        // Oberkante der Zeile (Bericht 2026-12-16)
+                        let hoehe = vec2(0.0, 28.0);
+                        let zurueck = fahrt.clip_sprung(t, false);
+                        if ui
+                            .add_enabled(zurueck.is_some(), egui::Button::new(tr.t("Voriger Clip")).min_size(hoehe))
+                            .on_hover_text(tr.t("An den Beginn dieser Aufnahme bzw. der vorigen"))
+                            .clicked()
+                        {
+                            sprung = zurueck;
+                        }
+                        if ui
+                            .add(egui::Button::new("‹ 1").min_size(hoehe))
+                            .on_hover_text(tr.t("Ein Bild zurück"))
+                            .clicked()
+                        {
                             w.bild(-1.0);
                         }
                         let spielt = w.uhr.laeuft();
@@ -4589,8 +4623,20 @@ impl eframe::App for App {
                         if ui.add(knopf).clicked() {
                             w.umschalten();
                         }
-                        if ui.button("1 ›").on_hover_text(tr.t("Ein Bild vor")).clicked() {
+                        if ui
+                            .add(egui::Button::new("1 ›").min_size(hoehe))
+                            .on_hover_text(tr.t("Ein Bild vor"))
+                            .clicked()
+                        {
                             w.bild(1.0);
+                        }
+                        let weiter = fahrt.clip_sprung(t, true);
+                        if ui
+                            .add_enabled(weiter.is_some(), egui::Button::new(tr.t("Nächster Clip")).min_size(hoehe))
+                            .on_hover_text(tr.t("An den Beginn der nächsten Aufnahme"))
+                            .clicked()
+                        {
+                            sprung = weiter;
                         }
                         ui.label(tr.t("Tempo"));
                         egui::ComboBox::from_id_salt("tempo")
@@ -4756,7 +4802,7 @@ impl eframe::App for App {
                             .clicked()
                             && let Some((a, b)) = bereich
                         {
-                            let mut d = zuschnitt::Dialog::neu(
+                            let d = zuschnitt::Dialog::neu(
                                 bib,
                                 fahrt,
                                 a,
@@ -4764,23 +4810,14 @@ impl eframe::App for App {
                                 zuschnitt::Vorgaben {
                                     ziel: self.einstellungen.zuschnitt_ziel.clone(),
                                     begleitdatei: self.einstellungen.zuschnitt_begleitdatei,
+                                    gps_einbetten: self.einstellungen.zuschnitt_gps_einbetten,
+                                    bibliothek: bibliothek_ordner.clone(),
                                     vorlage: self.einstellungen.zuschnitt_vorlage.clone(),
                                     karte: karte_fuer_namen.clone(),
                                     ort_unbekannt: self.einstellungen.ort_unbekannt.clone(),
                                     perspektiven: self.einstellungen.perspektiven.clone(),
                                 },
                             );
-                            // aus „Ungesichtet“: danach die Originale auf Wunsch in den Papierkorb
-                            let ab = &self.einstellungen.ablauf;
-                            if ab.dateien_bewegen
-                                && let Some(u) = &ab.ungesichtet
-                                && crate::ablauf::fahrt_in(bib, w.fahrt, u)
-                            {
-                                d.originale = crate::ablauf::fahrt_dateien(bib, w.fahrt)
-                                    .into_iter()
-                                    .map(|(r, p)| (r, p, true))
-                                    .collect();
-                            }
                             self.zuschnitt = Some(d);
                         }
                         if ui
@@ -4974,9 +5011,10 @@ impl eframe::App for App {
             }
             d.zeigen(&ctx, &tr, fahrt, self.ordner.as_deref());
             if !d.offen {
-                let (ziel, begleit) = d.wahl();
+                let (ziel, begleit, einbetten) = d.wahl();
                 self.einstellungen.zuschnitt_ziel = ziel.map(Path::to_path_buf);
                 self.einstellungen.zuschnitt_begleitdatei = begleit;
+                self.einstellungen.zuschnitt_gps_einbetten = einbetten;
                 self.einstellungen.zuschnitt_vorlage = d.vorlage.clone();
                 self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
                 self.neu_einlesen = self.einstellungen.zuschnitte_zeigen || d.weggeworfen;
@@ -5610,9 +5648,10 @@ impl eframe::App for App {
                                     3 => fb(ui, ROT),
                                     _ => ui.visuals().strong_text_color(),
                                 };
-                                let text = format!("{}  {}", texte::uhrzeit(*zeit), texte::ereignis(&tr, &e.art));
+                                let text = format!("{}  {}", texte::uhrzeit(*zeit), texte::fahrt_ereignis(&tr, e));
                                 if ui.add(egui::Button::new(RichText::new(text).color(farbe)).frame(false)).clicked() {
-                                    wechsel = Some((*f, (e.t_s - 3.0).max(0.0)));
+                                    wechsel =
+                                        Some((*f, if e.bereich.is_some() { e.t_s } else { (e.t_s - 3.0).max(0.0) }));
                                 }
                             }
                         },

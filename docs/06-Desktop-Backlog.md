@@ -368,6 +368,15 @@ Bericht wie D-13.
     „Weitere Ordner“, und zeigt „Bibliothek“ dieselben Fahrten wie vorher (Anzahl vergleichen)? Import von der Karte:
     landet er in „Ungesichtet“ und erscheint danach in der Bibliothek? Zuschnitte bleiben Zuschnitte, auch wenn
     „Clips“ in „Ungesichtet“ liegt?
+60. **Zuschnitt mit eingebettetem GPS (neu):** Einen Ausschnitt einer Fahrt mit GPS schneiden (Haken „GPS-Daten ins
+    Video einbetten“ an). Spielt der Zuschnitt in VLC, mpv und dem Windows-Player ohne Fehler und mit derselben
+    Länge? Zeigt `exiftool -ee -n -GPSLatitude -GPSLongitude -GPSSpeed DATEI` Punkte? Wird er in der Bibliothek ohne
+    `.gps.json` (umbenennen) mit Strecke angezeigt? Danach „Originale in den Papierkorb verschieben“: landen die
+    Quelldateien im Papierkorb des Systems, und nur die aus der Bibliothek? Im Bericht nur ja/nein, keine Koordinaten.
+61. **Sicherungsmarke (vom Nutzer gemeldet):** Bei Fahrten ohne Foto beim Sichern und ohne Auslösezeit soll statt
+    eines Punkts ein oranges Band über den gesicherten Dateien stehen, mit „Zeitpunkt unbekannt“ in der Liste. Wo ist
+    der Punkt noch, obwohl die Kamera den Zeitpunkt nicht kennt? Dazu „Voriger/Nächster Clip“ und die Höhe der
+    Knöpfe in der Steuerleiste (Windows und Linux).
 
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 
