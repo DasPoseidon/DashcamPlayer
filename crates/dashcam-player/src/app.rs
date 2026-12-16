@@ -3368,6 +3368,25 @@ fn begleit_kandidaten(
 
 /// Front-Perspektive (sonst die erste) einer Wiedergabe.
 /// Perspektiven einer Wiedergabe, die im Vergleich außer dem Frontbild laufen sollen.
+/// Vorige und nächste Fahrt zu `aktuell` unter den Fahrten `liste` (Indizes in `fahrten`), nach der Startzeit.
+fn nachbarn(liste: &[usize], fahrten: &[dp_bibliothek::Fahrt], aktuell: usize) -> (Option<usize>, Option<usize>) {
+    let Some(jetzt) = fahrten.get(aktuell).map(|f| (f.start_s, aktuell)) else { return (None, None) };
+    let schluessel = |i: usize| (fahrten[i].start_s, i);
+    let kleiner = |a: (f64, usize), b: (f64, usize)| a.0 < b.0 || (a.0 == b.0 && a.1 < b.1);
+    let mut vorige: Option<usize> = None;
+    let mut naechste: Option<usize> = None;
+    for &i in liste.iter().filter(|&&i| i != aktuell && i < fahrten.len()) {
+        let k = schluessel(i);
+        if kleiner(k, jetzt) && vorige.is_none_or(|v| kleiner(schluessel(v), k)) {
+            vorige = Some(i);
+        }
+        if kleiner(jetzt, k) && naechste.is_none_or(|n| kleiner(k, schluessel(n))) {
+            naechste = Some(i);
+        }
+    }
+    (vorige, naechste)
+}
+
 /// Die Perspektive für „Nur Front“: die Frontkamera, sonst die erste.
 fn vorn_rolle(w: &Wiedergabe) -> Rolle {
     w.perspektiven.iter().map(|p| p.rolle).find(|r| *r == Rolle::Front).unwrap_or(w.perspektiven[0].rolle)
@@ -4623,19 +4642,21 @@ impl eframe::App for App {
             if (runde == 0 && schmal) || (runde == 2 && !schmal) {
                 // ---- unten: Bedienung und Zeitleiste
                 let karte_fuer_namen = self.start.offline_karte.clone().or_else(crate::offline::pfad);
+                // vorige/nächste Fahrt der Liste (nach den Filtern), zeitlich
+                let (vorige, naechste) = nachbarn(&self.liste, &bib.fahrten, w.fahrt);
                 egui::Panel::bottom("unten").show(ui, |ui| {
                     ui.add_space(4.0);
                     ui.horizontal_wrapped(|ui| {
                         // alle so hoch wie „Abspielen“: beim Umbrechen setzt egui frühere, niedrigere Knöpfe an die
                         // Oberkante der Zeile (Bericht 2026-12-16)
                         let hoehe = vec2(0.0, 28.0);
-                        let zurueck = fahrt.clip_sprung(t, false);
                         if ui
-                            .add_enabled(zurueck.is_some(), egui::Button::new(tr.t("Voriger Clip")).min_size(hoehe))
-                            .on_hover_text(tr.t("An den Beginn dieser Aufnahme bzw. der vorigen"))
+                            .add_enabled(vorige.is_some(), egui::Button::new(tr.t("Vorige Fahrt")).min_size(hoehe))
+                            .on_hover_text(tr.t("Die Fahrt davor öffnen (in der Liste, mit den Filtern)"))
                             .clicked()
+                            && let Some(j) = vorige
                         {
-                            sprung = zurueck;
+                            self.zur_stelle = Some((j, 0.0));
                         }
                         if ui
                             .add(egui::Button::new("‹ 1").min_size(hoehe))
@@ -4662,13 +4683,13 @@ impl eframe::App for App {
                         {
                             w.bild(1.0);
                         }
-                        let weiter = fahrt.clip_sprung(t, true);
                         if ui
-                            .add_enabled(weiter.is_some(), egui::Button::new(tr.t("Nächster Clip")).min_size(hoehe))
-                            .on_hover_text(tr.t("An den Beginn der nächsten Aufnahme"))
+                            .add_enabled(naechste.is_some(), egui::Button::new(tr.t("Nächste Fahrt")).min_size(hoehe))
+                            .on_hover_text(tr.t("Die Fahrt danach öffnen (in der Liste, mit den Filtern)"))
                             .clicked()
+                            && let Some(j) = naechste
                         {
-                            sprung = weiter;
+                            self.zur_stelle = Some((j, 0.0));
                         }
                         ui.label(tr.t("Tempo"));
                         egui::ComboBox::from_id_salt("tempo")
@@ -6015,5 +6036,32 @@ mod restzeit_tests {
         assert_eq!(restzeit_text(&tr, 41.0), "noch etwa 45 s");
         assert_eq!(restzeit_text(&tr, 0.4), "noch etwa 5 s");
         assert_eq!(restzeit_text(&tr, 61.0), "noch etwa 2 min");
+    }
+}
+
+#[cfg(test)]
+mod nachbar_tests {
+    use super::nachbarn;
+
+    #[test]
+    fn vorige_und_naechste_fahrt_nach_zeit_und_filter() {
+        let f = |s: f64| dp_bibliothek::Fahrt {
+            start_s: s,
+            dauer_s: 60.0,
+            spuren: Vec::new(),
+            luecken: Vec::new(),
+            gps: Vec::new(),
+            hud: Vec::new(),
+            ereignisse: Vec::new(),
+            zuschnitt: false,
+        };
+        // Reihenfolge in der Bibliothek nicht nach Zeit; Fahrt 3 fällt durch den Filter
+        let fahrten = vec![f(300.0), f(100.0), f(200.0), f(250.0)];
+        let liste = vec![0, 1, 2];
+        assert_eq!(nachbarn(&liste, &fahrten, 2), (Some(1), Some(0)));
+        assert_eq!(nachbarn(&liste, &fahrten, 1), (None, Some(2)));
+        assert_eq!(nachbarn(&liste, &fahrten, 0), (Some(2), None));
+        // aktuelle Fahrt nicht in der Liste (weggefiltert): trotzdem die zeitlichen Nachbarn
+        assert_eq!(nachbarn(&liste, &fahrten, 3), (Some(2), Some(0)));
     }
 }

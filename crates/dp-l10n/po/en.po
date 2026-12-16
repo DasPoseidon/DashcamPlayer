@@ -2679,17 +2679,9 @@ msgstr "about {n} s left"
 msgid "noch etwa {n} min"
 msgstr "about {n} min left"
 
-msgid "Voriger Clip"
-msgstr "Previous clip"
 
-msgid "An den Beginn dieser Aufnahme bzw. der vorigen"
-msgstr "To the start of this recording or the previous one"
 
-msgid "Nächster Clip"
-msgstr "Next clip"
 
-msgid "An den Beginn der nächsten Aufnahme"
-msgstr "To the start of the next recording"
 
 msgid "GPS-Daten ins Video einbetten"
 msgstr "Embed GPS data in the video"
@@ -2732,3 +2724,15 @@ msgstr "Show only the front camera; the other perspectives pause"
 
 msgid "nur Parkaufnahmen"
 msgstr "parking recordings only"
+
+msgid "Vorige Fahrt"
+msgstr "Previous trip"
+
+msgid "Nächste Fahrt"
+msgstr "Next trip"
+
+msgid "Die Fahrt davor öffnen (in der Liste, mit den Filtern)"
+msgstr "Open the trip before (in the list, with the filters)"
+
+msgid "Die Fahrt danach öffnen (in der Liste, mit den Filtern)"
+msgstr "Open the trip after (in the list, with the filters)"

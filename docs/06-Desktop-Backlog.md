@@ -375,7 +375,7 @@ Bericht wie D-13.
     Quelldateien im Papierkorb des Systems, und nur die aus der Bibliothek? Im Bericht nur ja/nein, keine Koordinaten.
 61. **Sicherungsmarke (vom Nutzer gemeldet):** Bei Fahrten ohne Foto beim Sichern und ohne Auslösezeit soll statt
     eines Punkts ein oranges Band über den gesicherten Dateien stehen, mit „Zeitpunkt unbekannt“ in der Liste. Wo ist
-    der Punkt noch, obwohl die Kamera den Zeitpunkt nicht kennt? Dazu „Voriger/Nächster Clip“ und die Höhe der
+    der Punkt noch, obwohl die Kamera den Zeitpunkt nicht kennt? Dazu „Vorige/Nächste Fahrt“ (mit Filter) und die Höhe der
     Knöpfe in der Steuerleiste (Windows und Linux).
 62. **Zuschnitt Front + Heck gleich lang (vom Nutzer gemeldet):** Bei der Kamera mit Schlüsselbildern alle 0,5 s
     vorn und 1 s hinten beide Perspektiven schneiden. Sind beide Ergebnisse gleich lang und beginnen mit demselben
