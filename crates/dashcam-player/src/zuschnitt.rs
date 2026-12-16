@@ -148,6 +148,23 @@ impl Dialog {
         }
     }
 
+    /// Neue In-/Out-Punkte übernehmen, auch bei offenem Fenster (Bericht 2026-12-16: „Schneiden“ nahm sonst den
+    /// alten Ausschnitt). Nicht während geschnitten wird; die Auswahl der Perspektiven bleibt, soweit es sie noch gibt.
+    pub fn bereich_setzen(&mut self, bib: &Bibliothek, fahrt: &Fahrt, von_s: f64, bis_s: f64) {
+        if self.laeuft() || bis_s <= von_s || (von_s == self.von_s && bis_s == self.bis_s) {
+            return;
+        }
+        let plan = zuschnitt::planen(bib, fahrt, von_s, bis_s);
+        let gewaehlt =
+            |r: Rolle| self.plan.iter().zip(&self.auswahl).find(|(s, _)| s.rolle == r).is_none_or(|(_, a)| *a);
+        self.auswahl = plan.iter().map(|s| gewaehlt(s.rolle)).collect();
+        self.plan = plan;
+        self.von_s = von_s;
+        self.bis_s = bis_s;
+        // der Ort hängt am Beginn
+        self.ort = None;
+    }
+
     fn benennung(&mut self, fahrt: &Fahrt) -> Benennung {
         if self.vorlage.contains("{ort}") && self.ort.is_none() {
             self.ort = Some(ort_bei(self.karte.as_deref(), fahrt, self.von_s));
@@ -589,5 +606,50 @@ mod tests {
         let erste = plan[0].teile[0].pfad.file_stem().unwrap().to_string_lossy().into_owned();
         assert!(rx.iter().any(|m| matches!(m, Meldung::Fertig { ref datei, .. } if datei.file_name().unwrap().to_string_lossy() == format!("{erste}_Front.mp4"))));
         std::fs::remove_dir_all(d).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod bereich_tests {
+    use super::*;
+
+    /// Neue In-/Out-Punkte bei offenem Fenster gelten für das nächste „Schneiden“; die abgewählte Perspektive bleibt
+    /// abgewählt.
+    #[test]
+    fn neue_marken_bei_offenem_fenster() {
+        let quelle = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdaten/tesla_h264.mp4");
+        let ordner = std::env::temp_dir().join(format!("dp-zuschnitt-bereich-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&ordner);
+        std::fs::create_dir_all(&ordner).unwrap();
+        // zwei Perspektiven, je zwei aufeinanderfolgende 3-s-Clips
+        for (zeit, rolle) in [("17-42-06", "front"), ("17-42-06", "back"), ("17-42-09", "front"), ("17-42-09", "back")]
+        {
+            std::fs::copy(&quelle, ordner.join(format!("2026-11-28_{zeit}-{rolle}.mp4"))).unwrap();
+        }
+        let bib = dp_bibliothek::einlesen(&ordner, None, &dp_bibliothek::Optionen::default(), &mut |_, _| {});
+        std::fs::remove_dir_all(&ordner).unwrap();
+        let fahrt = &bib.fahrten[0];
+        let vorgaben = Vorgaben {
+            ziel: None,
+            begleitdatei: true,
+            vorlage: zuschnitt::VORLAGE.into(),
+            karte: None,
+            ort_unbekannt: String::new(),
+            perspektiven: BTreeMap::new(),
+        };
+        let mut d = Dialog::neu(&bib, fahrt, 0.5, 2.0, vorgaben);
+        assert!(d.plan.len() > 1, "Demo mit mehreren Perspektiven");
+        d.auswahl[1] = false;
+        let abgewaehlt = d.plan[1].rolle;
+        d.bereich_setzen(&bib, fahrt, 1.5, 4.5);
+        assert_eq!((d.von_s, d.bis_s), (1.5, 4.5));
+        assert!(d.plan.iter().all(|s| s.teile.len() == 2), "jetzt über die Dateigrenze");
+        assert!(d.plan.iter().all(|s| s.teile.iter().all(|t| t.out_s > t.in_s)));
+        let i = d.plan.iter().position(|s| s.rolle == abgewaehlt).unwrap();
+        assert!(!d.auswahl[i]);
+        assert_eq!(d.auswahl.iter().filter(|a| !**a).count(), 1);
+        // ungültig (Out vor In): bleibt beim letzten Ausschnitt
+        d.bereich_setzen(&bib, fahrt, 5.0, 4.0);
+        assert_eq!((d.von_s, d.bis_s), (1.5, 4.5));
     }
 }

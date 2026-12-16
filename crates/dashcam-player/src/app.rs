@@ -4969,6 +4969,9 @@ impl eframe::App for App {
             }
         }
         if let Some(d) = &mut self.zuschnitt {
+            if let (Some(a), Some(b)) = self.marken {
+                d.bereich_setzen(bib, fahrt, a, b);
+            }
             d.zeigen(&ctx, &tr, fahrt, self.ordner.as_deref());
             if !d.offen {
                 let (ziel, begleit) = d.wahl();
