@@ -2711,21 +2711,31 @@ impl App {
             kalender(ui, &tr, monat, &tage, &mut self.filter.tag);
         }
         let karte_gezeigt = self.karte_gezeigt();
-        // Zuschnitte oder ungeschnittene Fahrten (nur, wenn es Zuschnitte gibt bzw. einer der Filter gilt)
-        if b.fahrten.iter().any(|f| f.zuschnitt) || self.filter.nur_zuschnitte || self.filter.nur_ungeschnittene {
-            ui.horizontal(|ui| {
+        // Zuschnitte, ungeschnittene Fahrten, Parkaufnahmen (je nur, wenn es sie gibt bzw. der Filter gilt)
+        let zuschnitte =
+            b.fahrten.iter().any(|f| f.zuschnitt) || self.filter.nur_zuschnitte || self.filter.nur_ungeschnittene;
+        let park = self.filter.nur_parkmodus || b.fahrten.iter().any(dp_bibliothek::filter::hat_parkmodus);
+        if zuschnitte || park {
+            ui.horizontal_wrapped(|ui| {
                 let f = &mut self.filter;
                 let mut wahl = if f.nur_zuschnitte {
                     1
                 } else if f.nur_ungeschnittene {
                     2
+                } else if f.nur_parkmodus {
+                    3
                 } else {
                     0
                 };
                 ui.radio_value(&mut wahl, 0, tr.t("Alle"));
-                ui.radio_value(&mut wahl, 1, tr.t("nur Zuschnitte"));
-                ui.radio_value(&mut wahl, 2, tr.t("nur ungeschnittene"));
-                (f.nur_zuschnitte, f.nur_ungeschnittene) = (wahl == 1, wahl == 2);
+                if zuschnitte {
+                    ui.radio_value(&mut wahl, 1, tr.t("nur Zuschnitte"));
+                    ui.radio_value(&mut wahl, 2, tr.t("nur ungeschnittene"));
+                }
+                if park {
+                    ui.radio_value(&mut wahl, 3, tr.t("nur Parkaufnahmen"));
+                }
+                (f.nur_zuschnitte, f.nur_ungeschnittene, f.nur_parkmodus) = (wahl == 1, wahl == 2, wahl == 3);
             });
         }
         if karte_gezeigt {

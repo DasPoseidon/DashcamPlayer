@@ -27,6 +27,8 @@ pub struct Filter {
     pub nur_zuschnitte: bool,
     /// Nur die ungeschnittenen Fahrten (keine Zuschnitte).
     pub nur_ungeschnittene: bool,
+    /// Nur Fahrten mit Aufnahmen aus dem Parkmodus.
+    pub nur_parkmodus: bool,
     /// Fahrt führt durch diesen Ort.
     pub ort: Option<Ort>,
     /// Fahrt hat einen Punkt in diesem Ausschnitt.
@@ -128,6 +130,11 @@ fn hat_ereignis(f: &Fahrt) -> bool {
     })
 }
 
+/// Hat die Fahrt Aufnahmen aus dem Parkmodus?
+pub fn hat_parkmodus(f: &Fahrt) -> bool {
+    f.ereignisse.iter().any(|e| e.art == FahrtEreignisArt::Parkmodus)
+}
+
 impl Filter {
     /// Filtert irgendetwas?
     pub fn aktiv(&self) -> bool {
@@ -140,6 +147,7 @@ impl Filter {
             && (!self.nur_gesicherte || f.gesichert())
             && (!self.nur_zuschnitte || f.zuschnitt)
             && (!self.nur_ungeschnittene || !f.zuschnitt)
+            && (!self.nur_parkmodus || hat_parkmodus(f))
             && self.ort.as_ref().is_none_or(|o| durch_ort(f, o))
             && self.ausschnitt.is_none_or(|r| im_ausschnitt(f, r))
             && (!self.mit_ereignis || hat_ereignis(f))
@@ -233,6 +241,9 @@ mod tests {
         assert!(!Filter { ausschnitt: Some((52.0, 7.0, 52.1, 7.1)), ..Default::default() }.passt(&f, &[]));
         assert!(Filter { mit_ereignis: true, ..Default::default() }.passt(&f, &[]));
         assert!(!Filter { nur_zuschnitte: true, ..Default::default() }.passt(&f, &[]));
+        let park = Fahrt { ereignisse: vec![crate::FahrtEreignis::neu(0.0, FahrtEreignisArt::Parkmodus)], ..f.clone() };
+        assert!(!Filter { nur_parkmodus: true, ..Default::default() }.passt(&f, &[]));
+        assert!(Filter { nur_parkmodus: true, ..Default::default() }.passt(&park, &[]));
         // Kamera: die Demo hat Testbilder ohne erkannte Kamera
         let mut b = crate::demo();
         let k = |k: &str| Filter { kamera: Some(k.into()), ..Default::default() };

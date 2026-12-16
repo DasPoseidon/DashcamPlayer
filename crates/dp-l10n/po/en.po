@@ -2729,3 +2729,6 @@ msgstr "Front only"
 
 msgid "Nur die Frontkamera zeigen; die übrigen Perspektiven ruhen"
 msgstr "Show only the front camera; the other perspectives pause"
+
+msgid "nur Parkaufnahmen"
+msgstr "parking recordings only"
