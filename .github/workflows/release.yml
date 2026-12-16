@@ -3,8 +3,9 @@ name: Release
 # Portable Ausgaben (docs/07-Release.md):
 #   Linux:   DashcamPlayer-<version>-x86_64.AppImage        (eine Datei, FFmpeg eingebunden)
 #   Windows: DashcamPlayer-<version>-windows-x64-portable.zip (EXE + FFmpeg-DLLs, portabler Betrieb)
-#            DashcamPlayer-<version>-windows-x64.exe          (eine Datei, FFmpeg statisch)
-# Ein Tag „v*“ legt einen Release-Entwurf mit allen drei Dateien an (veröffentlichen von Hand). Änderungen an
+#            DashcamPlayer-<version>-windows-x64.exe          (eine Datei, FFmpeg statisch; dauert lange und wird
+#            vorerst nur auf Wunsch gebaut: „Run workflow“ mit „einzel_exe“)
+# Ein Tag „v*“ legt einen Release-Entwurf mit den gebauten Dateien an (veröffentlichen von Hand). Änderungen an
 # der Paketierung auf anderen Zweigen bauen nur die Dateien (als Artefakte) – zum Prüfen.
 on:
   push:
@@ -16,6 +17,11 @@ on:
       - assets/**
       - crates/dashcam-player/build.rs
   workflow_dispatch:
+    inputs:
+      einzel_exe:
+        description: Auch die Windows-Einzel-EXE bauen (FFmpeg statisch, dauert lange)
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -145,6 +151,7 @@ jobs:
 
   windows-exe:
     name: Windows Einzel-EXE (FFmpeg statisch)
+    if: inputs.einzel_exe
     needs: version
     runs-on: windows-latest
     env:
@@ -190,7 +197,10 @@ jobs:
 
   release:
     name: Release-Entwurf
-    if: startsWith(github.ref, 'refs/tags/v')
+    # die Einzel-EXE darf fehlen (vorerst nur auf Wunsch gebaut)
+    if: >-
+      always() && startsWith(github.ref, 'refs/tags/v') && needs.appimage.result == 'success'
+      && needs.windows-zip.result == 'success' && needs.windows-exe.result != 'failure'
     needs: [version, appimage, windows-zip, windows-exe]
     runs-on: ubuntu-24.04
     permissions:
@@ -205,7 +215,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -la dateien
+          shopt -s nullglob
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft \
             --title "DashcamPlayer ${{ needs.version.outputs.v }}" \
-            --notes "Portable Ausgaben: AppImage (Linux, ab glibc 2.39), ZIP mit EXE und FFmpeg-DLLs sowie eine einzelne EXE (Windows x64). Lizenz AGPL-3.0-or-later; FFmpeg unter LGPL (Quellen: ffmpeg.org)." \
+            --notes "Portable Ausgaben: AppImage (Linux, ab glibc 2.39) und ZIP mit EXE und FFmpeg-DLLs (Windows x64). Lizenz AGPL-3.0-or-later; FFmpeg unter LGPL (Quellen: ffmpeg.org)." \
             dateien/*.AppImage dateien/*.zip dateien/*.exe

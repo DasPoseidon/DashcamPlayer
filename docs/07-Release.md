@@ -8,11 +8,14 @@ Lastenheft L-0.1a. Gebaut von `.github/workflows/release.yml`.
 | `DashcamPlayer-<v>-windows-x64-portable.zip` | `DashcamPlayer.exe` (C-Laufzeit statisch), FFmpeg-DLLs (BtbN, LGPL, höchste Version bis 8.x), `portable.txt`, Lizenzen | Windows 10/11 x64 |
 | `DashcamPlayer-<v>-windows-x64.exe` | eine Datei; FFmpeg und C-Laufzeit statisch (vcpkg `x64-windows-static`, `+crt-static`, Feature `ffmpeg-statisch`) | Windows 10/11 x64 |
 
+Die Einzel-EXE dauert im Bau sehr lange und wird vorerst nur auf Wunsch gebaut: im Workflow „Release“ über
+„Run workflow“ mit dem Haken `einzel_exe`. Ohne sie enthält der Release-Entwurf AppImage und ZIP.
+
 ## Ablauf
 
 1. Version in `Cargo.toml` (`[workspace.package] version`) setzen, committen.
 2. Tag setzen und pushen: `git tag v0.2.0 && git push origin v0.2.0`.
-3. Der Workflow baut alle drei Dateien, startet das AppImage einmal unter Xvfb (Demo, Bildschirmfoto), prüft, dass
+3. Der Workflow baut AppImage und ZIP (die Einzel-EXE nur auf Wunsch, s. o.), startet das AppImage einmal unter Xvfb (Demo, Bildschirmfoto), prüft, dass
    die Einzel-EXE keine FFmpeg-DLL und keine der EXEs die VC-Laufzeit (`VCRUNTIME140.dll`) braucht, und legt einen **Release-Entwurf** an. Veröffentlichen von Hand.
 
 Änderungen an `packaging/`, `assets/` oder dem Workflow auf einem Arbeitszweig bauen die Dateien ebenfalls – nur als
