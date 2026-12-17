@@ -10,6 +10,7 @@ mod demo;
 pub mod export;
 mod fahrt;
 pub mod filter;
+pub mod import_merk;
 pub mod nachsichern;
 pub mod orte;
 mod speicher;
@@ -672,6 +673,7 @@ fn zusammensetzen(
 ) -> Bibliothek {
     melden(Taetigkeit::Zuordnen);
     let mut tesla_events: HashMap<PathBuf, Option<ereignis::TeslaEreignis>> = HashMap::new();
+    let mut merkzettel: HashMap<PathBuf, HashMap<String, Einordnung>> = HashMap::new();
     let mut bib = Bibliothek::default();
     // (Name, Inhalt) → erster Clip damit: eine Kopie derselben Aufnahme behält ihren Namen, bekommt aber oft eine
     // neue Änderungszeit
@@ -701,6 +703,14 @@ fn zusammensetzen(
         }
         let schreibschutz = std::fs::metadata(pfad).map(|m| m.permissions().readonly()).unwrap_or(false);
         let mut einordnung = ereignis::einordnen(pfad, schreibschutz);
+        // Flach importiert: die Einordnung von der Karte steht im Merkzettel des Ordners
+        if einordnung.sicherung == Sicherung::Ungesichert
+            && let Some(ordner) = pfad.parent()
+            && let Some(e) =
+                merkzettel.entry(ordner.to_path_buf()).or_insert_with(|| import_merk::lesen(ordner)).get(name.as_str())
+        {
+            einordnung = e.clone();
+        }
         if einordnung.sicherung == Sicherung::Ungesichert
             && let Some(n) = zuschnitt::Nachsicherung::neben(pfad)
         {

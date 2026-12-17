@@ -2736,3 +2736,24 @@ msgstr "Open the trip before (in the list, with the filters)"
 
 msgid "Die Fahrt danach öffnen (in der Liste, mit den Filtern)"
 msgstr "Open the trip after (in the list, with the filters)"
+
+msgid "GPS-Daten werden ausgelesen und gespeichert"
+msgstr "reading and saving GPS data"
+
+msgid "wird kopiert und geprüft"
+msgstr "copying and verifying"
+
+msgid "Von der Karte löschen …"
+msgstr "Delete from card …"
+
+msgid "Löscht die eben importierten Dateien von der Karte – jede wird vorher mit ihrer Kopie verglichen, und erst nach einer Warnung, die du bestätigen musst."
+msgstr "Deletes the files just imported from the card – each is first compared with its copy, and only after a warning you have to confirm."
+
+msgid "Kopieren: Datei {i} von {n} – {b} / {g}"
+msgstr "Copying: file {i} of {n} – {b} / {g}"
+
+msgid "GPS-Daten speichern: {i} von {n}"
+msgstr "Saving GPS data: {i} of {n}"
+
+msgid "nur die Dateien, ohne Unterordner"
+msgstr "files only, no subfolders"

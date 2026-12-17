@@ -387,6 +387,11 @@ Bericht wie D-13.
     getrennt? Zeigt der letzte Frame jetzt das eigene Bild und nicht das eines anderen Clips?
 65. **„Nur Front“:** Einstellung an, Fahrt öffnen: nur Front sichtbar, CPU-Last wie bei einer Perspektive? Knopf
     „Nur Front“ aus: alle Perspektiven erscheinen und laufen synchron weiter?
+66. **Import flach, löschen, Fortschritt (vom Nutzer gemeldet):** Karte mit gesicherten und Parkaufnahmen in einen
+    leeren Ordner „Ungesichtet“ importieren (Vorgabe „nur die Dateien, ohne Unterordner“). Liegen die Videos direkt im
+    Ordner (Tesla: mit Ereignisordnern)? Zeigt die Bibliothek sie danach als gesichert bzw. Parkmodus? Zeigt der
+    Balken nach dem Kopieren „GPS-Daten speichern: i von n“ mit Dateinamen und endet bei „Fertig“? Nach dem Import
+    „Von der Karte löschen …“: Warnung, danach genau die importierten Dateien weg, Ungesichertes noch da?
 
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 

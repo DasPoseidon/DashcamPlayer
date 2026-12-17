@@ -11,12 +11,42 @@ use std::sync::atomic::{AtomicBool, Ordering};
 const BLOCK: usize = 1 << 20;
 
 /// Stand während des Imports.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Fortschritt {
+    pub schritt: Schritt,
+    /// Datei, die gerade kopiert bzw. ausgelesen wird (Name).
+    pub name: String,
     pub datei: usize,
     pub dateien: usize,
     pub bytes: u64,
     pub bytes_gesamt: u64,
+    /// GPS-Daten ungesicherter Aufnahmen bzw. der 70mai: ausgelesen und als Begleitdatei geschrieben.
+    pub telemetrie: usize,
+    pub telemetrie_gesamt: usize,
+}
+
+/// Was der Import gerade tut.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Schritt {
+    Kopieren,
+    /// GPS-Daten auslesen und als Begleitdatei speichern.
+    Gps,
+    Fertig,
+}
+
+impl Fortschritt {
+    /// Anteil am ganzen Import (0…1). Das Auslesen der GPS-Daten zählt je Aufnahme wie das Kopieren von 20 MB.
+    pub fn anteil(&self) -> f32 {
+        if self.schritt == Schritt::Fertig {
+            return 1.0;
+        }
+        let je_gps = 20u64 << 20;
+        let gesamt = self.bytes_gesamt + self.telemetrie_gesamt as u64 * je_gps;
+        if gesamt == 0 {
+            return 0.0;
+        }
+        (self.bytes + self.telemetrie as u64 * je_gps) as f32 / gesamt as f32
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -43,15 +73,25 @@ pub fn ausfuehren(plan: &Plan, abbrechen: &AtomicBool, fortschritt: &mut dyn FnM
     let mut b = Bericht::default();
     let gesamt = plan.bytes();
     let mut erledigt = 0u64;
+    let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let stand = |schritt, name: String, datei, bytes, telemetrie| Fortschritt {
+        schritt,
+        name,
+        datei,
+        dateien: plan.kopien.len(),
+        bytes,
+        bytes_gesamt: gesamt,
+        telemetrie,
+        telemetrie_gesamt: plan.telemetrie.len(),
+    };
     for (i, k) in plan.kopien.iter().enumerate() {
         if abbrechen.load(Ordering::Relaxed) {
             b.abgebrochen = true;
             break;
         }
         let basis = erledigt;
-        let mut melde = |n: u64| {
-            fortschritt(Fortschritt { datei: i, dateien: plan.kopien.len(), bytes: basis + n, bytes_gesamt: gesamt })
-        };
+        let n_name = name(&k.quelle);
+        let mut melde = |n: u64| fortschritt(stand(Schritt::Kopieren, n_name.clone(), i, basis + n, 0));
         match eine(k, abbrechen, &mut melde) {
             Ok(true) => {
                 b.bytes += k.groesse;
@@ -65,12 +105,26 @@ pub fn ausfuehren(plan: &Plan, abbrechen: &AtomicBool, fortschritt: &mut dyn FnM
         }
         erledigt += k.groesse;
     }
+    // Einordnung flach kopierter Videos merken (nur die, deren Kopie jetzt da ist)
+    let mut merken: std::collections::BTreeMap<&Path, Vec<(String, dc_format::ereignis::Einordnung)>> =
+        std::collections::BTreeMap::new();
+    for (ziel, e) in plan.merken.iter().filter(|(z, _)| z.exists()) {
+        if let Some(o) = ziel.parent() {
+            merken.entry(o).or_default().push((name(ziel), e.clone()));
+        }
+    }
+    for (ordner, eintraege) in merken {
+        if let Err(e) = dp_bibliothek::import_merk::ergaenzen(ordner, &eintraege) {
+            b.fehler.push((ordner.join(dp_bibliothek::import_merk::DATEI), e.to_string()));
+        }
+    }
     // Telemetrie der ungesicherten Aufnahmen (nur lesen von der Karte, Begleitdatei in die Bibliothek)
-    for (quelle, ziel) in &plan.telemetrie {
+    for (j, (quelle, ziel)) in plan.telemetrie.iter().enumerate() {
         if b.abgebrochen || abbrechen.load(Ordering::Relaxed) {
             b.abgebrochen = true;
             break;
         }
+        fortschritt(stand(Schritt::Gps, name(quelle), plan.kopien.len(), erledigt, j));
         let Some(daten) = dp_bibliothek::telemetrie_lesen(quelle) else {
             b.ohne_telemetrie += 1;
             if let (Some(liste), Some(k)) = (&plan.ohne_telemetrie, crate::plan::merk_schluessel(quelle)) {
@@ -92,12 +146,7 @@ pub fn ausfuehren(plan: &Plan, abbrechen: &AtomicBool, fortschritt: &mut dyn FnM
             Err(e) => b.fehler.push((quelle.clone(), format!("Telemetrie: {e}"))),
         }
     }
-    fortschritt(Fortschritt {
-        datei: plan.kopien.len(),
-        dateien: plan.kopien.len(),
-        bytes: erledigt,
-        bytes_gesamt: gesamt,
-    });
+    fortschritt(stand(Schritt::Fertig, String::new(), plan.kopien.len(), erledigt, plan.telemetrie.len()));
     b
 }
 

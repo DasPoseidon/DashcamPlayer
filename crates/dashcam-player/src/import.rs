@@ -3,7 +3,10 @@
 //! gesicherte Videos löschen (L-2.12, erst nach einer Warnung, die bestätigt werden muss) und – wenn in den
 //! Einstellungen erlaubt – Begleitdateien schreiben.
 
-use dp_import::{Bericht, Fortschritt, Karte, KartenBericht, Kartenart, Kopie, Optionen, Plan, Schaetzung, Struktur};
+use dp_import::{
+    Bericht, Fortschritt, Karte, KartenBericht, Kartenart, Kopie, Optionen, Plan, Schaetzung, Schritt as ImportSchritt,
+    Struktur,
+};
 use dp_l10n::Uebersetzer;
 use egui::{Color32, RichText};
 use std::path::{Path, PathBuf};
@@ -591,9 +594,12 @@ impl Dialog {
         let stopp = self.abbrechen.clone();
         std::thread::spawn(move || {
             let mut zuletzt = Instant::now();
+            let mut schritt_vorher = None;
             let b = dp_import::ausfuehren(&plan, &stopp, &mut |f| {
-                if zuletzt.elapsed() > Duration::from_millis(100) {
+                // höchstens zehnmal je Sekunde, aber jeden Wechsel des Schritts (Kopieren → GPS → fertig)
+                if zuletzt.elapsed() > Duration::from_millis(100) || schritt_vorher != Some(f.schritt) {
                     zuletzt = Instant::now();
+                    schritt_vorher = Some(f.schritt);
                     let _ = tx.send(Schritt::Stand(f));
                     ctx.request_repaint();
                 }
@@ -629,6 +635,7 @@ impl Dialog {
         let mut offen = self.offen;
         let laeuft = self.lauf.is_some() || self.schreiben_laeuft();
         let mut starten = false;
+        let mut loeschen_nach_import = None;
         egui::Window::new(tr.t("Speicherkarte"))
             .open(&mut offen)
             .order(egui::Order::Foreground)
@@ -782,13 +789,15 @@ impl Dialog {
                         }
                     });
                 }
-                if let Some(f) = self.stand.filter(|_| laeuft || self.bericht.is_some()) {
-                    let anteil = if f.bytes_gesamt > 0 { f.bytes as f32 / f.bytes_gesamt as f32 } else { 1.0 };
-                    ui.add(egui::ProgressBar::new(anteil).text(format!(
-                        "{} / {}",
-                        tr.groesse(f.bytes),
-                        tr.groesse(f.bytes_gesamt)
-                    )));
+                if let Some(f) = self.stand.as_ref().filter(|_| laeuft || self.bericht.is_some()) {
+                    ui.add(egui::ProgressBar::new(f.anteil()).text(fortschritt_text(tr, f)));
+                    if f.schritt != ImportSchritt::Fertig && !f.name.is_empty() {
+                        let was = match f.schritt {
+                            ImportSchritt::Gps => tr.t("GPS-Daten werden ausgelesen und gespeichert"),
+                            _ => tr.t("wird kopiert und geprüft"),
+                        };
+                        ui.label(RichText::new(format!("{}: {was}", f.name)).weak().small());
+                    }
                 }
                 if let Some(b) = &self.bericht {
                     let farbe = fb(ui, if b.fehler.is_empty() && !b.abgebrochen { GRUEN } else { ORANGE });
@@ -825,6 +834,7 @@ impl Dialog {
                     for (p, e) in b.fehler.iter().take(8) {
                         ui.label(RichText::new(format!("{}: {e}", p.display())).color(fb(ui, ROT)));
                     }
+                    let importierte = self.plan.as_ref().map(|p| importierte(p, b)).unwrap_or_default();
                     ui.horizontal(|ui| {
                         if let Some(z) = &self.ziel
                             && ui.button(tr.t("Bibliothek öffnen")).clicked()
@@ -834,12 +844,26 @@ impl Dialog {
                         if ui.button(tr.t("Erneut prüfen")).clicked() {
                             self.planen(ctx);
                         }
+                        let frei = !laeuft && !matches!(self.schreiben, Some(Schreiben::Rueckfrage(..)));
+                        if !importierte.is_empty()
+                            && ui
+                                .add_enabled(frei, egui::Button::new(tr.t("Von der Karte löschen …")))
+                                .on_hover_text(tr.t(
+                                    "Löscht die eben importierten Dateien von der Karte – jede wird vorher mit ihrer Kopie verglichen, und erst nach einer Warnung, die du bestätigen musst.",
+                                ))
+                                .clicked()
+                        {
+                            loeschen_nach_import = Some(importierte);
+                        }
                     });
                 }
                 self.schreiben_zeigen(ui, tr, laeuft);
             });
         if starten {
             self.importieren(ctx);
+        }
+        if let Some(v) = loeschen_nach_import {
+            self.schreiben = Some(Schreiben::Rueckfrage(v, false));
         }
         if laeuft || starten || self.schreiben_laeuft() {
             offen = true;
@@ -849,8 +873,36 @@ impl Dialog {
     }
 }
 
+/// Was nach dem Import von der Karte gelöscht werden darf: was jetzt kopiert und geprüft ist und was schon in der
+/// Bibliothek lag. Vor dem Löschen vergleicht [`dp_import::leeren`] jede Datei noch einmal mit ihrer Kopie.
+fn importierte(plan: &Plan, b: &Bericht) -> Vec<Kopie> {
+    let kopiert: std::collections::HashSet<&PathBuf> = b.kopiert.iter().collect();
+    plan.kopien.iter().filter(|k| kopiert.contains(&k.ziel)).chain(&plan.schon_da).cloned().collect()
+}
+
+/// Text im Fortschrittsbalken des Imports.
+fn fortschritt_text(tr: &Uebersetzer, f: &Fortschritt) -> String {
+    match f.schritt {
+        ImportSchritt::Kopieren => tr.tf(
+            "Kopieren: Datei {i} von {n} – {b} / {g}",
+            &[
+                ("i", (f.datei + 1).to_string()),
+                ("n", f.dateien.to_string()),
+                ("b", tr.groesse(f.bytes)),
+                ("g", tr.groesse(f.bytes_gesamt)),
+            ],
+        ),
+        ImportSchritt::Gps => tr.tf(
+            "GPS-Daten speichern: {i} von {n}",
+            &[("i", (f.telemetrie + 1).to_string()), ("n", f.telemetrie_gesamt.to_string())],
+        ),
+        ImportSchritt::Fertig => tr.t("Fertig").to_owned(),
+    }
+}
+
 fn struktur_text(tr: &Uebersetzer, s: Struktur) -> String {
     match s {
+        Struktur::Flach => tr.t("nur die Dateien, ohne Unterordner"),
         Struktur::Datum => tr.t("Jahr/Monat/Tag"),
         Struktur::Monat => tr.t("Jahr/Monat"),
         Struktur::WieKarte => tr.t("wie auf der Karte"),

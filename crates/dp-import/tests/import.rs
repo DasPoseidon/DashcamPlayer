@@ -92,7 +92,8 @@ fn nur_gesicherte_kopieren_pruefen_und_karte_unveraendert() {
     tesla(&karte);
     let vorher = abbild(&karte);
 
-    let plan = planen(&karte, &bib, &Optionen::default());
+    let datum = Optionen { struktur: Struktur::Datum, ..Optionen::default() };
+    let plan = planen(&karte, &bib, &datum);
     let ziele: Vec<String> =
         plan.kopien.iter().map(|k| k.ziel.strip_prefix(&bib).unwrap().to_string_lossy().replace('\\', "/")).collect();
     assert_eq!(plan.ungesichert, 3, "zwei Viofo-Clips in Movie/ und Tesla RecentClips");
@@ -128,12 +129,12 @@ fn nur_gesicherte_kopieren_pruefen_und_karte_unveraendert() {
     assert!(abbild(&bib).keys().all(|p| !p.to_string_lossy().ends_with(".teil")));
 
     // Zweiter Lauf: alles schon da
-    let zweit = planen(&karte, &bib, &Optionen::default());
+    let zweit = planen(&karte, &bib, &datum);
     assert!(zweit.kopien.is_empty());
     assert_eq!(zweit.schon_da.len(), 9);
 
     // Alles kopieren: zusätzlich die ungesicherten
-    let alles = planen(&karte, &bib, &Optionen { nur_gesicherte: false, ..Optionen::default() });
+    let alles = planen(&karte, &bib, &Optionen { nur_gesicherte: false, ..datum.clone() });
     assert_eq!(alles.kopien.len(), 3);
     assert_eq!(alles.ungesichert, 0);
 
@@ -334,6 +335,73 @@ fn begleitdateien_auf_die_karte() {
     assert!(std::fs::read_to_string(&geschrieben).unwrap().contains("points"));
     // zweiter Lauf: nur noch das Video ohne Telemetrie
     assert_eq!(ohne_begleitdatei(&karte).len(), 1);
+}
+
+#[test]
+fn flach_mit_merkzettel_ohne_ueberschreiben_und_danach_loeschen() {
+    let o = ordner("flach");
+    let (karte, bib) = (o.0.join("karte"), o.0.join("Ungesichtet"));
+    viofo(&karte);
+    tesla(&karte);
+    // In „Ungesichtet“ liegt schon eine andere Datei mit dem Namen einer gesicherten Aufnahme
+    datei(&bib, "2026_1128_174306_0002R.MP4", 77);
+    let fremd = std::fs::read(bib.join("2026_1128_174306_0002R.MP4")).unwrap();
+
+    let plan = planen(&karte, &bib, &Optionen::default());
+    let ziele: Vec<String> =
+        plan.kopien.iter().map(|k| k.ziel.strip_prefix(&bib).unwrap().to_string_lossy().replace('\\', "/")).collect();
+    for erwartet in [
+        "2026_1128_174306_0002F.MP4",
+        // nicht überschrieben: eigener Name
+        "2026_1128_174306_0002R_2.MP4",
+        "2026_1128_174306_0002F.NMEA",
+        "2026_1128_230000_0003P.MP4",
+        "2026_1128_174400_0004F.JPG",
+        // Tesla behält seine Ordner (event.json je Ereignis)
+        "TeslaCam/SavedClips/2026-11-28_23-59-30/event.json",
+    ] {
+        assert!(ziele.iter().any(|z| z == erwartet), "{erwartet} fehlt in {ziele:#?}");
+    }
+    assert!(!ziele.iter().any(|z| z.contains("DCIM")), "{ziele:#?}");
+    assert_eq!(plan.merken.len(), 3, "RO F/R und Parking: {:?}", plan.merken);
+
+    let mut schritte = Vec::new();
+    let b = ausfuehren(&plan, &AtomicBool::new(false), &mut |f| {
+        if schritte.last() != Some(&f.schritt) {
+            schritte.push(f.schritt);
+        }
+        assert!((0.0..=1.0).contains(&f.anteil()));
+    });
+    assert!(b.fehler.is_empty(), "{:?}", b.fehler);
+    assert_eq!(schritte.first(), Some(&Schritt::Kopieren));
+    assert_eq!(schritte.last(), Some(&Schritt::Fertig));
+    assert_eq!(std::fs::read(bib.join("2026_1128_174306_0002R.MP4")).unwrap(), fremd, "fremde Datei unverändert");
+    assert!(bib.join(dp_bibliothek::import_merk::DATEI).is_file());
+
+    // Die Bibliothek ordnet die flachen Kopien wie auf der Karte ein (die fremde Datei nicht)
+    let lib = dp_bibliothek::einlesen(
+        &bib,
+        None,
+        &dp_bibliothek::Optionen { telemetrie: false, ..Default::default() },
+        &mut |_, _| {},
+    );
+    use dc_format::ereignis::Sicherung;
+    let sicherung = |n: &str| lib.clips.iter().find(|c| c.name == n).map(|c| c.einordnung.sicherung);
+    assert_eq!(sicherung("2026_1128_174306_0002F.MP4"), Some(Sicherung::Gesichert));
+    assert_eq!(sicherung("2026_1128_174306_0002R_2.MP4"), Some(Sicherung::Gesichert));
+    assert_eq!(sicherung("2026_1128_230000_0003P.MP4"), Some(Sicherung::Parkmodus));
+    assert_eq!(sicherung("2026_1128_174306_0002R.MP4"), Some(Sicherung::Ungesichert));
+
+    // Zweiter Lauf: alles schon da, auch unter dem eigenen Namen
+    let zweit = planen(&karte, &bib, &Optionen::default());
+    assert!(zweit.kopien.is_empty(), "{:#?}", zweit.kopien);
+
+    // Nach dem Import: genau das Importierte von der Karte löschen
+    let k = leeren(&karte, &zweit.schon_da, &AtomicBool::new(false), &mut |_, _| {});
+    assert!(k.fehler.is_empty(), "{:?}", k.fehler);
+    assert!(!karte.join("DCIM/Movie/RO/2026_1128_174306_0002R.MP4").exists());
+    assert!(!karte.join("DCIM/Movie/Parking/2026_1128_230000_0003P.MP4").exists());
+    assert!(karte.join("DCIM/Movie/2026_1128_174206_0001F.MP4").exists(), "Ungesichertes bleibt");
 }
 
 /// Testclip ohne eigene Telemetrie: der Novatek-Clip mit unkenntlich gemachten GPS-Blöcken.

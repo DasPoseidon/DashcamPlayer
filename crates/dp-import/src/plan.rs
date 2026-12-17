@@ -1,7 +1,7 @@
 //! Was kopiert wird und wohin.
 
 use crate::ist_video;
-use dc_format::ereignis::{Sicherung, einordnen, ist_foto};
+use dc_format::ereignis::{Einordnung, Sicherung, einordnen, ist_foto};
 use dc_heuristik::aufnahme_zeit;
 use dp_bibliothek::zeit;
 use std::collections::HashSet;
@@ -11,9 +11,13 @@ use std::time::SystemTime;
 /// Ordnerstruktur in der Bibliothek.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Struktur {
+    /// Nur die Dateien, ohne Ordner. Die Einordnung von der Karte (RO, Event, Parking) steht im Merkzettel
+    /// ([`dp_bibliothek::import_merk`]); Tesla-Aufnahmen behalten ihre Ordner, denn `event.json` gehört je
+    /// Ereignisordner dazu.
+    #[default]
+    Flach,
     /// `JJJJ/MM/TT/<Pfad wie auf der Karte>` – der Pfad bleibt, damit die Einordnung (RO, Event, Tesla-Ordner)
     /// auch in der Bibliothek erkannt wird.
-    #[default]
     Datum,
     /// `JJJJ/MM/<Pfad wie auf der Karte>`.
     Monat,
@@ -22,11 +26,12 @@ pub enum Struktur {
 }
 
 impl Struktur {
-    pub const ALLE: [Struktur; 3] = [Struktur::Datum, Struktur::Monat, Struktur::WieKarte];
+    pub const ALLE: [Struktur; 4] = [Struktur::Flach, Struktur::Datum, Struktur::Monat, Struktur::WieKarte];
 
     /// Kurzname (Einstellungen).
     pub fn name(self) -> &'static str {
         match self {
+            Struktur::Flach => "flach",
             Struktur::Datum => "tag",
             Struktur::Monat => "monat",
             Struktur::WieKarte => "karte",
@@ -52,7 +57,7 @@ pub struct Optionen {
 
 impl Default for Optionen {
     fn default() -> Self {
-        Self { nur_gesicherte: true, struktur: Struktur::Datum, telemetrie_ungesichert: true, ohne_telemetrie: None }
+        Self { nur_gesicherte: true, struktur: Struktur::Flach, telemetrie_ungesichert: true, ohne_telemetrie: None }
     }
 }
 
@@ -83,6 +88,9 @@ pub struct Plan {
     pub telemetrie: Vec<(PathBuf, PathBuf)>,
     /// Merkliste für Aufnahmen ohne Telemetrie (siehe [`Optionen::ohne_telemetrie`]).
     pub ohne_telemetrie: Option<PathBuf>,
+    /// Flach kopierte Videos, deren Einordnung sonst verloren ginge: (Ziel, Einordnung auf der Karte) – nach dem
+    /// Kopieren in den Merkzettel ihres Ordners geschrieben.
+    pub merken: Vec<(PathBuf, Einordnung)>,
 }
 
 impl Plan {
@@ -137,6 +145,58 @@ fn tag_ordner(datei: &Path, geaendert: Option<SystemTime>) -> String {
     format!("{j:04}/{m:02}/{t:02}")
 }
 
+/// Ziel einer Datei der Karte (`rel` relativ zur Karte).
+fn ziel_fuer(
+    struktur: Struktur,
+    bibliothek: &Path,
+    datei: &Path,
+    rel: &Path,
+    geaendert: Option<SystemTime>,
+) -> PathBuf {
+    match struktur {
+        Struktur::Flach if ist_tesla(rel) => bibliothek.join(rel),
+        Struktur::Flach => bibliothek.join(rel.file_name().unwrap_or(rel.as_os_str())),
+        Struktur::Datum => bibliothek.join(tag_ordner(datei, geaendert)).join(rel),
+        Struktur::Monat => bibliothek.join(monat(&tag_ordner(datei, geaendert))).join(rel),
+        Struktur::WieKarte => bibliothek.join(rel),
+    }
+}
+
+/// Liegt die Datei unter `TeslaCam`?
+fn ist_tesla(rel: &Path) -> bool {
+    rel.iter().any(|t| t.eq_ignore_ascii_case("TeslaCam"))
+}
+
+/// Ziel ohne eine fremde Datei zu überschreiben: Liegt dort schon eine andere Datei gleichen Namens (oder ist das
+/// Ziel in diesem Plan schon vergeben), wird `_2`, `_3` … angehängt. Liefert das Ziel und ob dort schon dieselbe
+/// Datei liegt.
+fn freies_ziel(
+    ziel: PathBuf,
+    groesse: u64,
+    geaendert: Option<SystemTime>,
+    vergeben: &mut HashSet<PathBuf>,
+) -> (PathBuf, bool) {
+    let (stamm, endung) = (
+        ziel.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
+        ziel.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default(),
+    );
+    let mut kandidat = ziel.clone();
+    for n in 2.. {
+        if !vergeben.contains(&kandidat) {
+            if schon_kopiert(&kandidat, groesse, geaendert) {
+                vergeben.insert(kandidat.clone());
+                return (kandidat, true);
+            }
+            if !kandidat.exists() {
+                vergeben.insert(kandidat.clone());
+                return (kandidat, false);
+            }
+        }
+        kandidat = ziel.with_file_name(format!("{stamm}_{n}{endung}"));
+    }
+    unreachable!()
+}
+
 /// `JJJJ/MM/TT` → `JJJJ/MM`.
 fn monat(tag: &str) -> &str {
     tag.rsplit_once('/').map_or(tag, |(m, _)| m)
@@ -175,6 +235,7 @@ pub fn planen(karte: &Path, bibliothek: &Path, optionen: &Optionen) -> Plan {
         .unwrap_or_default();
     // 1. Videos auswählen
     let mut gewaehlt: Vec<(PathBuf, Sicherung, bool)> = Vec::new();
+    let mut einordnungen: std::collections::HashMap<PathBuf, Einordnung> = std::collections::HashMap::new();
     for p in alle.iter().filter(|p| ist_video(p)) {
         let ro = std::fs::metadata(p).map(|m| m.permissions().readonly()).unwrap_or(false);
         let e = einordnen(p.strip_prefix(karte).unwrap_or(p), ro);
@@ -188,11 +249,7 @@ pub fn planen(karte: &Path, bibliothek: &Path, optionen: &Optionen) -> Plan {
             {
                 let geaendert = std::fs::metadata(p).ok().and_then(|m| m.modified().ok());
                 let rel = p.strip_prefix(karte).unwrap_or(p);
-                let video_ziel = match optionen.struktur {
-                    Struktur::Datum => bibliothek.join(tag_ordner(p, geaendert)).join(rel),
-                    Struktur::Monat => bibliothek.join(monat(&tag_ordner(p, geaendert))).join(rel),
-                    Struktur::WieKarte => bibliothek.join(rel),
-                };
+                let video_ziel = ziel_fuer(optionen.struktur, bibliothek, p, rel, geaendert);
                 let ziel = dc_begleit_pfad(&video_ziel);
                 if !ziel.exists() && !merk_schluessel(p).is_some_and(|k| ohne.contains(&k)) {
                     plan.telemetrie.push((p.clone(), ziel));
@@ -200,6 +257,7 @@ pub fn planen(karte: &Path, bibliothek: &Path, optionen: &Optionen) -> Plan {
             }
         } else {
             gewaehlt.push((p.clone(), s, e.merkmal == "schreibschutz"));
+            einordnungen.insert(p.clone(), e);
         }
     }
     // 2. Beifang: Tesla-Ereignisdateien im selben Ordner, gleichnamige Nicht-Videos, Fotos aus der Zeit gesicherter
@@ -229,6 +287,7 @@ pub fn planen(karte: &Path, bibliothek: &Path, optionen: &Optionen) -> Plan {
         }
     }
     // 3. Ziele
+    let mut vergeben = HashSet::new();
     for (p, video, sicherung, schreibschutz) in gewaehlt
         .into_iter()
         .map(|(p, s, ro)| (p, true, s, ro))
@@ -237,11 +296,21 @@ pub fn planen(karte: &Path, bibliothek: &Path, optionen: &Optionen) -> Plan {
         let Ok(m) = std::fs::metadata(&p) else { continue };
         let geaendert = m.modified().ok();
         let rel = p.strip_prefix(karte).unwrap_or(&p);
-        let ziel = match optionen.struktur {
-            Struktur::Datum => bibliothek.join(tag_ordner(&p, geaendert)).join(rel),
-            Struktur::Monat => bibliothek.join(monat(&tag_ordner(&p, geaendert))).join(rel),
-            Struktur::WieKarte => bibliothek.join(rel),
-        };
+        let (ziel, da) = freies_ziel(
+            ziel_fuer(optionen.struktur, bibliothek, &p, rel, geaendert),
+            m.len(),
+            geaendert,
+            &mut vergeben,
+        );
+        // Ohne die Ordner der Karte ginge die Einordnung verloren: merken, wenn die Kopie allein am Pfad nicht
+        // mehr als gesichert gälte
+        if video
+            && sicherung != Sicherung::Ungesichert
+            && let Some(e) = einordnungen.get(&p)
+            && einordnen(&ziel, schreibschutz).sicherung != e.sicherung
+        {
+            plan.merken.push((ziel.clone(), e.clone()));
+        }
         // 70mai: Die Videos tragen keine Telemetrie, sie steht im Protokoll der Karte – als Begleitdatei mitnehmen
         if video && siebzigmai {
             let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -254,7 +323,7 @@ pub fn planen(karte: &Path, bibliothek: &Path, optionen: &Optionen) -> Plan {
             }
         }
         let k = Kopie { quelle: p, ziel, groesse: m.len(), geaendert, video, sicherung, schreibschutz };
-        if schon_kopiert(&k.ziel, k.groesse, geaendert) {
+        if da {
             plan.schon_da.push(k);
         } else {
             plan.kopien.push(k);

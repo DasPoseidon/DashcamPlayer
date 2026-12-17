@@ -40,8 +40,12 @@ pub struct Einstellungen {
     pub import_nur_gesicherte: bool,
     /// Von ungesicherten Aufnahmen die Telemetrie übernehmen (L-2.3).
     pub import_telemetrie: bool,
-    /// Ordnerstruktur beim Import (L-2.8): `tag`, `monat` oder `karte`.
+    /// Ordnerstruktur beim Import (L-2.8): `flach`, `tag`, `monat` oder `karte`.
     pub import_struktur: String,
+    /// Stand der Vorgabe für `import_struktur`: 0 = noch „tag“ als Vorgabe (vor „flach“). Fehlt er in älteren
+    /// Einstellungen, ist er 0 (nicht der Stand eines neuen Programms).
+    #[serde(default)]
+    pub import_struktur_stand: u32,
     /// Ausdrücklich erlaubt: Begleitdateien (`.gps.json`) neben die Videos auf der Karte schreiben.
     pub karte_begleitdateien_erlaubt: bool,
     /// Kartenkacheln aus dem Internet laden – nur nach Zustimmung (L-0.4).
@@ -202,7 +206,8 @@ impl Default for Einstellungen {
             bibliothek_ordner: None,
             import_nur_gesicherte: true,
             import_telemetrie: true,
-            import_struktur: "tag".into(),
+            import_struktur: "flach".into(),
+            import_struktur_stand: 1,
             karte_begleitdateien_erlaubt: false,
             online_karte: false,
             offline_karte: true,
@@ -293,6 +298,13 @@ impl Einstellungen {
         if self.assistent_stand < 1 && (self.schwellen.bremsen - 0.30).abs() < 1e-9 {
             // Stand 1: starkes Bremsen erst ab 0,35 g (0,30 meldete zu viel)
             self.schwellen.bremsen = 0.35;
+        }
+        if self.import_struktur_stand < 1 {
+            // „flach“ ist neue Vorgabe: Videos liegen ohne Unterordner in „Ungesichtet“
+            if self.import_struktur == "tag" {
+                self.import_struktur = "flach".into();
+            }
+            self.import_struktur_stand = 1;
         }
         self.ordner_uebernehmen();
     }
@@ -391,6 +403,22 @@ mod tests {
         // „archiv“ liegt in „Ungesichtet“ (mit Unterordnern) – nicht doppelt
         assert!(e.weitere_ordner.is_empty());
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn import_wird_flach() {
+        // alte Vorgabe „tag“ → „flach“; selbst gewählte Struktur bleibt; danach nie wieder
+        let mut e: Einstellungen = serde_json::from_str(r#"{"import_struktur":"tag"}"#).unwrap();
+        e.anheben();
+        assert_eq!(e.import_struktur, "flach");
+        let mut e: Einstellungen = serde_json::from_str(r#"{"import_struktur":"monat"}"#).unwrap();
+        e.anheben();
+        assert_eq!(e.import_struktur, "monat");
+        let mut e: Einstellungen =
+            serde_json::from_str(r#"{"import_struktur":"tag","import_struktur_stand":1}"#).unwrap();
+        e.anheben();
+        assert_eq!(e.import_struktur, "tag");
+        assert_eq!(Einstellungen::default().import_struktur, "flach");
     }
 
     #[test]
