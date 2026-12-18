@@ -10,10 +10,10 @@ use crate::wiedergabe::Wiedergabe;
 use crate::zeitleiste::{BLAU, GRUEN, ORANGE, ROT};
 use crate::{Start, import, karte, texte, zeitleiste, zuschnitt};
 use dc_heuristik::Rolle;
+use dc_tempolimit::Limit;
 use dp_bibliothek::vergleich::Lauf;
 use dp_bibliothek::{Bibliothek, HudPunkt, Optionen, Quelle, Speicher, zeit};
 use dp_l10n::{Sprache, Uebersetzer};
-use dp_tempolimit::Limit;
 use egui::{Align2, Color32, FontId, Id, Rect, RichText, pos2, vec2};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -239,7 +239,7 @@ pub struct App {
     /// Tempolimits für alle Fahrten vorab laden (L-11.3): Abruf mit Stand, und wie viele Gebiete schon gespeichert
     /// sind (GPS-Punkte der Bibliothek, gespeichert, alle).
     #[cfg(feature = "online-karte")]
-    limits_vorab: Option<(dp_tempolimit::Abruf, (usize, usize))>,
+    limits_vorab: Option<(dc_tempolimit::Abruf, (usize, usize))>,
     #[cfg(feature = "online-karte")]
     limits_stand: Option<(usize, usize, usize)>,
     /// Im nächsten Bild zu dieser Fahrt und Stelle (s ab Fahrtbeginn) wechseln.
@@ -640,18 +640,18 @@ impl App {
         let mut ende = None;
         while let Ok(m) = a.rx.try_recv() {
             match m {
-                dp_tempolimit::Meldung::Fortschritt(n, g) => *stand = (n, g),
-                dp_tempolimit::Meldung::Fertig(_, 0, _) => {
+                dc_tempolimit::Meldung::Fortschritt(n, g) => *stand = (n, g),
+                dc_tempolimit::Meldung::Fertig(_, 0, _) => {
                     ende = Some(self.tr.t("Tempolimits für alle Fahrten gespeichert").to_owned())
                 }
-                dp_tempolimit::Meldung::Fertig(_, fehlend, _) => {
+                dc_tempolimit::Meldung::Fertig(_, fehlend, _) => {
                     ende = Some(self.tr.tn(
                         "{n} Gebiet konnte nicht geladen werden",
                         "{n} Gebiete konnten nicht geladen werden",
                         fehlend,
                     ))
                 }
-                dp_tempolimit::Meldung::Fehler(e) => ende = Some(e),
+                dc_tempolimit::Meldung::Fehler(e) => ende = Some(e),
             }
         }
         if let Some(m) = ende {
@@ -671,14 +671,14 @@ impl App {
         if !self.einstellungen.tempolimits {
             return;
         }
-        let gps: Vec<dp_bibliothek::GpsPunkt> =
-            b.fahrten.iter().filter(|f| !f.zuschnitt).flat_map(|f| f.gps.iter().copied()).collect();
+        let gps: Vec<dc_tempolimit::GpsPunkt> =
+            b.fahrten.iter().filter(|f| !f.zuschnitt).flat_map(|f| crate::limits::punkte(&f.gps)).collect();
         if gps.is_empty() {
             return;
         }
         // nur neu zählen, wenn sich die Bibliothek geändert hat (sonst je Bild viele Dateizugriffe)
         if self.limits_stand.is_none_or(|(n, _, _)| n != gps.len()) {
-            let (da, alle) = dp_tempolimit::speicherstand(&gps, &speicher);
+            let (da, alle) = dc_tempolimit::speicherstand(&gps, &speicher);
             self.limits_stand = Some((gps.len(), da, alle));
         }
         let Some((_, da, alle)) = self.limits_stand else { return };
@@ -704,7 +704,7 @@ impl App {
                     env!("CARGO_PKG_VERSION"),
                     " (+https://github.com/DasPoseidon/DashcamPlayer)"
                 );
-                let a = dp_tempolimit::Abruf::starten(&gps, Some(speicher), ua, move || ctx.request_repaint());
+                let a = dc_tempolimit::Abruf::starten(&gps, Some(speicher), ua, move || ctx.request_repaint());
                 self.limits_vorab = Some((a, (0, alle)));
             }
         });

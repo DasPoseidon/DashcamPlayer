@@ -1,8 +1,8 @@
 //! Gefahren vs. erlaubt im Player (L-11): Tempolimits für die gewählte Fahrt laden (Netz nur nach Zustimmung,
 //! oder aus einer Datei), der Strecke zuordnen, Überschreitungen finden.
 
+use dc_tempolimit::{Limit, Strasse, Ueberschreitung, aus_overpass, ueberschreitungen, zuordnen};
 use dp_bibliothek::Fahrt;
-use dp_tempolimit::{Limit, Strasse, Ueberschreitung, aus_overpass, ueberschreitungen, zuordnen};
 use std::path::Path;
 
 /// Kürzere Überschreitungen zählen nicht (s) – GPS-Rauschen, kurzes Überholen.
@@ -27,13 +27,14 @@ pub struct Limits {
     pub fahrt_start: f64,
     pub zustand: Zustand,
     #[cfg(feature = "online-karte")]
-    abruf: Option<dp_tempolimit::Abruf>,
+    abruf: Option<dc_tempolimit::Abruf>,
     strassen: Vec<Strasse>,
 }
 
 fn fertig(fahrt: &Fahrt, strassen: &[Strasse], toleranz: f64, fehlend: usize, ohne_antwort: bool) -> Zustand {
-    let limits = zuordnen(&fahrt.gps, strassen);
-    let ueber = ueberschreitungen(&fahrt.gps, &limits, toleranz, MIN_DAUER_S);
+    let gps = punkte(&fahrt.gps);
+    let limits = zuordnen(&gps, strassen);
+    let ueber = ueberschreitungen(&gps, &limits, toleranz, MIN_DAUER_S);
     Zustand::Fertig { limits, ueber, toleranz, fehlend, ohne_antwort }
 }
 
@@ -69,7 +70,7 @@ impl Limits {
         let ctx = ctx.clone();
         let ua =
             concat!("DashcamPlayer/", env!("CARGO_PKG_VERSION"), " (+https://github.com/DasPoseidon/DashcamPlayer)");
-        l.abruf = Some(dp_tempolimit::Abruf::starten(&fahrt.gps, speicher, ua, move || ctx.request_repaint()));
+        l.abruf = Some(dc_tempolimit::Abruf::starten(&punkte(&fahrt.gps), speicher, ua, move || ctx.request_repaint()));
         l
     }
 
@@ -79,12 +80,12 @@ impl Limits {
         if let Some(a) = &self.abruf {
             while let Ok(m) = a.rx.try_recv() {
                 match m {
-                    dp_tempolimit::Meldung::Fortschritt(n, g) => self.zustand = Zustand::Laedt(n, g),
-                    dp_tempolimit::Meldung::Fertig(s, fehlend, ohne_antwort) => {
+                    dc_tempolimit::Meldung::Fortschritt(n, g) => self.zustand = Zustand::Laedt(n, g),
+                    dc_tempolimit::Meldung::Fertig(s, fehlend, ohne_antwort) => {
                         self.zustand = fertig(fahrt, &s, toleranz, fehlend, ohne_antwort);
                         self.strassen = s;
                     }
-                    dp_tempolimit::Meldung::Fehler(e) => self.zustand = Zustand::Fehler(e),
+                    dc_tempolimit::Meldung::Fehler(e) => self.zustand = Zustand::Fehler(e),
                 }
             }
         }
@@ -121,6 +122,11 @@ impl Limits {
         let Zustand::Fertig { limits, .. } = &self.zustand else { return None };
         (!limits.is_empty()).then(|| limits.iter().filter(|l| l.is_some()).count() as f64 / limits.len() as f64)
     }
+}
+
+/// GPS-Punkte der Fahrt für dc-tempolimit (Zeit, Position, Tempo).
+pub fn punkte(gps: &[dp_bibliothek::GpsPunkt]) -> Vec<dc_tempolimit::GpsPunkt> {
+    gps.iter().map(|p| dc_tempolimit::GpsPunkt { t_s: p.t_s, lat: p.lat, lon: p.lon, kmh: p.kmh }).collect()
 }
 
 #[cfg(test)]

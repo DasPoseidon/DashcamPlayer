@@ -971,6 +971,7 @@ dependencies = [
  "dc-heuristik",
  "dc-ocr",
  "dc-spur",
+ "dc-tempolimit",
  "dirs",
  "dp-bibliothek",
  "dp-einsendung",
@@ -979,7 +980,6 @@ dependencies = [
  "dp-kacheln",
  "dp-l10n",
  "dp-schnitt",
- "dp-tempolimit",
  "dp-vektorkarte",
  "dp-wiedergabe",
  "drag",
@@ -1018,7 +1018,7 @@ checksum = "0c87e182de0887fd5361989c677c4e8f5000cd9491d6d563161a8f3a5519fc7f"
 [[package]]
 name = "dc-analyse"
 version = "0.1.0"
-source = "git+https://github.com/DasPoseidon/dashcam-core?rev=4ec2bb4#4ec2bb4e3178341d340eb75acc60f0db67dabec1"
+source = "git+https://github.com/DasPoseidon/dashcam-core?rev=f748f68#f748f68ba96004bb738fc295113c0b02562c6955"
 dependencies = [
  "serde",
 ]
@@ -1026,7 +1026,7 @@ dependencies = [
 [[package]]
 name = "dc-begleit"
 version = "0.1.0"
-source = "git+https://github.com/DasPoseidon/dashcam-core?rev=4ec2bb4#4ec2bb4e3178341d340eb75acc60f0db67dabec1"
+source = "git+https://github.com/DasPoseidon/dashcam-core?rev=f748f68#f748f68ba96004bb738fc295113c0b02562c6955"
 dependencies = [
  "serde",
  "serde_json",
@@ -1035,7 +1035,7 @@ dependencies = [
 [[package]]
 name = "dc-format"
 version = "0.1.0"
-source = "git+https://github.com/DasPoseidon/dashcam-core?rev=4ec2bb4#4ec2bb4e3178341d340eb75acc60f0db67dabec1"
+source = "git+https://github.com/DasPoseidon/dashcam-core?rev=f748f68#f748f68ba96004bb738fc295113c0b02562c6955"
 dependencies = [
  "dc-begleit",
  "dc-io",
@@ -1047,7 +1047,7 @@ dependencies = [
 [[package]]
 name = "dc-heuristik"
 version = "0.1.0"
-source = "git+https://github.com/DasPoseidon/dashcam-core?rev=4ec2bb4#4ec2bb4e3178341d340eb75acc60f0db67dabec1"
+source = "git+https://github.com/DasPoseidon/dashcam-core?rev=f748f68#f748f68ba96004bb738fc295113c0b02562c6955"
 dependencies = [
  "regex",
  "serde",
@@ -1056,12 +1056,12 @@ dependencies = [
 [[package]]
 name = "dc-io"
 version = "0.1.0"
-source = "git+https://github.com/DasPoseidon/dashcam-core?rev=4ec2bb4#4ec2bb4e3178341d340eb75acc60f0db67dabec1"
+source = "git+https://github.com/DasPoseidon/dashcam-core?rev=f748f68#f748f68ba96004bb738fc295113c0b02562c6955"
 
 [[package]]
 name = "dc-mp4"
 version = "0.1.0"
-source = "git+https://github.com/DasPoseidon/dashcam-core?rev=4ec2bb4#4ec2bb4e3178341d340eb75acc60f0db67dabec1"
+source = "git+https://github.com/DasPoseidon/dashcam-core?rev=f748f68#f748f68ba96004bb738fc295113c0b02562c6955"
 dependencies = [
  "dc-io",
 ]
@@ -1069,7 +1069,7 @@ dependencies = [
 [[package]]
 name = "dc-ocr"
 version = "0.1.0"
-source = "git+https://github.com/DasPoseidon/dashcam-core?rev=4ec2bb4#4ec2bb4e3178341d340eb75acc60f0db67dabec1"
+source = "git+https://github.com/DasPoseidon/dashcam-core?rev=f748f68#f748f68ba96004bb738fc295113c0b02562c6955"
 dependencies = [
  "fancy-regex",
  "serde",
@@ -1078,7 +1078,7 @@ dependencies = [
 [[package]]
 name = "dc-schnitt"
 version = "0.1.0"
-source = "git+https://github.com/DasPoseidon/dashcam-core?rev=4ec2bb4#4ec2bb4e3178341d340eb75acc60f0db67dabec1"
+source = "git+https://github.com/DasPoseidon/dashcam-core?rev=f748f68#f748f68ba96004bb738fc295113c0b02562c6955"
 dependencies = [
  "regex",
  "serde",
@@ -1087,11 +1087,20 @@ dependencies = [
 [[package]]
 name = "dc-spur"
 version = "0.1.0"
-source = "git+https://github.com/DasPoseidon/dashcam-core?rev=4ec2bb4#4ec2bb4e3178341d340eb75acc60f0db67dabec1"
+source = "git+https://github.com/DasPoseidon/dashcam-core?rev=f748f68#f748f68ba96004bb738fc295113c0b02562c6955"
 dependencies = [
  "dc-begleit",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "dc-tempolimit"
+version = "0.1.0"
+source = "git+https://github.com/DasPoseidon/dashcam-core?rev=f748f68#f748f68ba96004bb738fc295113c0b02562c6955"
+dependencies = [
+ "serde_json",
+ "ureq",
 ]
 
 [[package]]
@@ -1244,15 +1253,6 @@ version = "0.1.0"
 dependencies = [
  "dc-schnitt",
  "ffmpeg-next",
-]
-
-[[package]]
-name = "dp-tempolimit"
-version = "0.1.0"
-dependencies = [
- "dp-bibliothek",
- "serde_json",
- "ureq",
 ]
 
 [[package]]

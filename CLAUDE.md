@@ -21,7 +21,8 @@ Lizenz AGPL-3.0-or-later, öffentlich. Planung: `docs/00-Ideen.md`, `docs/01-Las
 
 ## Aufbau
 
-- Auswertung der Dateien (MP4, Telemetrie, GPS-Bereinigung, OCR-Text, Ereignisse, Fahrten, Zuschnitt) liegt im
+- Auswertung der Dateien (MP4, Telemetrie, GPS-Bereinigung, OCR-Text, Ereignisse, Fahrten, Zuschnitt) und die
+  Tempolimits aus OpenStreetMap (`dc-tempolimit`, Overpass-Abruf mit Feature `netz`) liegen im
   eigenen Repo **`dashcam-core`** (`dc-*`-Crates), eingebunden als Git-Abhängigkeit mit fester `rev` in
   `Cargo.toml`. Änderungen an der Auswertung gehören dorthin, nicht hierher.
 - `crates/dp-wiedergabe` – Uhr, Dekoder-Schnittstelle, Kette über Dateien, Strom (Dekoder-Thread), FFmpeg-Dekoder
@@ -38,7 +39,6 @@ Lizenz AGPL-3.0-or-later, öffentlich. Planung: `docs/00-Ideen.md`, `docs/01-Las
 - `crates/dp-kacheln` – Kartenkacheln (Web-Mercator, Laden, Zwischenspeicher); Netz nur nach Zustimmung.
 - `crates/dp-vektorkarte` – Offline-Karte: PMTiles lesen/schreiben, MVT dekodieren, mit tiny-skia zeichnen, Gebiet
   (Streifen um Fahrten) aus dem Protomaps-Build per HTTP-Teilabruf übernehmen.
-- `crates/dp-tempolimit` – Tempolimits aus OpenStreetMap (Overpass), Zuordnung zur Spur, Überschreitungen.
 - `crates/dp-einsendung` – Einsendung an Kanäle: Kanalbeschreibung (JSON, `docs/08-Einsendung.md`), Prüfen,
   HTTP-Upload, Historie. Private Kanäle nur als Datei beim Nutzer, nie im Repository.
 - `crates/dp-messung` – Messwerkzeug für Spike S1 (Wiedergabe-Leistung).

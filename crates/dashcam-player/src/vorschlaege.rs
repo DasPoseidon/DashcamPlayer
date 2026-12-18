@@ -66,7 +66,7 @@ pub enum Art {
 pub fn kandidaten(
     fahrt: &Fahrt,
     signale: &Signale,
-    ueber: &[dp_tempolimit::Ueberschreitung],
+    ueber: &[dc_tempolimit::Ueberschreitung],
     ton: &[(f64, TonArt)],
     verworfen: &Verworfen,
     lesezeichen: &[f64],
@@ -155,8 +155,8 @@ mod tests {
         let f = dp_bibliothek::demo().fahrten.remove(0);
         let s = Signale::default();
         let ueber = [
-            dp_tempolimit::Ueberschreitung { von_s: 20.0, bis_s: 30.0, um_kmh: 25.0, limit_kmh: 50.0 },
-            dp_tempolimit::Ueberschreitung { von_s: 40.0, bis_s: 45.0, um_kmh: 8.0, limit_kmh: 50.0 },
+            dc_tempolimit::Ueberschreitung { von_s: 20.0, bis_s: 30.0, um_kmh: 25.0, limit_kmh: 50.0 },
+            dc_tempolimit::Ueberschreitung { von_s: 40.0, bis_s: 45.0, um_kmh: 8.0, limit_kmh: 50.0 },
         ];
         let d = std::env::temp_dir().join(format!("dp-vorschlaege-{}", std::process::id()));
         let mut verworfen = Verworfen::laden(Some(d.join("v.json")));

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/dp-wiedergabe", "crates/dp-schnitt", "crates/dp-export", "crates/dp-import", "crates/dp-kacheln", "crates/dp-tempolimit", "crates/dp-vektorkarte", "crates/dp-einsendung", "crates/dp-messung", "crates/dp-l10n", "crates/dp-bibliothek", "crates/dashcam-player", "crates/dashcam-player-android"]
+members = ["crates/dp-wiedergabe", "crates/dp-schnitt", "crates/dp-export", "crates/dp-import", "crates/dp-kacheln", "crates/dp-vektorkarte", "crates/dp-einsendung", "crates/dp-messung", "crates/dp-l10n", "crates/dp-bibliothek", "crates/dashcam-player", "crates/dashcam-player-android"]
 
 [workspace.package]
 version = "0.1.0"
@@ -14,15 +14,16 @@ publish = false
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 # Gemeinsamer Fachkern – fester Stand, bewusst aktualisieren
-dc-io = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "4ec2bb4" }
-dc-mp4 = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "4ec2bb4" }
-dc-format = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "4ec2bb4" }
-dc-begleit = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "4ec2bb4" }
-dc-spur = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "4ec2bb4" }
-dc-heuristik = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "4ec2bb4" }
-dc-schnitt = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "4ec2bb4" }
-dc-analyse = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "4ec2bb4" }
-dc-ocr = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "4ec2bb4" }
+dc-io = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "f748f68" }
+dc-mp4 = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "f748f68" }
+dc-format = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "f748f68" }
+dc-begleit = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "f748f68" }
+dc-spur = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "f748f68" }
+dc-heuristik = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "f748f68" }
+dc-schnitt = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "f748f68" }
+dc-analyse = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "f748f68" }
+dc-ocr = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "f748f68" }
+dc-tempolimit = { git = "https://github.com/DasPoseidon/dashcam-core", rev = "f748f68" }
 dp-wiedergabe = { path = "crates/dp-wiedergabe" }
 dp-bibliothek = { path = "crates/dp-bibliothek" }
 dp-l10n = { path = "crates/dp-l10n" }
@@ -30,7 +31,6 @@ dp-schnitt = { path = "crates/dp-schnitt" }
 dp-export = { path = "crates/dp-export", default-features = false }
 dp-import = { path = "crates/dp-import" }
 dp-kacheln = { path = "crates/dp-kacheln" }
-dp-tempolimit = { path = "crates/dp-tempolimit" }
 dp-einsendung = { path = "crates/dp-einsendung" }
 dp-vektorkarte = { path = "crates/dp-vektorkarte" }
 

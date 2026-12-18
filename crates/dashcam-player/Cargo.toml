@@ -17,7 +17,7 @@ ton = ["ffmpeg", "dp-wiedergabe/ton"]
 # FFmpeg statisch einbinden – die portable Windows-EXE aus einem Stück (siehe docs/07-Release.md)
 ffmpeg-statisch = ["ffmpeg", "dp-wiedergabe/statisch", "dp-schnitt/statisch", "dp-export/statisch"]
 # Kartenkacheln aus dem Netz laden (Online-Karte)
-online-karte = ["dp-kacheln/netz", "dp-tempolimit/netz", "dp-vektorkarte/netz", "dp-einsendung/netz", "dep:ureq"]
+online-karte = ["dp-kacheln/netz", "dc-tempolimit/netz", "dp-vektorkarte/netz", "dp-einsendung/netz", "dep:ureq"]
 # Texterkennung der Einblendung mit ocrs (reines Rust, Modelle werden nach Zustimmung geladen)
 ocrs = ["dep:ocrs", "dep:rten", "dep:sha2"]
 # Android (NativeActivity) – genutzt von crates/dashcam-player-android
@@ -35,7 +35,7 @@ dp-bibliothek.workspace = true
 dp-l10n.workspace = true
 dp-import.workspace = true
 dp-kacheln = { workspace = true, default-features = false }
-dp-tempolimit = { workspace = true, default-features = false }
+dc-tempolimit.workspace = true
 dp-vektorkarte = { workspace = true, default-features = false }
 dp-einsendung = { workspace = true, default-features = false }
 dp-schnitt = { workspace = true, optional = true }
