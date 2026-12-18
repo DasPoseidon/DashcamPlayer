@@ -122,8 +122,11 @@ pub struct App {
     profil_name: Option<(usize, String)>,
     /// Nach dem Einlesen an diese Stelle springen (Kamerazeit) und In/Out darum setzen (Vorschlag zum Nachsichern).
     sprung_nach_einlesen: Option<f64>,
-    /// Nach dem Einlesen diese Fahrt öffnen (Beginn, Zuschnitt) – nach „Verwerfen“ die nächste.
-    fahrt_nach_einlesen: Option<(f64, bool)>,
+    /// Nach dem Einlesen die Fahrt an dieser Stelle öffnen (Zeit, Zuschnitt), sonst die nächste danach – nach dem
+    /// Papierkorb, der die offene Fahrt betraf.
+    fahrt_nach_einlesen: Option<Stelle>,
+    /// Vom Zuschnitt-Dialog gewünscht: diese Dateien in den Papierkorb, danach dorthin (siehe `fahrt_nach_einlesen`).
+    papierkorb_wunsch: Option<(Vec<PathBuf>, Option<Stelle>)>,
     /// Zuletzt eingelesener Ordner.
     ordner: Option<PathBuf>,
     /// Angezeigt wird die Bibliothek (nicht ein einzelner Ordner oder die Demo).
@@ -357,6 +360,7 @@ impl App {
             profil_name: None,
             sprung_nach_einlesen: None,
             fahrt_nach_einlesen: None,
+            papierkorb_wunsch: None,
             ordner: None,
             ist_bibliothek: false,
             liste: Vec::new(),
@@ -608,12 +612,16 @@ impl App {
             let i = b.fahrten.iter().position(|f| !f.zuschnitt && f.start_s <= z && z <= f.start_s + f.dauer_s)?;
             Some((i, z - b.fahrten[i].start_s, b.fahrten[i].dauer_s))
         });
-        let naechste = self.fahrt_nach_einlesen.take().and_then(|(start, zuschnitt)| {
-            b.fahrten.iter().position(|f| f.start_s == start && f.zuschnitt == zuschnitt)
-        });
+        let danach =
+            self.fahrt_nach_einlesen.take().and_then(|(z, zuschnitt)| fahrt_an_stelle(&b.fahrten, z, zuschnitt));
         self.bibliothek = Some(b);
-        if let Some(i) = naechste {
+        if let Some((i, t)) = danach {
             self.fahrt_waehlen(i, true);
+            if t > 0.0
+                && let Some(w) = &mut self.wiedergabe
+            {
+                w.suchen(t);
+            }
         } else if let Some((i, t, dauer)) = ziel {
             self.fahrt_waehlen(i, true);
             if let Some(w) = &mut self.wiedergabe {
@@ -2204,24 +2212,47 @@ impl App {
                     .map(|(_, p, _)| p)
                     .collect();
                 // danach die nächste Fahrt der Liste öffnen (sonst die vorige)
-                self.fahrt_nach_einlesen = self.wiedergabe.as_ref().zip(self.bibliothek.as_ref()).and_then(|(w, b)| {
-                    let (vorige, naechste) = nachbarn(&self.liste, &b.fahrten, w.fahrt);
-                    naechste.or(vorige).map(|i| (b.fahrten[i].start_s, b.fahrten[i].zuschnitt))
-                });
-                // erst die Wiedergabe schließen: unter Windows lassen sich offene Dateien nicht verschieben
-                self.wiedergabe = None;
-                match crate::ablauf::papierkorb(&wahl) {
-                    Ok(()) => {
-                        self.hinweis =
-                            Some(tr.tn("{n} Datei im Papierkorb.", "{n} Dateien im Papierkorb.", wahl.len()));
-                    }
-                    Err(e) => self.meldung = Some(e),
-                }
-                self.neu_einlesen = true;
+                let danach = self.naechste_fahrt();
+                let _ = self.in_papierkorb(&wahl, danach, true);
             }
             Some(false) => self.verwerfen = None,
             None => {}
         }
+    }
+
+    /// Beginn der nächsten Fahrt der Liste (sonst der vorigen) – für `fahrt_nach_einlesen`.
+    fn naechste_fahrt(&self) -> Option<Stelle> {
+        let (w, b) = self.wiedergabe.as_ref().zip(self.bibliothek.as_ref())?;
+        let (vorige, naechste) = nachbarn(&self.liste, &b.fahrten, w.fahrt);
+        naechste.or(vorige).map(|i| (b.fahrten[i].start_s, b.fahrten[i].zuschnitt))
+    }
+
+    /// Dateien in den Papierkorb; `melden`: das Ergebnis als Hinweis bzw. Fehler zeigen. Gehört eine davon zur offenen Fahrt,
+    /// wird die Wiedergabe vorher geschlossen – unter Windows lassen sich offene Dateien nicht verschieben – und nach
+    /// dem Einlesen `danach` geöffnet.
+    fn in_papierkorb(
+        &mut self,
+        dateien: &[PathBuf],
+        danach: Option<(f64, bool)>,
+        melden: bool,
+    ) -> Result<usize, String> {
+        let offen =
+            self.wiedergabe.as_ref().zip(self.bibliothek.as_ref()).is_some_and(|(w, b)| {
+                crate::ablauf::fahrt_dateien(b, w.fahrt).iter().any(|(_, p)| dateien.contains(p))
+            });
+        if offen {
+            self.fahrt_nach_einlesen = danach;
+            self.wiedergabe = None;
+        }
+        self.neu_einlesen = true;
+        let ergebnis = crate::ablauf::papierkorb(dateien).map(|()| dateien.len());
+        if melden {
+            match &ergebnis {
+                Ok(n) => self.hinweis = Some(self.tr.tn("{n} Datei im Papierkorb.", "{n} Dateien im Papierkorb.", *n)),
+                Err(e) => self.meldung = Some(e.clone()),
+            }
+        }
+        ergebnis
     }
 
     /// Fenster „Ablage“ (Ordner-Ablauf) und seine Wünsche.
@@ -2238,6 +2269,13 @@ impl App {
                     }
                 }
                 crate::ablauf::Aktion::Einlesen => self.neu_einlesen = true,
+                crate::ablauf::Aktion::Papierkorb(dateien) => {
+                    let danach = self.naechste_fahrt();
+                    let ergebnis = self.in_papierkorb(&dateien, danach, false);
+                    if let Some(a) = &mut self.ablauf {
+                        a.papierkorb_fertig(ergebnis, &self.einstellungen, &self.tr);
+                    }
+                }
                 crate::ablauf::Aktion::Ziehen(d) => {
                     #[cfg(any(windows, target_os = "macos"))]
                     if let Some(a) = &mut self.ablauf {
@@ -3492,6 +3530,18 @@ fn begleit_kandidaten(
 /// Front-Perspektive (sonst die erste) einer Wiedergabe.
 /// Perspektiven einer Wiedergabe, die im Vergleich außer dem Frontbild laufen sollen.
 /// Vorige und nächste Fahrt zu `aktuell` unter den Fahrten `liste` (Indizes in `fahrten`), nach der Startzeit.
+/// Stelle in der Bibliothek: Zeit (Unix-Sekunden) und ob in einem Zuschnitt.
+type Stelle = (f64, bool);
+
+/// Die Fahrt (gleicher Art: Zuschnitt oder nicht), die die Zeit `z` enthält, mit der Stelle darin; sonst die erste
+/// danach (Stelle 0).
+fn fahrt_an_stelle(fahrten: &[dp_bibliothek::Fahrt], z: f64, zuschnitt: bool) -> Option<(usize, f64)> {
+    let art = || fahrten.iter().enumerate().filter(move |(_, f)| f.zuschnitt == zuschnitt);
+    art().find(|(_, f)| f.start_s <= z && z <= f.start_s + f.dauer_s).map(|(i, f)| (i, z - f.start_s)).or_else(|| {
+        art().filter(|(_, f)| f.start_s > z).min_by(|a, b| a.1.start_s.total_cmp(&b.1.start_s)).map(|(i, _)| (i, 0.0))
+    })
+}
+
 fn nachbarn(liste: &[usize], fahrten: &[dp_bibliothek::Fahrt], aktuell: usize) -> (Option<usize>, Option<usize>) {
     let Some(jetzt) = fahrten.get(aktuell).map(|f| (f.start_s, aktuell)) else { return (None, None) };
     let schluessel = |i: usize| (fahrten[i].start_s, i);
@@ -4136,6 +4186,9 @@ impl eframe::App for App {
         self.fenster_ort(&ctx);
         self.fenster_ablauf(&ctx, frame);
         self.fenster_verwerfen(&ctx);
+        if let Some((dateien, danach)) = self.papierkorb_wunsch.take() {
+            let _ = self.in_papierkorb(&dateien, danach, true);
+        }
         self.beobachten(&ctx);
         self.begleitdateien_schreiben(&ctx);
         // Kachelquelle (auch: Stil der Offline-Karte, wenn das System zwischen hell und dunkel wechselt)
@@ -5249,6 +5302,12 @@ impl eframe::App for App {
                 d.bereich_setzen(bib, fahrt, a, b);
             }
             d.zeigen(&ctx, &tr, fahrt, self.ordner.as_deref());
+            if let Some(dateien) = d.papierkorb_auftrag.take() {
+                // die Wiedergabe schließt dafür (und mit ihr dieser Dialog); danach weiter hinter dem Ausschnitt
+                let ende = self.marken.1.unwrap_or_else(|| w.zeit());
+                self.papierkorb_wunsch = Some((dateien, Some((fahrt.start_s + ende, fahrt.zuschnitt))));
+                d.offen = false;
+            }
             if !d.offen {
                 let (ziel, begleit, einbetten) = d.wahl();
                 self.einstellungen.zuschnitt_ziel = ziel.map(Path::to_path_buf);
@@ -5257,7 +5316,7 @@ impl eframe::App for App {
                 self.einstellungen.zuschnitt_vorlage = d.vorlage.clone();
                 self.einstellungen.zuschnitt_ohne = d.ohne(&self.einstellungen.zuschnitt_ohne);
                 self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
-                self.neu_einlesen = self.einstellungen.zuschnitte_zeigen || d.weggeworfen;
+                self.neu_einlesen = self.einstellungen.zuschnitte_zeigen;
                 self.zuschnitt = None;
             }
         }
@@ -6289,5 +6348,30 @@ mod nachbar_tests {
         assert_eq!(nachbarn(&liste, &fahrten, 0), (Some(2), None));
         // aktuelle Fahrt nicht in der Liste (weggefiltert): trotzdem die zeitlichen Nachbarn
         assert_eq!(nachbarn(&liste, &fahrten, 3), (Some(2), Some(0)));
+    }
+
+    #[test]
+    fn nach_dem_papierkorb_an_der_stelle_oder_danach() {
+        let f = |s: f64, zuschnitt: bool| dp_bibliothek::Fahrt {
+            start_s: s,
+            dauer_s: 60.0,
+            spuren: Vec::new(),
+            luecken: Vec::new(),
+            gps: Vec::new(),
+            hud: Vec::new(),
+            ereignisse: Vec::new(),
+            zuschnitt,
+        };
+        // der Rest der Fahrt hinter dem Ausschnitt (ab 130) und ein Zuschnitt, der zur selben Zeit beginnt
+        let fahrten = vec![f(400.0, false), f(130.0, true), f(130.0, false), f(300.0, false)];
+        assert_eq!(fahrten_stelle(&fahrten, 150.0, false), Some((2, 20.0)));
+        assert_eq!(fahrten_stelle(&fahrten, 150.0, true), Some((1, 20.0)));
+        // die Stelle liegt in keiner Fahrt mehr: die nächste danach, von vorn
+        assert_eq!(fahrten_stelle(&fahrten, 200.0, false), Some((3, 0.0)));
+        assert_eq!(fahrten_stelle(&fahrten, 500.0, false), None);
+    }
+
+    fn fahrten_stelle(fahrten: &[dp_bibliothek::Fahrt], z: f64, zuschnitt: bool) -> Option<(usize, f64)> {
+        super::fahrt_an_stelle(fahrten, z, zuschnitt)
     }
 }

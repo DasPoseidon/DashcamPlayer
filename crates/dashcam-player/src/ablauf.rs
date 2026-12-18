@@ -18,11 +18,6 @@ use std::time::{Duration, Instant};
 // Dateien
 
 /// Die Datei und ihre Begleitdatei (`.gps.json`), falls vorhanden.
-fn mit_begleitdatei(datei: &Path) -> Vec<PathBuf> {
-    let b = dc_begleit::pfad_fuer(datei);
-    std::iter::once(datei.to_path_buf()).chain(b.is_file().then_some(b)).collect()
-}
-
 /// Dateien eines Ordners (ohne versteckte und ohne Begleitdateien), nach Namen sortiert; `tief`: mit Unterordnern.
 pub fn dateien(ordner: &Path, tief: bool) -> Vec<PathBuf> {
     let mut aus = Vec::new();
@@ -112,17 +107,23 @@ pub fn verschieben(dateien: &[PathBuf], ziel: &Path) -> Result<Vec<PathBuf>, Str
 
 /// Dateien samt Begleitdatei in den Papierkorb des Systems legen.
 pub fn papierkorb(dateien: &[PathBuf]) -> Result<(), String> {
-    let alle: Vec<PathBuf> = dateien.iter().filter(|d| d.exists()).flat_map(|d| mit_begleitdatei(d)).collect();
-    if alle.is_empty() {
-        return Ok(());
-    }
-    #[cfg(not(target_os = "android"))]
-    {
-        trash::delete_all(&alle).map_err(|e| e.to_string())
-    }
-    #[cfg(target_os = "android")]
-    {
-        Err("Kein Papierkorb auf diesem System".into())
+    // unter Windows hält ein eben beendeter Dekoder die Datei evtl. noch kurz offen („in use by another process“):
+    // dann einige Male erneut versuchen, je nur mit dem, was noch da ist
+    let bis = std::time::Instant::now() + std::time::Duration::from_secs(if cfg!(windows) { 4 } else { 0 });
+    loop {
+        let alle: Vec<PathBuf> =
+            dateien.iter().flat_map(|d| [d.clone(), dc_begleit::pfad_fuer(d)]).filter(|d| d.is_file()).collect();
+        if alle.is_empty() {
+            return Ok(());
+        }
+        #[cfg(not(target_os = "android"))]
+        match trash::delete_all(&alle) {
+            Ok(()) => return Ok(()),
+            Err(_) if std::time::Instant::now() < bis => std::thread::sleep(std::time::Duration::from_millis(200)),
+            Err(e) => return Err(e.to_string()),
+        }
+        #[cfg(target_os = "android")]
+        return Err("Kein Papierkorb auf diesem System".into());
     }
 }
 
@@ -181,6 +182,9 @@ pub enum Aktion {
     Einlesen,
     /// Direkt aus dem Fenster ziehen (Windows, macOS – braucht das Fenster des Players).
     Ziehen(Vec<PathBuf>),
+    /// Diese Dateien in den Papierkorb – macht der Player (er schließt vorher die Wiedergabe, wenn sie eine davon
+    /// offen hat) und meldet das Ergebnis mit [`Fenster::papierkorb_fertig`].
+    Papierkorb(Vec<PathBuf>),
 }
 
 pub struct Fenster {
@@ -336,12 +340,16 @@ impl Fenster {
                     let mut antwort = None;
                     rueckfrage_zeigen(ui, tr, r, &mut antwort);
                     match antwort {
-                        Some(true) => {
-                            let r = self.rueckfrage.take().expect("Rückfrage offen");
-                            self.ausfuehren(r, e, tr);
-                            aktionen.push(Aktion::Einlesen);
-                            self.lesen(e);
-                        }
+                        Some(true) => match self.rueckfrage.take().expect("Rückfrage offen") {
+                            Rueckfrage::Papierkorb(d) => aktionen.push(Aktion::Papierkorb(
+                                d.into_iter().filter(|(_, _, g)| *g).map(|(_, p, _)| p).collect(),
+                            )),
+                            r => {
+                                self.ausfuehren(r, e, tr);
+                                aktionen.push(Aktion::Einlesen);
+                                self.lesen(e);
+                            }
+                        },
                         Some(false) => self.rueckfrage = None,
                         None => {}
                     }
@@ -544,6 +552,15 @@ impl Fenster {
         if let Some(p) = zurueck {
             self.rueckfrage = Some(Rueckfrage::Zurueck(vec![p]));
         }
+    }
+
+    /// Ergebnis von [`Aktion::Papierkorb`] zeigen und die Liste neu lesen.
+    pub fn papierkorb_fertig(&mut self, ergebnis: Result<usize, String>, e: &Einstellungen, tr: &Uebersetzer) {
+        self.meldung = Some(match ergebnis {
+            Ok(n) => (tr.tn("{n} Datei im Papierkorb.", "{n} Dateien im Papierkorb.", n), false),
+            Err(t) => (t, true),
+        });
+        self.lesen(e);
     }
 
     fn ausfuehren(&mut self, r: Rueckfrage, e: &Einstellungen, tr: &Uebersetzer) {

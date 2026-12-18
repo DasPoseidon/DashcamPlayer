@@ -95,8 +95,9 @@ pub struct Dialog {
     /// Rückfrage zum Papierkorb offen.
     papierkorb_frage: bool,
     /// Originale liegen im Papierkorb (die Bibliothek muss neu eingelesen werden).
-    pub weggeworfen: bool,
-    papierkorb_fehler: Option<String>,
+    /// Diese Originale in den Papierkorb – macht der Player: Er schließt vorher die Wiedergabe (Windows lässt offene
+    /// Dateien nicht verschieben) und damit auch diesen Dialog.
+    pub papierkorb_auftrag: Option<Vec<PathBuf>>,
 }
 
 /// Was der Dialog aus den Einstellungen übernimmt.
@@ -209,8 +210,7 @@ impl Dialog {
             originale: Vec::new(),
             ergebnisse: Vec::new(),
             papierkorb_frage: false,
-            weggeworfen: false,
-            papierkorb_fehler: None,
+            papierkorb_auftrag: None,
         }
     }
 
@@ -486,12 +486,6 @@ impl Dialog {
     /// Rückfrage.
     fn originale_zeigen(&mut self, ui: &mut egui::Ui, tr: &Uebersetzer) {
         if self.originale.is_empty() || self.lauf.is_some() || self.ergebnisse.is_empty() {
-            if self.weggeworfen {
-                ui.label(
-                    RichText::new(tr.t("Originale im Papierkorb."))
-                        .color(crate::farben::fb(ui, Color32::from_rgb(61, 220, 132))),
-                );
-            }
             return;
         }
         ui.separator();
@@ -522,22 +516,13 @@ impl Dialog {
             ));
             ui.horizontal(|ui| {
                 if ui.button(RichText::new(tr.t("In den Papierkorb")).strong()).clicked() {
-                    match crate::ablauf::papierkorb(&gewaehlt) {
-                        Ok(()) => {
-                            self.weggeworfen = true;
-                            self.originale.clear();
-                        }
-                        Err(e) => self.papierkorb_fehler = Some(e),
-                    }
+                    self.papierkorb_auftrag = Some(gewaehlt.clone());
                     self.papierkorb_frage = false;
                 }
                 if ui.button(tr.t("Abbrechen")).clicked() {
                     self.papierkorb_frage = false;
                 }
             });
-        }
-        if let Some(e) = &self.papierkorb_fehler {
-            ui.label(RichText::new(e).color(crate::farben::fb(ui, Color32::from_rgb(255, 107, 92))));
         }
     }
 

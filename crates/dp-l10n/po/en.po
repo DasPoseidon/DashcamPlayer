@@ -2073,9 +2073,6 @@ msgstr "Append {text}"
 msgid "Den freien Text in den Dateinamen aufnehmen"
 msgstr "Include the free text in the file name"
 
-msgid "Originale im Papierkorb."
-msgstr "Originals moved to the trash."
-
 msgid "In den Papierkorb …"
 msgstr "Move to trash …"
 

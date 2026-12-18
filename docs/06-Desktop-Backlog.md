@@ -400,7 +400,10 @@ Bericht wie D-13.
     „Verwerfen …“ in der Leiste: alle Perspektiven der offenen Aufnahme im Papierkorb, die Liste danach ohne sie –
     unter Windows auch ohne Fehler „Datei wird verwendet“? Öffnet sich danach die nächste Fahrt der Liste (bei der
     letzten die vorige), und erscheint „… Dateien im Papierkorb“ als Hinweis, nicht als Fehler? Eigenes Layout im
-    Menü „Layout“ speichern und löschen.
+    Menü „Layout“ speichern und löschen. **Unter Windows** je zehnmal hintereinander: während der Wiedergabe
+    „Verwerfen …“, nach dem Zuschnitt „Originale in den Papierkorb“ und in der Ablage eine Datei der offenen Fahrt
+    in den Papierkorb – kommt noch „The source is in use by another process“? Nach dem Zuschnitt soll die Fahrt
+    hinter dem Ausschnitt weiterlaufen.
 
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 
