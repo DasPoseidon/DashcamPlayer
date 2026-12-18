@@ -16,7 +16,8 @@ const RAND: f64 = 0.0004;
 /// So viele Zellen höchstens in einer Abfrage.
 const JE_ABFRAGE: usize = 40;
 /// Unterordner des Zwischenspeichers (Zellen dieser Größe; je Zelle eine Overpass-Antwort mit ihren Straßen).
-const ORDNER: &str = "zellen-0.01";
+/// „-2“: seit auch Straßen nur mit dem generischen Limit (`maxspeed:type=DE:rural` u. ä.) abgefragt werden.
+const ORDNER: &str = "zellen-0.01-2";
 /// Zwischengespeicherte Zellen so lange nutzen.
 const MAX_ALTER: Duration = Duration::from_secs(30 * 24 * 3600);
 const DIENST: &str = "https://overpass-api.de/api/interpreter";
@@ -119,7 +120,7 @@ fn abfrage(zellen: &[Zelle]) -> String {
             let (s, w, _, _) = rechteck((lat, lons[i]));
             let (_, _, n, o) = rechteck((lat, lons[j]));
             let bbox = format!("({s:.4},{w:.4},{n:.4},{o:.4})");
-            for k in ["maxspeed", "maxspeed:forward", "maxspeed:backward"] {
+            for k in crate::LIMIT_SCHLUESSEL {
                 teile.push_str(&format!("way[\"highway\"][\"{k}\"]{bbox};"));
             }
             i = j + 1;
@@ -311,7 +312,7 @@ mod tests {
         let q = abfrage(&[(5149, 748), (5149, 749), (5150, 748)]);
         assert!(q.contains("(51.4896,7.4796,51.5004,7.5004)"), "{q}");
         assert!(q.contains("(51.4996,7.4796,51.5104,7.4904)"), "{q}");
-        assert_eq!(q.matches("way[").count(), 6, "{q}");
+        assert_eq!(q.matches("way[").count(), 2 * crate::LIMIT_SCHLUESSEL.len(), "{q}");
         assert!(q.starts_with("[out:json]") && q.ends_with("out tags geom;"));
     }
 

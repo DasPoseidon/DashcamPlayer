@@ -404,6 +404,9 @@ Bericht wie D-13.
     „Verwerfen …“, nach dem Zuschnitt „Originale in den Papierkorb“ und in der Ablage eine Datei der offenen Fahrt
     in den Papierkorb – kommt noch „The source is in use by another process“? Nach dem Zuschnitt soll die Fahrt
     hinter dem Ausschnitt weiterlaufen.
+69. **Generische Tempolimits (vom Nutzer gemeldet):** Eine Fahrt über Landstraßen in Deutschland ohne Schild (nur
+    „100 außerorts“) mit eingeschalteten Tempolimits öffnen: Steht dort jetzt 100 statt nichts? Straßen ganz ohne
+    Angabe in OpenStreetMap bleiben ohne Limit – im Bericht nur die Zahl solcher Stellen, keine Orte.
 
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 

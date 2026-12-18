@@ -36,6 +36,19 @@ impl Limit {
     }
 }
 
+/// OSM-Schlüssel, aus denen ein Limit kommt: das beschilderte (`maxspeed`, je Richtung) und – wo es fehlt – das
+/// generische nach Straßenart (`maxspeed:type`, `source:maxspeed`, `zone:maxspeed`, `zone:traffic`, z. B.
+/// `DE:rural` = 100 außerorts). Viele Landstraßen tragen nur eines davon.
+pub const LIMIT_SCHLUESSEL: [&str; 7] = [
+    "maxspeed",
+    "maxspeed:forward",
+    "maxspeed:backward",
+    "maxspeed:type",
+    "source:maxspeed",
+    "zone:maxspeed",
+    "zone:traffic",
+];
+
 /// OSM-`maxspeed` lesen. Unbekannt (`signals`, `variable`, Unsinn) → `None`.
 pub fn limit_lesen(wert: &str) -> Option<Limit> {
     let w = wert.trim();
@@ -85,7 +98,10 @@ pub fn aus_overpass(json: &str) -> Result<Vec<Strasse>, String> {
         .filter_map(|e| {
             let tags = e.get("tags")?;
             let tag = |k: &str| tags.get(k).and_then(Value::as_str).and_then(limit_lesen);
-            let beide = tag("maxspeed");
+            // beschildert, sonst das generische Limit der Straßenart
+            let beide = tag("maxspeed").or_else(|| {
+                ["maxspeed:type", "source:maxspeed", "zone:maxspeed", "zone:traffic"].into_iter().find_map(tag)
+            });
             let punkte: Vec<(f64, f64)> = e
                 .get("geometry")?
                 .as_array()?
@@ -249,6 +265,29 @@ mod tests {
                 GpsPunkt { t_s: i as f64, lat: 51.0 + f * 0.0001, lon: 7.0 + 0.00005, kmh: Some(kmh), kurs: None }
             })
             .collect()
+    }
+
+    #[test]
+    fn generisches_limit_ohne_maxspeed() {
+        let json = r#"{"elements":[
+          {"type":"way","id":1,"tags":{"highway":"secondary","maxspeed:type":"DE:rural"},
+           "geometry":[{"lat":51.0,"lon":7.0},{"lat":51.01,"lon":7.0}]},
+          {"type":"way","id":2,"tags":{"highway":"tertiary","source:maxspeed":"DE:urban"},
+           "geometry":[{"lat":51.0,"lon":7.0},{"lat":51.0,"lon":7.01}]},
+          {"type":"way","id":3,"tags":{"highway":"unclassified","zone:traffic":"DE:rural"},
+           "geometry":[{"lat":51.0,"lon":7.0},{"lat":51.01,"lon":7.01}]},
+          {"type":"way","id":4,"tags":{"highway":"primary","maxspeed":"70","maxspeed:type":"DE:rural"},
+           "geometry":[{"lat":51.0,"lon":7.0},{"lat":51.01,"lon":6.99}]},
+          {"type":"way","id":5,"tags":{"highway":"primary","source:maxspeed":"sign"},
+           "geometry":[{"lat":51.0,"lon":7.0},{"lat":50.99,"lon":7.0}]}
+        ]}"#;
+        let s = aus_overpass(json).unwrap();
+        let limits: Vec<Option<Limit>> = s.iter().map(|s| s.vor).collect();
+        // das Schild geht vor; „sign“ ohne Wert sagt nichts
+        assert_eq!(
+            limits,
+            vec![Some(Limit::Kmh(100.0)), Some(Limit::Kmh(50.0)), Some(Limit::Kmh(100.0)), Some(Limit::Kmh(70.0))]
+        );
     }
 
     #[test]
