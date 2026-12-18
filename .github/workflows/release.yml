@@ -5,7 +5,8 @@ name: Release
 #   Windows: DashcamPlayer-<version>-windows-x64-portable.zip (EXE + FFmpeg-DLLs, portabler Betrieb)
 #            DashcamPlayer-<version>-windows-x64.exe          (eine Datei, FFmpeg statisch; dauert lange und wird
 #            vorerst nur auf Wunsch gebaut: „Run workflow“ mit „einzel_exe“)
-# Ein Tag „v*“ legt einen Release-Entwurf mit den gebauten Dateien an (veröffentlichen von Hand). Änderungen an
+# Ein Tag „v*“ legt einen Release-Entwurf mit den gebauten Dateien an (veröffentlichen von Hand); gibt es den
+# Release schon (im Webinterface mit neuem Tag angelegt), hängt er nur die Dateien an. Änderungen an
 # der Paketierung auf anderen Zweigen bauen nur die Dateien (als Artefakte) – zum Prüfen.
 on:
   push:
@@ -216,7 +217,13 @@ jobs:
         run: |
           ls -la dateien
           shopt -s nullglob
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft \
-            --title "DashcamPlayer ${{ needs.version.outputs.v }}" \
-            --notes "Portable Ausgaben: AppImage (Linux, ab glibc 2.39) und ZIP mit EXE und FFmpeg-DLLs (Windows x64). Lizenz AGPL-3.0-or-later; FFmpeg unter LGPL (Quellen: ffmpeg.org)." \
-            dateien/*.AppImage dateien/*.zip dateien/*.exe
+          dateien=(dateien/*.AppImage dateien/*.zip dateien/*.exe)
+          # im Webinterface angelegt („Draft a new release“ mit neuem Tag): nur die Dateien anhängen
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber "${dateien[@]}"
+          else
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft \
+              --title "DashcamPlayer ${{ needs.version.outputs.v }}" \
+              --notes "Portable Ausgaben: AppImage (Linux, ab glibc 2.39) und ZIP mit EXE und FFmpeg-DLLs (Windows x64). Lizenz AGPL-3.0-or-later; FFmpeg unter LGPL (Quellen: ffmpeg.org)." \
+              "${dateien[@]}"
+          fi

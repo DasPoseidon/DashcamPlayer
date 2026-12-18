@@ -14,7 +14,10 @@ Die Einzel-EXE dauert im Bau sehr lange und wird vorerst nur auf Wunsch gebaut: 
 ## Ablauf
 
 1. Version in `Cargo.toml` (`[workspace.package] version`) setzen, committen.
-2. Tag setzen und pushen: `git tag v0.2.0 && git push origin v0.2.0`.
+2. Tag setzen und pushen: `git tag v0.2.0 && git push origin v0.2.0`. **Oder im Webinterface:** Releases → „Draft a
+   new release“ → bei „Choose a tag“ `v0.2.0` eintippen und „Create new tag … on publish“ wählen, „Target“ auf den
+   Zweig stellen, „Publish release“. Der neue Tag startet den Workflow; er hängt AppImage und ZIP nach etwa
+   20–30 Minuten an den schon veröffentlichten Release an.
 3. Der Workflow baut AppImage und ZIP (die Einzel-EXE nur auf Wunsch, s. o.), startet das AppImage einmal unter Xvfb (Demo, Bildschirmfoto), prüft, dass
    die Einzel-EXE keine FFmpeg-DLL und keine der EXEs die VC-Laufzeit (`VCRUNTIME140.dll`) braucht, und legt einen **Release-Entwurf** an. Veröffentlichen von Hand.
 
