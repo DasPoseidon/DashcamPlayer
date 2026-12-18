@@ -608,6 +608,11 @@ impl Wiedergabe {
 
     pub fn umschalten(&mut self) {
         let w = self.wand();
+        // Am Ende beginnt „Abspielen“ von vorn: die Ströme gleich mit an den Anfang setzen – sonst stellte nur die
+        // Uhr zurück, der Ton liefe sofort, und das Bild käme erst, wenn die Ströme den Rücksprung bemerken
+        if !self.uhr.laeuft() && self.uhr.am_ende(w) {
+            self.suchen(0.0);
+        }
         self.uhr.umschalten(w);
     }
 
@@ -767,6 +772,28 @@ mod tests {
         assert!(!wartet(&w, std::time::Duration::ZERO), "nach der Frist nicht mehr");
         warten(&mut w, &ctx, 20.0);
         assert!(!wartet(&w, SPRUNG_WARTEN), "Zielbild ist da");
+        ctx.run_ui(egui::RawInput::default(), |_| {}).textures_delta.clear();
+    }
+
+    #[test]
+    fn abspielen_am_ende_setzt_die_stroeme_an_den_anfang() {
+        // Am Ende „Abspielen“: Uhr und Ströme beginnen gemeinsam von vorn – das Bild wartet nicht (Bericht
+        // 2026-12-18: Ton sofort, Bild erst nach etwa 1 s)
+        let bib = dp_bibliothek::demo();
+        let mut w = Wiedergabe::neu(&bib, 0, false, None, Aufloesung::Original);
+        let ctx = egui::Context::default();
+        let ende = w.uhr.ende();
+        w.suchen(ende);
+        warten(&mut w, &ctx, ende);
+        assert!(w.uhr.am_ende(w.wand()));
+        w.umschalten();
+        assert!(w.uhr.laeuft() && w.zeit() < 0.5, "{}", w.zeit());
+        let springt = w.perspektiven.iter().any(|p| p.strom.as_ref().is_ok_and(|s| s.sprung_wartet(SPRUNG_WARTEN)));
+        assert!(springt, "Ströme setzen am Anfang neu an");
+        w.umschalten();
+        let t = w.zeit();
+        warten(&mut w, &ctx, t);
+        assert!(w.perspektiven.iter().all(|p| p.gezeigt < 1.0), "Bild vom Anfang");
         ctx.run_ui(egui::RawInput::default(), |_| {}).textures_delta.clear();
     }
 

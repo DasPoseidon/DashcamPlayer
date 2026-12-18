@@ -2757,3 +2757,6 @@ msgstr "Saving GPS data: {i} of {n}"
 
 msgid "nur die Dateien, ohne Unterordner"
 msgstr "files only, no subfolders"
+
+msgid "Mausrad: Bild für Bild"
+msgstr "Mouse wheel: frame by frame"

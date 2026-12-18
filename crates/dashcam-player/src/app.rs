@@ -1353,6 +1353,7 @@ impl App {
         let meilen = self.einstellungen.meilen;
         let mut sprung = None;
         let mut umschalten = false;
+        let mut bilder = 0;
         let mut leiten: Option<usize> = None;
         let mut start_hier = false;
         let spalten = if zeiten.len() > 2 { 2 } else { zeiten.len() };
@@ -1411,7 +1412,13 @@ impl App {
             ui.horizontal_wrapped(|ui| {
                 // eigene Bedienung – im Vollbild ist die Leiste unten verdeckt
                 let text = if w.uhr.laeuft() { tr.t("Pause") } else { tr.t("Abspielen") };
-                umschalten |= ui.button(text).on_hover_text(tr.t("Leertaste oder Klick ins Bild")).clicked();
+                let abspielen = ui.button(text).on_hover_text(format!(
+                    "{}\n{}",
+                    tr.t("Leertaste oder Klick ins Bild"),
+                    tr.t("Mausrad: Bild für Bild")
+                ));
+                umschalten |= abspielen.clicked();
+                bilder = mausrad_schritte(ui, &abspielen);
                 if eigen {
                     gross_umschalten |= ui.selectable_label(gross, tr.t("Vollbild")).on_hover_text(hinweis).clicked();
                     eigen_umschalten |= ui.button(tr.t("Zurück ins Hauptfenster")).clicked();
@@ -1669,6 +1676,9 @@ impl App {
         }
         if let (Some(t), Some(w)) = (sprung, &mut self.wiedergabe) {
             w.suchen(t);
+        }
+        if let (true, Some(w)) = (bilder != 0, &mut self.wiedergabe) {
+            w.bild(-f64::from(bilder));
         }
         if let (true, Some(w)) = (umschalten, &mut self.wiedergabe) {
             w.umschalten();
@@ -3173,6 +3183,40 @@ fn png_speichern(ziel: &std::path::Path, bild: &egui::ColorImage) -> Result<(), 
     w.write_image_data(bild.as_raw()).map_err(|e| e.to_string())
 }
 
+/// Wählbare Wiedergabe-Tempi.
+const TEMPI: [f64; 6] = [0.25, 0.5, 1.0, 2.0, 4.0, 16.0];
+
+/// Mausrad über `r`: ganze Schritte nach oben (+) bzw. unten (−). Ein Rastschritt eines Mausrads ist einer; das
+/// feine Scrollen eines Touchpads wird gesammelt. Das Scrollen geht dann nicht an die Fläche darunter.
+fn mausrad_schritte(ui: &egui::Ui, r: &egui::Response) -> i32 {
+    /// So viele Punkte Scrollen (Touchpad) sind ein Schritt.
+    const PUNKTE: f32 = 25.0;
+    if !r.hovered() {
+        return 0;
+    }
+    let (zeilen, punkte) = ui.input(|i| {
+        let (mut z, mut p) = (0.0f32, 0.0f32);
+        for e in &i.raw.events {
+            if let egui::Event::MouseWheel { unit, delta, .. } = e {
+                match unit {
+                    egui::MouseWheelUnit::Line | egui::MouseWheelUnit::Page => z += delta.y,
+                    egui::MouseWheelUnit::Point => p += delta.y,
+                }
+            }
+        }
+        (z, p)
+    });
+    if zeilen == 0.0 && punkte == 0.0 {
+        return 0;
+    }
+    ui.input_mut(|i| i.smooth_scroll_delta = egui::Vec2::ZERO);
+    let id = r.id.with("mausrad");
+    let summe: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(0.0) + zeilen * PUNKTE + punkte;
+    let n = (summe / PUNKTE).trunc() as i32;
+    ui.data_mut(|d| d.insert_temp(id, summe - n as f32 * PUNKTE));
+    n
+}
+
 /// Ton an/aus und Lautstärke (L-3); `true`, wenn sich die Einstellung geändert hat.
 fn ton_regler(ui: &mut egui::Ui, tr: &Uebersetzer, w: &mut Wiedergabe, e: &mut Einstellungen) -> bool {
     if !w.ton_moeglich() {
@@ -3182,11 +3226,18 @@ fn ton_regler(ui: &mut egui::Ui, tr: &Uebersetzer, w: &mut Wiedergabe, e: &mut E
     if let Some(f) = w.ton_fehler() {
         hinweis = format!("{hinweis}\n{}: {f}", tr.t("Keine Tonausgabe"));
     }
-    let mut geaendert = ui.toggle_value(&mut e.ton, tr.t("Ton")).on_hover_text(hinweis).changed();
+    let ton_knopf = ui.toggle_value(&mut e.ton, tr.t("Ton")).on_hover_text(hinweis);
+    let mut geaendert = ton_knopf.changed();
     let r = ui
         .add_enabled(e.ton, egui::Slider::new(&mut e.lautstaerke, 0.0..=1.0).show_value(false))
         .on_hover_text(tr.t("Lautstärke"));
     geaendert |= r.drag_stopped() || (r.changed() && !r.dragged());
+    // Mausrad über dem Ton bzw. der Lautstärke: in Schritten von 5 %
+    let n = mausrad_schritte(ui, &r.union(ton_knopf));
+    if n != 0 && e.ton {
+        e.lautstaerke = ((e.lautstaerke + n as f32 * 0.05) * 20.0).round().clamp(0.0, 20.0) / 20.0;
+        geaendert = true;
+    }
     // Perspektive mit Ton (L-3.7), nur wenn es eine Wahl gibt
     let (rollen, wahl) = w.ton_rollen();
     if rollen.len() > 1 && e.ton {
@@ -4673,8 +4724,14 @@ impl eframe::App for App {
                         )
                         .fill(BLAU)
                         .min_size(vec2(96.0, 28.0));
-                        if ui.add(knopf).clicked() {
+                        let abspielen = ui.add(knopf).on_hover_text(tr.t("Mausrad: Bild für Bild"));
+                        if abspielen.clicked() {
                             w.umschalten();
+                        }
+                        // Mausrad über „Abspielen“: Bild für Bild (nach unten vor, nach oben zurück)
+                        let n = mausrad_schritte(ui, &abspielen);
+                        if n != 0 {
+                            w.bild(-f64::from(n));
                         }
                         if ui
                             .add(egui::Button::new("1 ›").min_size(hoehe))
@@ -4692,10 +4749,10 @@ impl eframe::App for App {
                             self.zur_stelle = Some((j, 0.0));
                         }
                         ui.label(tr.t("Tempo"));
-                        egui::ComboBox::from_id_salt("tempo")
+                        let tempo_wahl = egui::ComboBox::from_id_salt("tempo")
                             .selected_text(format!("{}×", tr.zahl(self.tempo, if self.tempo < 1.0 { 2 } else { 0 })))
                             .show_ui(ui, |ui| {
-                                for x in [0.25, 0.5, 1.0, 2.0, 4.0, 16.0] {
+                                for x in TEMPI {
                                     if ui
                                         .selectable_label(
                                             self.tempo == x,
@@ -4708,6 +4765,14 @@ impl eframe::App for App {
                                     }
                                 }
                             });
+                        // Mausrad über dem Tempo: eine Stufe schneller bzw. langsamer
+                        let n = mausrad_schritte(ui, &tempo_wahl.response);
+                        if n != 0 {
+                            let jetzt = TEMPI.iter().position(|&x| x >= self.tempo).unwrap_or(TEMPI.len() - 1);
+                            let x = TEMPI[(jetzt as i32 + n).clamp(0, TEMPI.len() as i32 - 1) as usize];
+                            self.tempo = x;
+                            w.tempo(x);
+                        }
                         if ton_regler(ui, &tr, w, &mut self.einstellungen) {
                             self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
                         }
@@ -6036,6 +6101,55 @@ mod restzeit_tests {
         assert_eq!(restzeit_text(&tr, 41.0), "noch etwa 45 s");
         assert_eq!(restzeit_text(&tr, 0.4), "noch etwa 5 s");
         assert_eq!(restzeit_text(&tr, 61.0), "noch etwa 2 min");
+    }
+}
+
+#[cfg(test)]
+mod mausrad_tests {
+    use super::mausrad_schritte;
+
+    /// Ein Bild mit einem Knopf, über dem die Maus steht; liefert die Schritte des Mausrads.
+    fn bild(ctx: &egui::Context, ereignisse: Vec<egui::Event>) -> i32 {
+        let mut n = 0;
+        let mut eingabe = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 300.0))),
+            ..Default::default()
+        };
+        eingabe.events.push(egui::Event::PointerMoved(egui::pos2(30.0, 15.0)));
+        eingabe.events.extend(ereignisse);
+        ctx.run_ui(eingabe, |ui| {
+            let r = ui.button("Abspielen");
+            n = mausrad_schritte(ui, &r);
+        })
+        .textures_delta
+        .clear();
+        n
+    }
+
+    fn rad(unit: egui::MouseWheelUnit, y: f32) -> egui::Event {
+        egui::Event::MouseWheel {
+            unit,
+            delta: egui::vec2(0.0, y),
+            modifiers: egui::Modifiers::NONE,
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+        }
+    }
+
+    #[test]
+    fn rastschritte_und_touchpad() {
+        let ctx = egui::Context::default();
+        bild(&ctx, Vec::new());
+        // Mausrad: je Rastschritt einer, oben +, unten −
+        assert_eq!(bild(&ctx, vec![rad(egui::MouseWheelUnit::Line, 1.0)]), 1);
+        assert_eq!(bild(&ctx, vec![rad(egui::MouseWheelUnit::Line, -3.0)]), -3);
+        // Touchpad: kleine Beträge sammeln sich zu einem Schritt
+        let mut summe = 0;
+        for _ in 0..10 {
+            summe += bild(&ctx, vec![rad(egui::MouseWheelUnit::Point, -5.0)]);
+        }
+        assert_eq!(summe, -2);
+        assert_eq!(bild(&ctx, Vec::new()), 0);
     }
 }
 
