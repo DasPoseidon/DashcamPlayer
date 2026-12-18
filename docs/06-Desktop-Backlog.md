@@ -398,7 +398,9 @@ Bericht wie D-13.
 68. **Papierkorb (vom Nutzer gemeldet):** Front und Heck einer Aufnahme in „Ungesichtet“, nur die Front schneiden:
     Bietet „Originale in den Papierkorb verschieben“ auch die Heck-Datei an (vorgewählt, „nicht geschnitten“)?
     „Verwerfen …“ in der Leiste: alle Perspektiven der offenen Aufnahme im Papierkorb, die Liste danach ohne sie –
-    unter Windows auch ohne Fehler „Datei wird verwendet“? Eigenes Layout im Menü „Layout“ speichern und löschen.
+    unter Windows auch ohne Fehler „Datei wird verwendet“? Öffnet sich danach die nächste Fahrt der Liste (bei der
+    letzten die vorige), und erscheint „… Dateien im Papierkorb“ als Hinweis, nicht als Fehler? Eigenes Layout im
+    Menü „Layout“ speichern und löschen.
 
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 

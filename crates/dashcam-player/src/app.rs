@@ -122,6 +122,8 @@ pub struct App {
     profil_name: Option<(usize, String)>,
     /// Nach dem Einlesen an diese Stelle springen (Kamerazeit) und In/Out darum setzen (Vorschlag zum Nachsichern).
     sprung_nach_einlesen: Option<f64>,
+    /// Nach dem Einlesen diese Fahrt öffnen (Beginn, Zuschnitt) – nach „Verwerfen“ die nächste.
+    fahrt_nach_einlesen: Option<(f64, bool)>,
     /// Zuletzt eingelesener Ordner.
     ordner: Option<PathBuf>,
     /// Angezeigt wird die Bibliothek (nicht ein einzelner Ordner oder die Demo).
@@ -354,6 +356,7 @@ impl App {
             profile_offen: start.fenster.as_deref() == Some("profile"),
             profil_name: None,
             sprung_nach_einlesen: None,
+            fahrt_nach_einlesen: None,
             ordner: None,
             ist_bibliothek: false,
             liste: Vec::new(),
@@ -605,8 +608,13 @@ impl App {
             let i = b.fahrten.iter().position(|f| !f.zuschnitt && f.start_s <= z && z <= f.start_s + f.dauer_s)?;
             Some((i, z - b.fahrten[i].start_s, b.fahrten[i].dauer_s))
         });
+        let naechste = self.fahrt_nach_einlesen.take().and_then(|(start, zuschnitt)| {
+            b.fahrten.iter().position(|f| f.start_s == start && f.zuschnitt == zuschnitt)
+        });
         self.bibliothek = Some(b);
-        if let Some((i, t, dauer)) = ziel {
+        if let Some(i) = naechste {
+            self.fahrt_waehlen(i, true);
+        } else if let Some((i, t, dauer)) = ziel {
             self.fahrt_waehlen(i, true);
             if let Some(w) = &mut self.wiedergabe {
                 w.suchen((t - 10.0).max(0.0));
@@ -2195,12 +2203,20 @@ impl App {
                     .filter(|(_, _, g)| *g)
                     .map(|(_, p, _)| p)
                     .collect();
+                // danach die nächste Fahrt der Liste öffnen (sonst die vorige)
+                self.fahrt_nach_einlesen = self.wiedergabe.as_ref().zip(self.bibliothek.as_ref()).and_then(|(w, b)| {
+                    let (vorige, naechste) = nachbarn(&self.liste, &b.fahrten, w.fahrt);
+                    naechste.or(vorige).map(|i| (b.fahrten[i].start_s, b.fahrten[i].zuschnitt))
+                });
                 // erst die Wiedergabe schließen: unter Windows lassen sich offene Dateien nicht verschieben
                 self.wiedergabe = None;
-                self.meldung = Some(match crate::ablauf::papierkorb(&wahl) {
-                    Ok(()) => tr.tn("{n} Datei im Papierkorb.", "{n} Dateien im Papierkorb.", wahl.len()),
-                    Err(e) => e,
-                });
+                match crate::ablauf::papierkorb(&wahl) {
+                    Ok(()) => {
+                        self.hinweis =
+                            Some(tr.tn("{n} Datei im Papierkorb.", "{n} Dateien im Papierkorb.", wahl.len()));
+                    }
+                    Err(e) => self.meldung = Some(e),
+                }
                 self.neu_einlesen = true;
             }
             Some(false) => self.verwerfen = None,
