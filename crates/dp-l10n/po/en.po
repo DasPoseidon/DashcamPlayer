@@ -2767,3 +2767,6 @@ msgstr "Only for recordings in the library (not on the card)."
 
 msgid "nicht geschnitten"
 msgstr "not cut"
+
+msgid "Die Auswahl gilt auch für den nächsten Zuschnitt."
+msgstr "The selection also applies to the next cut."

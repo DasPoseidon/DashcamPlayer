@@ -834,6 +834,7 @@ impl App {
                     karte: self.offline_pfad(),
                     ort_unbekannt: self.einstellungen.ort_unbekannt.clone(),
                     perspektiven: self.einstellungen.perspektiven.clone(),
+                    ohne: self.einstellungen.zuschnitt_ohne.clone(),
                 },
             ));
         }
@@ -5023,6 +5024,7 @@ impl eframe::App for App {
                                     karte: karte_fuer_namen.clone(),
                                     ort_unbekannt: self.einstellungen.ort_unbekannt.clone(),
                                     perspektiven: self.einstellungen.perspektiven.clone(),
+                                    ohne: self.einstellungen.zuschnitt_ohne.clone(),
                                 },
                             );
                             self.zuschnitt = Some(d);
@@ -5237,6 +5239,7 @@ impl eframe::App for App {
                 self.einstellungen.zuschnitt_begleitdatei = begleit;
                 self.einstellungen.zuschnitt_gps_einbetten = einbetten;
                 self.einstellungen.zuschnitt_vorlage = d.vorlage.clone();
+                self.einstellungen.zuschnitt_ohne = d.ohne(&self.einstellungen.zuschnitt_ohne);
                 self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
                 self.neu_einlesen = self.einstellungen.zuschnitte_zeigen || d.weggeworfen;
                 self.zuschnitt = None;

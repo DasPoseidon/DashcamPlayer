@@ -113,6 +113,8 @@ pub struct Vorgaben {
     /// Statt eines unbekannten Orts.
     pub ort_unbekannt: String,
     pub perspektiven: BTreeMap<String, String>,
+    /// Beim letzten Zuschnitt abgewählte Perspektiven (Rollen-Namen): bleiben abgewählt.
+    pub ohne: Vec<String>,
 }
 
 /// Wohin und wie geschrieben wird.
@@ -168,14 +170,28 @@ fn ort_bei(karte: Option<&Path>, fahrt: &Fahrt, von_s: f64, bis_s: f64) -> Optio
 
 impl Dialog {
     pub fn neu(bib: &Bibliothek, fahrt: &Fahrt, von_s: f64, bis_s: f64, vorgaben: Vorgaben) -> Self {
-        let Vorgaben { ziel, begleitdatei, gps_einbetten, bibliothek, vorlage, karte, ort_unbekannt, perspektiven } =
-            vorgaben;
+        let Vorgaben {
+            ziel,
+            begleitdatei,
+            gps_einbetten,
+            bibliothek,
+            vorlage,
+            karte,
+            ort_unbekannt,
+            perspektiven,
+            ohne,
+        } = vorgaben;
         let plan = zuschnitt::planen(bib, fahrt, von_s, bis_s);
+        // letzte Auswahl übernehmen – bliebe so nichts übrig, alle
+        let mut auswahl: Vec<bool> = plan.iter().map(|s| !ohne.iter().any(|r| r == s.rolle.name())).collect();
+        if !auswahl.iter().any(|a| *a) {
+            auswahl.fill(true);
+        }
         Self {
             offen: true,
             von_s,
             bis_s,
-            auswahl: vec![true; plan.len()],
+            auswahl,
             plan,
             ziel,
             begleitdatei,
@@ -234,6 +250,15 @@ impl Dialog {
     /// Zielordner, Begleitdatei- und Einbetten-Wahl – zum Merken in den Einstellungen.
     pub fn wahl(&self) -> (Option<&Path>, bool, bool) {
         (self.ziel.as_deref(), self.begleitdatei, self.gps_einbetten)
+    }
+
+    /// Abgewählte Perspektiven für den nächsten Zuschnitt: die bisherigen `ohne` für Perspektiven, die es hier nicht
+    /// gab, und die hier abgewählten.
+    pub fn ohne(&self, bisher: &[String]) -> Vec<String> {
+        let hier = |r: &str| self.plan.iter().any(|s| s.rolle.name() == r);
+        let mut aus: Vec<String> = bisher.iter().filter(|r| !hier(r)).cloned().collect();
+        aus.extend(self.plan.iter().zip(&self.auswahl).filter(|(_, a)| !**a).map(|(s, _)| s.rolle.name().to_owned()));
+        aus
     }
 
     fn pruefen(&mut self) {
@@ -320,7 +345,8 @@ impl Dialog {
                     if s.luecke {
                         text.push_str(&format!(" · {}", tr.t("mit Lücke")));
                     }
-                    ui.add_enabled(self.lauf.is_none(), egui::Checkbox::new(an, text));
+                    ui.add_enabled(self.lauf.is_none(), egui::Checkbox::new(an, text))
+                        .on_hover_text(tr.t("Die Auswahl gilt auch für den nächsten Zuschnitt."));
                 }
                 ui.add_space(6.0);
                 ui.label(RichText::new(tr.t("Zielordner")).strong());
@@ -828,7 +854,7 @@ mod bereich_tests {
         let bib = dp_bibliothek::einlesen(&ordner, None, &dp_bibliothek::Optionen::default(), &mut |_, _| {});
         std::fs::remove_dir_all(&ordner).unwrap();
         let fahrt = &bib.fahrten[0];
-        let vorgaben = Vorgaben {
+        let vorgaben_neu = || Vorgaben {
             ziel: None,
             begleitdatei: true,
             gps_einbetten: true,
@@ -837,8 +863,9 @@ mod bereich_tests {
             karte: None,
             ort_unbekannt: String::new(),
             perspektiven: BTreeMap::new(),
+            ohne: Vec::new(),
         };
-        let mut d = Dialog::neu(&bib, fahrt, 0.5, 2.0, vorgaben);
+        let mut d = Dialog::neu(&bib, fahrt, 0.5, 2.0, vorgaben_neu());
         assert!(d.plan.len() > 1, "Demo mit mehreren Perspektiven");
         d.auswahl[1] = false;
         let abgewaehlt = d.plan[1].rolle;
@@ -852,5 +879,16 @@ mod bereich_tests {
         // ungültig (Out vor In): bleibt beim letzten Ausschnitt
         d.bereich_setzen(&bib, fahrt, 5.0, 4.0);
         assert_eq!((d.von_s, d.bis_s), (1.5, 4.5));
+        // die Auswahl gilt beim nächsten Zuschnitt (eine früher abgewählte Perspektive, die es hier nicht gibt,
+        // bleibt gemerkt)
+        let ohne = d.ohne(&["Links".to_owned(), abgewaehlt.name().to_owned()]);
+        assert_eq!(ohne, vec!["Links".to_owned(), abgewaehlt.name().to_owned()]);
+        let naechster = Dialog::neu(&bib, fahrt, 0.5, 2.0, Vorgaben { ohne: ohne.clone(), ..vorgaben_neu() });
+        let i = naechster.plan.iter().position(|s| s.rolle == abgewaehlt).unwrap();
+        assert!(!naechster.auswahl[i] && naechster.auswahl.iter().filter(|a| **a).count() == naechster.plan.len() - 1);
+        // alles abgewählt: dann doch alle
+        let rollen: Vec<String> = d.plan.iter().map(|s| s.rolle.name().to_owned()).collect();
+        let alle = Dialog::neu(&bib, fahrt, 0.5, 2.0, Vorgaben { ohne: rollen, ..vorgaben_neu() });
+        assert!(alle.auswahl.iter().all(|a| *a));
     }
 }

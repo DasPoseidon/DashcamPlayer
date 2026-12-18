@@ -31,6 +31,8 @@ pub struct Einstellungen {
     pub zuschnitt_gps_einbetten: bool,
     /// Vorlage für die Dateinamen von Zuschnitten (L-13.4), z. B. `{datum}_{ort}_{perspektive}`.
     pub zuschnitt_vorlage: String,
+    /// Beim letzten Zuschnitt abgewählte Perspektiven (Rollen-Namen) – beim nächsten wieder abgewählt.
+    pub zuschnitt_ohne: Vec<String>,
     /// Steht im Dateinamen statt eines unbekannten Orts (`{ort}`); leer: der Platzhalter fällt weg.
     pub ort_unbekannt: String,
     /// Früher: Ziel des Imports (jetzt immer „Ungesichtet“); nur noch gelesen, um es zu übernehmen.
@@ -201,6 +203,7 @@ impl Default for Einstellungen {
             zuschnitt_begleitdatei: true,
             zuschnitt_gps_einbetten: true,
             zuschnitt_vorlage: dp_bibliothek::zuschnitt::VORLAGE.to_owned(),
+            zuschnitt_ohne: Vec::new(),
             ort_unbekannt: dp_bibliothek::zuschnitt::ORT_UNBEKANNT.to_owned(),
             zuschnitte_zeigen: true,
             bibliothek_ordner: None,
