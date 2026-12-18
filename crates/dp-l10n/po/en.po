@@ -1208,8 +1208,6 @@ msgstr "place unknown – needs GPS and the offline map"
 msgid "Eigenes Layout"
 msgstr "Custom layout"
 
-msgid "Speichern …"
-msgstr "Save …"
 
 msgid "Name des Layouts"
 msgstr "Layout name"
@@ -2760,3 +2758,12 @@ msgstr "files only, no subfolders"
 
 msgid "Mausrad: Bild für Bild"
 msgstr "Mouse wheel: frame by frame"
+
+msgid "Die ganze Aufnahme mit allen Perspektiven in den Papierkorb – mit Rückfrage"
+msgstr "Move the whole recording with all perspectives to the trash – asks first"
+
+msgid "Nur für Aufnahmen aus der Bibliothek (nicht von der Karte)."
+msgstr "Only for recordings in the library (not on the card)."
+
+msgid "nicht geschnitten"
+msgstr "not cut"

@@ -138,6 +138,8 @@ pub struct App {
     /// In- und Out-Punkt (s ab Fahrtbeginn).
     marken: (Option<f64>, Option<f64>),
     zuschnitt: Option<zuschnitt::Dialog>,
+    /// Rückfrage „Verwerfen“: Dateien der offenen Aufnahme (Perspektive, Pfad, gewählt) für den Papierkorb.
+    verwerfen: Option<Vec<(String, PathBuf, bool)>>,
     videoexport: Option<crate::videoexport::Dialog>,
     /// Proxies erstellen (L-3.6) im Hintergrund.
     #[cfg(feature = "ffmpeg")]
@@ -363,6 +365,7 @@ impl App {
             begleit_versucht: std::collections::HashSet::new(),
             marken: (None, None),
             zuschnitt: None,
+            verwerfen: None,
             videoexport: None,
             #[cfg(feature = "ffmpeg")]
             proxy_lauf: None,
@@ -2146,6 +2149,62 @@ impl App {
                 self.profile_offen = !self.profile_offen;
             }
         });
+    }
+
+    /// Rückfrage „Verwerfen“: die offene Aufnahme (alle Perspektiven, je Datei wählbar) in den Papierkorb.
+    fn fenster_verwerfen(&mut self, ctx: &egui::Context) {
+        let Some(d) = &mut self.verwerfen else { return };
+        let tr = self.tr.clone();
+        let mut antwort = None;
+        let r = egui::Modal::new(egui::Id::unique("verwerfen")).show(ctx, |ui| {
+            ui.set_max_width(520.0);
+            ui.label(RichText::new(tr.t("Diese Dateien in den Papierkorb legen?")).strong());
+            for (rolle, p, g) in d.iter_mut() {
+                let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                ui.checkbox(g, format!("{rolle}: {name}"));
+            }
+            ui.label(
+                RichText::new(
+                    tr.t("Begleitdateien (.gps.json) gehen mit. Aus dem Papierkorb lassen sie sich zurückholen."),
+                )
+                .weak()
+                .small(),
+            );
+            ui.horizontal(|ui| {
+                let etwas = d.iter().any(|(_, _, g)| *g);
+                if ui.add_enabled(etwas, egui::Button::new(RichText::new(tr.t("In den Papierkorb")).strong())).clicked()
+                {
+                    antwort = Some(true);
+                }
+                if ui.button(tr.t("Abbrechen")).clicked() {
+                    antwort = Some(false);
+                }
+            });
+        });
+        if r.should_close() && antwort.is_none() {
+            antwort = Some(false);
+        }
+        match antwort {
+            Some(true) => {
+                let wahl: Vec<PathBuf> = self
+                    .verwerfen
+                    .take()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|(_, _, g)| *g)
+                    .map(|(_, p, _)| p)
+                    .collect();
+                // erst die Wiedergabe schließen: unter Windows lassen sich offene Dateien nicht verschieben
+                self.wiedergabe = None;
+                self.meldung = Some(match crate::ablauf::papierkorb(&wahl) {
+                    Ok(()) => tr.tn("{n} Datei im Papierkorb.", "{n} Dateien im Papierkorb.", wahl.len()),
+                    Err(e) => e,
+                });
+                self.neu_einlesen = true;
+            }
+            Some(false) => self.verwerfen = None,
+            None => {}
+        }
     }
 
     /// Fenster „Ablage“ (Ordner-Ablauf) und seine Wünsche.
@@ -4059,6 +4118,7 @@ impl eframe::App for App {
         self.fenster_import(&ctx);
         self.fenster_ort(&ctx);
         self.fenster_ablauf(&ctx, frame);
+        self.fenster_verwerfen(&ctx);
         self.beobachten(&ctx);
         self.begleitdateien_schreiben(&ctx);
         // Kachelquelle (auch: Stil der Offline-Karte, wenn das System zwischen hell und dunkel wechselt)
@@ -4811,17 +4871,94 @@ impl eframe::App for App {
                             Layout::Eigen(k) => eigene.get(k).cloned().unwrap_or_default(),
                             l => layout_name(&tr, l),
                         };
-                        egui::ComboBox::from_id_salt("layout").selected_text(titel).show_ui(ui, |ui| {
-                            for l in [Layout::FrontGross, Layout::Raster, Layout::BildImBild, Layout::Rueckspiegel] {
-                                ui.selectable_value(&mut self.layout, l, layout_name(&tr, l));
-                            }
-                            if !eigene.is_empty() {
+                        // Auswahl, eigenes Layout speichern und löschen in einem Menü; es bleibt beim Tippen offen
+                        let mut loeschen = None;
+                        egui::ComboBox::from_id_salt("layout")
+                            .selected_text(titel)
+                            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                            .show_ui(ui, |ui| {
+                                for l in [Layout::FrontGross, Layout::Raster, Layout::BildImBild, Layout::Rueckspiegel] {
+                                    if ui.selectable_value(&mut self.layout, l, layout_name(&tr, l)).clicked() {
+                                        ui.close();
+                                    }
+                                }
+                                if !eigene.is_empty() {
+                                    ui.separator();
+                                }
+                                for (k, name) in eigene.iter().enumerate() {
+                                    ui.horizontal(|ui| {
+                                        if ui.selectable_value(&mut self.layout, Layout::Eigen(k), name).clicked() {
+                                            ui.close();
+                                        }
+                                        if ui
+                                            .small_button(tr.t("Löschen"))
+                                            .on_hover_text(tr.t("Dieses eigene Layout löschen"))
+                                            .clicked()
+                                        {
+                                            loeschen = Some(k);
+                                        }
+                                    });
+                                }
+                                // eigenes Layout speichern: Lage der Bilder, wie sie gerade auf dem Schirm stehen
                                 ui.separator();
-                            }
-                            for (k, name) in eigene.iter().enumerate() {
-                                ui.selectable_value(&mut self.layout, Layout::Eigen(k), name);
-                            }
-                        });
+                                ui.label(tr.t("Aktuelle Anordnung der Perspektiven als eigenes Layout speichern"));
+                                ui.horizontal(|ui| {
+                                    let r = ui.add(
+                                        egui::TextEdit::singleline(&mut self.layout_name_entwurf)
+                                            .hint_text(tr.t("Name des Layouts"))
+                                            .desired_width(160.0),
+                                    );
+                                    let name = self.layout_name_entwurf.trim().to_owned();
+                                    let los = ui
+                                        .add_enabled(!name.is_empty(), egui::Button::new(tr.t("Speichern")))
+                                        .clicked()
+                                        || (r.lost_focus()
+                                            && ui.input(|i| i.key_pressed(egui::Key::Enter))
+                                            && !name.is_empty());
+                                    if los && let Some(flaeche) = self.flaeche {
+                                        let bilder: Vec<(&str, Rect)> = w
+                                            .perspektiven
+                                            .iter()
+                                            .enumerate()
+                                            .filter_map(|(i, p)| {
+                                                let id = Id::unique(("perspektive", i, self.layout_stand));
+                                                let fenster = ui.ctx().memory(|m| m.area_rect(id))?;
+                                                // Fensterrahmen abziehen: gespeichert wird die Bildfläche
+                                                Some((
+                                                    p.rolle.name(),
+                                                    Rect::from_min_size(fenster.min, fenster.size() - FENSTER_EXTRA),
+                                                ))
+                                            })
+                                            .collect();
+                                        let neu = crate::ansicht::EigenesLayout::aus(&name, &bilder, flaeche);
+                                        let liste = &mut self.einstellungen.eigene_layouts;
+                                        let k = match liste.iter().position(|l| l.name == neu.name) {
+                                            Some(k) => {
+                                                liste[k] = neu;
+                                                k
+                                            }
+                                            None => {
+                                                liste.push(neu);
+                                                liste.len() - 1
+                                            }
+                                        };
+                                        self.layout = Layout::Eigen(k);
+                                        self.layout_name_entwurf.clear();
+                                        self.meldung =
+                                            speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
+                                        ui.close();
+                                    }
+                                });
+                            });
+                        if let Some(k) = loeschen {
+                            self.einstellungen.eigene_layouts.remove(k);
+                            self.layout = match self.layout {
+                                Layout::Eigen(j) if j == k => Layout::FrontGross,
+                                Layout::Eigen(j) if j > k => Layout::Eigen(j - 1),
+                                l => l,
+                            };
+                            self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
+                        }
                         if w.perspektiven.len() > 1
                             && ui
                                 .selectable_label(self.nur_front, tr.t("Nur Front"))
@@ -4831,60 +4968,6 @@ impl eframe::App for App {
                             self.nur_front = !self.nur_front;
                             self.layout_stand += 1;
                             self.raster_rects = None;
-                        }
-                        // eigenes Layout speichern: Lage der Bilder, wie sie gerade auf dem Schirm stehen
-                        ui.menu_button(tr.t("Speichern …"), |ui| {
-                            ui.label(tr.t("Name des Layouts"));
-                            let r = ui.text_edit_singleline(&mut self.layout_name_entwurf);
-                            let name = self.layout_name_entwurf.trim().to_owned();
-                            let los = ui.add_enabled(!name.is_empty(), egui::Button::new(tr.t("Speichern"))).clicked()
-                                || (r.lost_focus()
-                                    && ui.input(|i| i.key_pressed(egui::Key::Enter))
-                                    && !name.is_empty());
-                            if los && let Some(flaeche) = self.flaeche {
-                                let bilder: Vec<(&str, Rect)> = w
-                                    .perspektiven
-                                    .iter()
-                                    .enumerate()
-                                    .filter_map(|(i, p)| {
-                                        let id = Id::unique(("perspektive", i, self.layout_stand));
-                                        let fenster = ui.ctx().memory(|m| m.area_rect(id))?;
-                                        // Fensterrahmen abziehen: gespeichert wird die Bildfläche
-                                        Some((
-                                            p.rolle.name(),
-                                            Rect::from_min_size(fenster.min, fenster.size() - FENSTER_EXTRA),
-                                        ))
-                                    })
-                                    .collect();
-                                let neu = crate::ansicht::EigenesLayout::aus(&name, &bilder, flaeche);
-                                let liste = &mut self.einstellungen.eigene_layouts;
-                                let k = match liste.iter().position(|l| l.name == neu.name) {
-                                    Some(k) => {
-                                        liste[k] = neu;
-                                        k
-                                    }
-                                    None => {
-                                        liste.push(neu);
-                                        liste.len() - 1
-                                    }
-                                };
-                                self.layout = Layout::Eigen(k);
-                                self.layout_name_entwurf.clear();
-                                self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
-                                ui.close();
-                            }
-                        })
-                        .response
-                        .on_hover_text(tr.t("Aktuelle Anordnung der Perspektiven als eigenes Layout speichern"));
-                        if let Layout::Eigen(k) = self.layout
-                            && ui
-                                .small_button(tr.t("Löschen"))
-                                .on_hover_text(tr.t("Dieses eigene Layout löschen"))
-                                .clicked()
-                        {
-                            self.einstellungen.eigene_layouts.remove(k);
-                            self.layout = Layout::FrontGross;
-                            self.meldung = speichern(&self.einstellungen, self.einstellungen_pfad.as_deref());
                         }
                         if self.layout != vorher {
                             self.layout_stand += 1;
@@ -4974,6 +5057,20 @@ impl eframe::App for App {
                         }
                         if self.marken != (None, None) && ui.button(tr.t("Marken löschen")).clicked() {
                             self.marken = (None, None);
+                        }
+                        // ganze Aufnahme (alle Perspektiven) in den Papierkorb – nur Dateien aus der Bibliothek
+                        let verwerfbar: Vec<(String, PathBuf, bool)> = crate::ablauf::fahrt_dateien(bib, w.fahrt)
+                            .into_iter()
+                            .filter(|(_, p)| bibliothek_ordner.iter().any(|b| p.starts_with(b)))
+                            .map(|(r, p)| (texte::rolle(&tr, r, &self.einstellungen.perspektiven), p, true))
+                            .collect();
+                        if ui
+                            .add_enabled(!verwerfbar.is_empty() && self.verwerfen.is_none(), egui::Button::new(tr.t("Verwerfen …")))
+                            .on_hover_text(tr.t("Die ganze Aufnahme mit allen Perspektiven in den Papierkorb – mit Rückfrage"))
+                            .on_disabled_hover_text(tr.t("Nur für Aufnahmen aus der Bibliothek (nicht von der Karte)."))
+                            .clicked()
+                        {
+                            self.verwerfen = Some(verwerfbar);
                         }
                         ui.separator();
                         ui.add(

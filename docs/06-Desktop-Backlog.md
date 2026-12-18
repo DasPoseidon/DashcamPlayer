@@ -395,6 +395,10 @@ Bericht wie D-13.
 67. **Mausrad und Neustart am Ende (vom Nutzer gemeldet):** Mausrad über „Tempo“ (Stufe für Stufe), über „Ton“ bzw.
     der Lautstärke (5 %-Schritte) und über „Abspielen“ (Bild für Bild, nach unten vor) – mit Mausrad und Touchpad.
     Video bis zum Ende laufen lassen, dann „Abspielen“: kommt das Bild sofort mit dem Ton?
+68. **Papierkorb (vom Nutzer gemeldet):** Front und Heck einer Aufnahme in „Ungesichtet“, nur die Front schneiden:
+    Bietet „Originale in den Papierkorb verschieben“ auch die Heck-Datei an (vorgewählt, „nicht geschnitten“)?
+    „Verwerfen …“ in der Leiste: alle Perspektiven der offenen Aufnahme im Papierkorb, die Liste danach ohne sie –
+    unter Windows auch ohne Fehler „Datei wird verwendet“? Eigenes Layout im Menü „Layout“ speichern und löschen.
 
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 

@@ -53,6 +53,15 @@ struct Zeile {
     fehler: bool,
 }
 
+/// Eine Datei, die nach dem Schneiden zum Papierkorb angeboten wird.
+struct Original {
+    rolle: Rolle,
+    pfad: PathBuf,
+    gewaehlt: bool,
+    /// Aus ihr wurde geschnitten (sonst: andere Perspektive derselben Stelle).
+    geschnitten: bool,
+}
+
 pub struct Dialog {
     pub offen: bool,
     von_s: f64,
@@ -80,7 +89,7 @@ pub struct Dialog {
     /// Freier Text für `{text}` (z. B. was im Clip passiert).
     pub text: String,
     /// Dateien, aus denen geschnitten wurde (für „Originale in den Papierkorb verschieben“), je mit Auswahl.
-    originale: Vec<(Rolle, PathBuf, bool)>,
+    originale: Vec<Original>,
     /// Geschnittene Dateien dieses Dialogs.
     pub ergebnisse: Vec<PathBuf>,
     /// Rückfrage zum Papierkorb offen.
@@ -466,14 +475,15 @@ impl Dialog {
                 .weak()
                 .small(),
         );
-        for (r, p, g) in &mut self.originale {
-            let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            ui.add_enabled(
-                !self.papierkorb_frage,
-                egui::Checkbox::new(g, format!("{}: {name}", texte::rolle(tr, *r, &self.perspektiven))),
-            );
+        for o in &mut self.originale {
+            let name = o.pfad.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let mut text = format!("{}: {name}", texte::rolle(tr, o.rolle, &self.perspektiven));
+            if !o.geschnitten {
+                text = format!("{text} ({})", tr.t("nicht geschnitten"));
+            }
+            ui.add_enabled(!self.papierkorb_frage, egui::Checkbox::new(&mut o.gewaehlt, text));
         }
-        let gewaehlt: Vec<PathBuf> = self.originale.iter().filter(|(_, _, g)| *g).map(|(_, p, _)| p.clone()).collect();
+        let gewaehlt: Vec<PathBuf> = self.originale.iter().filter(|o| o.gewaehlt).map(|o| o.pfad.clone()).collect();
         if !self.papierkorb_frage {
             if ui.add_enabled(!gewaehlt.is_empty(), egui::Button::new(tr.t("In den Papierkorb …"))).clicked() {
                 self.papierkorb_frage = true;
@@ -518,14 +528,15 @@ impl Dialog {
             benennung: self.benennung(&fahrt),
         };
         let von = self.von_s;
-        // nach dem Schneiden zum Papierkorb angeboten: die Dateien, aus denen geschnitten wird – nur aus der Bibliothek
-        let mut originale: Vec<(Rolle, PathBuf, bool)> = Vec::new();
-        for s in &auftraege {
+        // nach dem Schneiden zum Papierkorb angeboten: die Dateien, aus denen geschnitten wird, und die der übrigen
+        // Perspektiven derselben Stelle (nicht mitgeschnitten, werden meist auch nicht mehr gebraucht) – nur aus der
+        // Bibliothek; alle vorgewählt
+        let mut originale: Vec<Original> = Vec::new();
+        for (s, &geschnitten) in self.plan.iter().zip(&self.auswahl) {
             for t in &s.teile {
-                if self.bibliothek.iter().any(|b| t.pfad.starts_with(b))
-                    && !originale.iter().any(|(_, p, _)| *p == t.pfad)
+                if self.bibliothek.iter().any(|b| t.pfad.starts_with(b)) && !originale.iter().any(|o| o.pfad == t.pfad)
                 {
-                    originale.push((s.rolle, t.pfad.clone(), true));
+                    originale.push(Original { rolle: s.rolle, pfad: t.pfad.clone(), gewaehlt: true, geschnitten });
                 }
             }
         }
