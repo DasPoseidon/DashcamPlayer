@@ -2018,7 +2018,8 @@ impl App {
         let tr = self.tr.clone();
         let Some(d) = &mut self.import else { return };
         let wunsch = d.zeigen(ctx, &tr);
-        let offen = d.offen;
+        // „Karte durchsehen“, „Ansehen“ und „Bibliothek öffnen“ schließen das Fenster (es geht ja woanders weiter)
+        let offen = d.offen && wunsch.is_none();
         let merken = d.karte_merken.then(|| d.kennung.clone()).flatten();
         // im Fenster gewählt (oder beim Öffnen erkannt): wechseln; sonst folgt das Fenster dem aktiven Profil
         let gewaehlt = (d.profil != d.profil_vorher).then(|| d.profil.clone());
@@ -2080,11 +2081,6 @@ impl App {
             && let Some(o) = crate::dialog::ordner()
         {
             self.ordner_einlesen(o, ctx.clone());
-        }
-        if ui.button(tr.t("Demo")).clicked() {
-            self.ordner = None;
-            self.ist_bibliothek = false;
-            self.bibliothek_setzen(dp_bibliothek::demo());
         }
         if ui.button(tr.t("Einstellungen")).clicked() {
             self.einstellungen_offen = !self.einstellungen_offen;
