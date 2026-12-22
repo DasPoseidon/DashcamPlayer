@@ -2272,11 +2272,9 @@ impl App {
         }
         self.neu_einlesen = true;
         let ergebnis = crate::ablauf::papierkorb(dateien).map(|()| dateien.len());
-        if melden {
-            match &ergebnis {
-                Ok(n) => self.hinweis = Some(self.tr.tn("{n} Datei im Papierkorb.", "{n} Dateien im Papierkorb.", *n)),
-                Err(e) => self.meldung = Some(e.clone()),
-            }
+        // Erfolg braucht keinen Hinweis (die Dateien sind aus der Liste verschwunden); nur Fehler melden
+        if melden && let Err(e) = &ergebnis {
+            self.meldung = Some(e.clone());
         }
         ergebnis
     }
@@ -2299,7 +2297,7 @@ impl App {
                     let danach = self.naechste_fahrt();
                     let ergebnis = self.in_papierkorb(&dateien, danach, false);
                     if let Some(a) = &mut self.ablauf {
-                        a.papierkorb_fertig(ergebnis, &self.einstellungen, &self.tr);
+                        a.papierkorb_fertig(ergebnis, &self.einstellungen);
                     }
                 }
                 crate::ablauf::Aktion::Ziehen(d) => {

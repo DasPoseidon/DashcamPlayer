@@ -554,12 +554,9 @@ impl Fenster {
         }
     }
 
-    /// Ergebnis von [`Aktion::Papierkorb`] zeigen und die Liste neu lesen.
-    pub fn papierkorb_fertig(&mut self, ergebnis: Result<usize, String>, e: &Einstellungen, tr: &Uebersetzer) {
-        self.meldung = Some(match ergebnis {
-            Ok(n) => (tr.tn("{n} Datei im Papierkorb.", "{n} Dateien im Papierkorb.", n), false),
-            Err(t) => (t, true),
-        });
+    /// Fehler von [`Aktion::Papierkorb`] zeigen (Erfolg braucht keinen Hinweis) und die Liste neu lesen.
+    pub fn papierkorb_fertig(&mut self, ergebnis: Result<usize, String>, e: &Einstellungen) {
+        self.meldung = ergebnis.err().map(|t| (t, true));
         self.lesen(e);
     }
 
@@ -567,7 +564,7 @@ impl Fenster {
         let ergebnis = match r {
             Rueckfrage::Papierkorb(d) => {
                 let wahl: Vec<PathBuf> = d.into_iter().filter(|(_, _, g)| *g).map(|(_, p, _)| p).collect();
-                papierkorb(&wahl).map(|()| tr.tn("{n} Datei im Papierkorb.", "{n} Dateien im Papierkorb.", wahl.len()))
+                papierkorb(&wahl).map(|()| String::new())
             }
             Rueckfrage::Eingesendet(d, kanal) => match e.ablauf.eingesendet.as_deref() {
                 Some(o) => verschieben(&d, &o.join(&kanal)).map(|n| {
@@ -581,10 +578,12 @@ impl Fenster {
                 None => Err(tr.t("Kein Ordner für Clips gewählt (Ziel der Zuschnitte).").to_owned()),
             },
         };
-        self.meldung = Some(match ergebnis {
-            Ok(t) => (t, false),
-            Err(t) => (t, true),
-        });
+        // leerer Text: erledigt, ohne Hinweis (Papierkorb)
+        self.meldung = match ergebnis {
+            Ok(t) if t.is_empty() => None,
+            Ok(t) => Some((t, false)),
+            Err(t) => Some((t, true)),
+        };
     }
 }
 

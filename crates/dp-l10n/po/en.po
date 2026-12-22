@@ -2194,12 +2194,6 @@ msgstr "{n} clip selected:"
 msgid "{n} Clips gewählt:"
 msgstr "{n} clips selected:"
 
-msgid "{n} Datei im Papierkorb."
-msgstr "{n} file moved to the trash."
-
-msgid "{n} Dateien im Papierkorb."
-msgstr "{n} files moved to the trash."
-
 msgid "{n} Datei wirklich in den Papierkorb legen?"
 msgstr "Really move {n} file to the trash?"
 
