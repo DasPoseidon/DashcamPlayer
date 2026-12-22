@@ -23,6 +23,9 @@ pub struct Eintrag {
     /// Antwort des Kanals (gekürzt) oder Fehlermeldung.
     #[serde(default)]
     pub quittung: String,
+    /// Kennung der Einsendung, zu der die Datei gehört (mehrere Perspektiven gehen gemeinsam, `{einsendung}`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub einsendung: Option<String>,
 }
 
 /// Angefangener, wiederaufnehmbarer Upload (tus): wohin er gehört und unter welcher Adresse der Kanal ihn führt.
@@ -38,6 +41,9 @@ pub struct Offen {
     pub url: String,
     /// Angelegt (s seit 1970).
     pub zeit: u64,
+    /// Kennung der Einsendung (siehe [`Eintrag::einsendung`]) – beim Fortsetzen dieselbe.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub einsendung: Option<String>,
 }
 
 #[derive(Debug, Default)]
@@ -97,7 +103,13 @@ impl Historie {
     }
 
     /// Angefangenen Upload merken (ersetzt einen älteren derselben Datei).
-    pub fn offen_merken(&mut self, kanal: &str, datei: &Path, url: &str) -> Result<(), String> {
+    pub fn offen_merken(
+        &mut self,
+        kanal: &str,
+        datei: &Path,
+        url: &str,
+        einsendung: Option<&str>,
+    ) -> Result<(), String> {
         let (groesse, geaendert) = kennung(datei).ok_or_else(|| format!("{}: nicht lesbar", datei.display()))?;
         self.offen.retain(|o| !(o.kanal == kanal && o.datei == datei));
         self.offen.push(Offen {
@@ -107,6 +119,7 @@ impl Historie {
             geaendert,
             url: url.to_owned(),
             zeit: crate::gemerkt::jetzt(),
+            einsendung: einsendung.map(str::to_owned),
         });
         self.offen_speichern()
     }
@@ -122,6 +135,15 @@ impl Historie {
         self.eintraege.push(e);
         let Some(p) = &self.pfad else { return Ok(()) };
         crate::gemerkt::schreiben(p, &serde_json::to_string_pretty(&self.eintraege).expect("serialisierbar"))
+    }
+
+    /// Dateien, die zur Einsendung `einsendung` schon vollständig beim Kanal sind.
+    pub fn gesendet_in(&self, kanal: &str, einsendung: &str) -> Vec<PathBuf> {
+        self.eintraege
+            .iter()
+            .filter(|e| e.kanal == kanal && e.status == Status::Gesendet && e.einsendung.as_deref() == Some(einsendung))
+            .map(|e| e.datei.clone())
+            .collect()
     }
 
     /// Wurde diese Datei schon erfolgreich an den Kanal gesendet?
@@ -144,12 +166,19 @@ mod tests {
             datei: "a.mp4".into(),
             status: Status::Gesendet,
             quittung: "ok".into(),
+            einsendung: Some("e1".into()),
         };
         h.hinzufuegen(e.clone()).unwrap();
         let h2 = Historie::laden(Some(p.clone()));
         assert_eq!(h2.eintraege, [e]);
         assert!(h2.schon_gesendet("K", std::path::Path::new("a.mp4")));
         assert!(!h2.schon_gesendet("L", std::path::Path::new("a.mp4")));
+        assert_eq!(h2.gesendet_in("K", "e1"), [PathBuf::from("a.mp4")]);
+        assert!(h2.gesendet_in("K", "e2").is_empty());
+        // ältere Historie ohne Kennung bleibt lesbar
+        let alt: Vec<Eintrag> =
+            serde_json::from_str(r#"[{"zeit":1,"kanal":"K","datei":"b.mp4","status":"gesendet"}]"#).unwrap();
+        assert_eq!(alt[0].einsendung, None);
         std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
     }
 
@@ -162,11 +191,12 @@ mod tests {
         let p = d.join("einsendungen.json");
         let mut h = Historie::laden(Some(p.clone()));
         assert!(h.offen_fuer("K", &datei).is_none());
-        h.offen_merken("K", &datei, "http://x/1").unwrap();
-        h.offen_merken("K", &datei, "http://x/2").unwrap();
+        h.offen_merken("K", &datei, "http://x/1", None).unwrap();
+        h.offen_merken("K", &datei, "http://x/2", Some("e1")).unwrap();
         let h2 = Historie::laden(Some(p.clone()));
         assert_eq!(h2.offen.len(), 1);
         assert_eq!(h2.offen_fuer("K", &datei).unwrap().url, "http://x/2");
+        assert_eq!(h2.offen_fuer("K", &datei).unwrap().einsendung.as_deref(), Some("e1"));
         assert!(h2.offen_fuer("L", &datei).is_none());
         // Datei geändert: nicht fortsetzen
         std::fs::write(&datei, b"12345").unwrap();

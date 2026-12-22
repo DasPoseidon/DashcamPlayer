@@ -12,10 +12,12 @@ mod pruefen;
 mod senden;
 
 pub use historie::{Eintrag, Historie, Offen, Status};
-pub use kanal::{Angabe, AngabeArt, Bedingungen, Kanal, Vorgaben, Ziel, kanaele_laden, vorlage_fuellen};
+pub use kanal::{
+    Angabe, AngabeArt, Bedingungen, Kanal, Vorgaben, Ziel, kanaele_laden, kanal_dateiname, vorlage_fuellen,
+};
 pub use pruefen::{Einsendung, Problem, pruefen};
 #[cfg(feature = "netz")]
-pub use senden::{Fortschritt, Quittung, senden, senden_mit};
+pub use senden::{Fortschritt, Quittung, kanal_abrufen, senden, senden_mit};
 
 /// Gemerkte Angaben und bestätigte Bedingungen je Kanal (L-14.4, L-14.6).
 pub mod gemerkt;

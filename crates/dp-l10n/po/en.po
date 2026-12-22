@@ -1055,17 +1055,11 @@ msgstr "Reload"
 msgid "Kanal"
 msgstr "Channel"
 
-msgid "Perspektive"
-msgstr "Perspective"
-
 msgid "Bedingungen des Kanals"
 msgstr "Channel terms"
 
 msgid "Vollständige Bedingungen"
 msgstr "Full terms"
-
-msgid "Diese Perspektive hat keine Videodatei."
-msgstr "This perspective has no video file."
 
 msgid "Telemetrie (Begleitdatei) wird mitgesendet."
 msgstr "Telemetry (sidecar file) is sent along."
@@ -2770,3 +2764,36 @@ msgstr "not cut"
 
 msgid "Die Auswahl gilt auch für den nächsten Zuschnitt."
 msgstr "The selection also applies to the next cut."
+
+msgid "Aktualisieren"
+msgstr "Update"
+
+msgid "Beschreibung neu holen von {url}"
+msgstr "Fetch the description again from {url}"
+
+msgid "Keine Perspektive mit Videodatei gewählt."
+msgstr "No perspective with a video file selected."
+
+msgid "{n} von {m} Dateien sind schon angekommen – es geht mit den übrigen weiter."
+msgstr "{n} of {m} files have already arrived – sending continues with the rest."
+
+msgid "Kanal „{name}“ übernommen."
+msgstr "Channel “{name}” added."
+
+msgid "Kein Ordner für Kanäle gefunden."
+msgstr "No folder for channels found."
+
+msgid "Kanal von Adresse hinzufügen"
+msgstr "Add channel from address"
+
+msgid "Manche Kanäle stellen ihre Beschreibung unter einer Adresse bereit. Sie wird nur auf Klick geholt und im Kanalordner abgelegt."
+msgstr "Some channels provide their description at an address. It is only fetched on click and stored in the channel folder."
+
+msgid "Abrufen"
+msgstr "Fetch"
+
+msgid "{n} Dateien senden"
+msgstr "Send {n} files"
+
+msgid "Datei {i} von {n}: {mb}"
+msgstr "File {i} of {n}: {mb}"

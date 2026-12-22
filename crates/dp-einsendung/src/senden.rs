@@ -92,12 +92,31 @@ pub fn senden_mit(
 ) -> Result<Quittung, String> {
     match &k.ziel {
         Ziel::Http { .. } => multipart(k, e, user_agent, abbrechen, fortschritt),
-        Ziel::Tus { url, metadaten, begleitdatei } => {
-            let t = Tus { agent: agent(user_agent), url, abbrechen };
+        Ziel::Tus { url, metadaten, begleitdatei, stueck_mb } => {
+            let stueck = stueck_mb.filter(|m| *m > 0.0).map(|m| ((m * 1_048_576.0) as u64).max(65_536));
+            let t = Tus { agent: agent(user_agent), url, abbrechen, stueck };
             t.senden(k, e, metadaten, *begleitdatei, fortschritt, fortsetzen, angelegt)
         }
         Ziel::Email { .. } => Err("Dieser Kanal sendet nicht über HTTP".into()),
     }
+}
+
+/// Kanalbeschreibung von `url` holen (nur auf Klick, L-14.8). Liefert den Kanal – mit `quelle` = `url` – und den
+/// JSON-Text zum Ablegen im Kanalordner.
+pub fn kanal_abrufen(url: &str, user_agent: &str) -> Result<(Kanal, String), String> {
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return Err("Adresse muss mit https:// beginnen".into());
+    }
+    let mut r = agent(user_agent).get(url).call().map_err(|f| f.to_string())?;
+    let status = r.status().as_u16();
+    let text = r.body_mut().with_config().limit(1_048_576).read_to_string().map_err(|f| f.to_string())?;
+    if !(200..300).contains(&status) {
+        return Err(format!("HTTP {status}"));
+    }
+    let mut k: Kanal = serde_json::from_str(&text).map_err(|f| format!("keine gültige Kanalbeschreibung: {f}"))?;
+    k.quelle = Some(url.to_owned());
+    let json = serde_json::to_string_pretty(&k).map_err(|f| f.to_string())?;
+    Ok((k, json))
 }
 
 fn multipart(
@@ -219,6 +238,8 @@ struct Tus<'a> {
     agent: ureq::Agent,
     url: &'a str,
     abbrechen: &'a AtomicBool,
+    /// Höchstens so viele Bytes je `PATCH`.
+    stueck: Option<u64>,
 }
 
 impl Tus<'_> {
@@ -253,38 +274,45 @@ impl Tus<'_> {
         Ok(r.headers().get("upload-offset").and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse().ok()))
     }
 
-    /// Ab `ab` bis zum Ende hochladen.
+    /// Ab `ab` bis zum Ende hochladen, in Stücken von höchstens `stueck` Bytes. Liefert den Text der letzten
+    /// Antwort (manche Kanäle melden dort eine Eingangsnummer).
     fn hochladen(
         &self,
         ort: &str,
         datei: &mut std::fs::File,
-        ab: u64,
+        mut ab: u64,
         laenge: u64,
         fortschritt: &mut dyn FnMut(Fortschritt),
-    ) -> Result<(), String> {
-        datei.seek(SeekFrom::Start(ab)).map_err(|f| f.to_string())?;
-        let rest = (&mut *datei).take(laenge - ab);
-        let mut leser = Zaehler { innen: rest, bytes: ab, gesamt: laenge, abbrechen: self.abbrechen, fortschritt };
-        let mut r = self
-            .agent
-            .patch(ort)
-            .header("Tus-Resumable", TUS)
-            .header("Upload-Offset", ab.to_string())
-            .header("Content-Type", "application/offset+octet-stream")
-            .header("Content-Length", (laenge - ab).to_string())
-            .send(ureq::SendBody::from_reader(&mut leser))
-            .map_err(|f| self.netzfehler(f))?;
-        let neu: Option<u64> =
-            r.headers().get("upload-offset").and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse().ok());
-        let (status, text) = status_und_text(&mut r);
-        if !(200..300).contains(&status) {
-            return Err(format!("HTTP {status}: {}", text.trim()));
+    ) -> Result<String, String> {
+        let mut letzte = String::new();
+        while ab < laenge {
+            let n = self.stueck.map_or(laenge - ab, |s| s.min(laenge - ab));
+            datei.seek(SeekFrom::Start(ab)).map_err(|f| f.to_string())?;
+            let teil = (&mut *datei).take(n);
+            let mut leser = Zaehler { innen: teil, bytes: ab, gesamt: laenge, abbrechen: self.abbrechen, fortschritt };
+            let mut r = self
+                .agent
+                .patch(ort)
+                .header("Tus-Resumable", TUS)
+                .header("Upload-Offset", ab.to_string())
+                .header("Content-Type", "application/offset+octet-stream")
+                .header("Content-Length", n.to_string())
+                .send(ureq::SendBody::from_reader(&mut leser))
+                .map_err(|f| self.netzfehler(f))?;
+            let neu: Option<u64> =
+                r.headers().get("upload-offset").and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse().ok());
+            let (status, text) = status_und_text(&mut r);
+            if !(200..300).contains(&status) {
+                return Err(format!("HTTP {status}: {}", text.trim()));
+            }
+            letzte = text.trim().to_owned();
+            match neu {
+                Some(x) if x > ab && x <= laenge => ab = x,
+                Some(x) => return Err(format!("unvollständig: {x} von {laenge} Bytes angekommen")),
+                None => ab += n,
+            }
         }
-        match neu {
-            Some(n) if n == laenge => Ok(()),
-            Some(n) => Err(format!("unvollständig: {n} von {laenge} Bytes angekommen")),
-            None => Ok(()),
-        }
+        Ok(letzte)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -329,11 +357,12 @@ impl Tus<'_> {
                 (o, 0)
             }
         };
-        if ab < laenge {
-            self.hochladen(&ort, &mut datei, ab, laenge, fortschritt)?;
+        let antwort = if ab < laenge {
+            self.hochladen(&ort, &mut datei, ab, laenge, fortschritt)?
         } else {
             fortschritt(Fortschritt { bytes: laenge, gesamt: laenge });
-        }
+            String::new()
+        };
         // Begleitdatei (klein) als eigener Upload
         if let (true, true, Some(b)) = (begleitdatei, k.telemetrie, &e.begleitdatei)
             && let Ok(mut f) = std::fs::File::open(b)
@@ -351,7 +380,8 @@ impl Tus<'_> {
                 self.hochladen(&o, &mut f, 0, n, &mut |_| {})?;
             }
         }
-        Ok(Quittung { status: 204, text: ort })
+        // Quittung: Antwort des Kanals auf das letzte Stück (z. B. Eingangsnummer), sonst die Adresse des Uploads
+        Ok(Quittung { status: 204, text: if antwort.is_empty() { ort } else { antwort } })
     }
 }
 
@@ -461,7 +491,8 @@ mod tests {
         assert_eq!(aufloesen("http://h:8080", "7"), "http://h:8080/7");
     }
 
-    type Ablage = std::sync::Arc<std::sync::Mutex<Vec<(String, Vec<u8>)>>>;
+    /// Je Upload: Metadaten, angekommene Daten, angekündigte Länge, Zahl der PATCH-Anfragen.
+    type Ablage = std::sync::Arc<std::sync::Mutex<Vec<(String, Vec<u8>, usize, usize)>>>;
 
     /// Kleiner tus-Empfänger (eine Anfrage je Verbindung): `POST` legt an, `HEAD` meldet den Stand, `PATCH` hängt an.
     /// Liefert die Adresse und die Ablage (Metadaten, Daten je Upload).
@@ -494,7 +525,8 @@ mod tests {
                 let mut a = a.lock().unwrap();
                 let antwort = match (methode, id) {
                     ("POST", None) => {
-                        a.push((kopf.get("upload-metadata").cloned().unwrap_or_default(), Vec::new()));
+                        let laenge = kopf.get("upload-length").and_then(|x| x.parse().ok()).unwrap_or(0);
+                        a.push((kopf.get("upload-metadata").cloned().unwrap_or_default(), Vec::new(), laenge, 0));
                         format!("201 Created\r\nLocation: /files/{}", a.len() - 1)
                     }
                     ("HEAD", Some(i)) if i < a.len() => format!("200 OK\r\nUpload-Offset: {}", a[i].1.len()),
@@ -508,16 +540,27 @@ mod tests {
                             let mut daten = Vec::new();
                             let _ = (&mut r).take(n as u64).read_to_end(&mut daten);
                             a[i].1.extend_from_slice(&daten);
-                            format!("204 No Content\r\nUpload-Offset: {}", a[i].1.len())
+                            a[i].3 += 1;
+                            // Video vollständig: Eingangsnummer als Text (Begleitdateien: ohne)
+                            if a[i].1.len() == a[i].2 && !a[i].0.contains("bezug") {
+                                format!("200 OK\r\nUpload-Offset: {}\r\nX-Text: Eingang {i}", a[i].1.len())
+                            } else {
+                                format!("204 No Content\r\nUpload-Offset: {}", a[i].1.len())
+                            }
                         }
                     }
                     _ => "404 Not Found".to_owned(),
                 };
                 drop(a);
+                let (antwort, koerper) = match antwort.split_once("\r\nX-Text: ") {
+                    Some((k, t)) => (k.to_owned(), t.to_owned()),
+                    None => (antwort, String::new()),
+                };
                 let mut s = s;
                 let _ = write!(
                     s,
-                    "HTTP/1.1 {antwort}\r\nTus-Resumable: 1.0.0\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    "HTTP/1.1 {antwort}\r\nTus-Resumable: 1.0.0\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{koerper}",
+                    koerper.len()
                 );
             }
         });
@@ -578,7 +621,7 @@ mod tests {
         )
         .unwrap();
         assert!(!neu_angelegt);
-        assert_eq!(q.text, adresse);
+        assert_eq!(q.text, "Eingang 0", "Antwort auf das letzte Stück als Quittung");
         assert!(erster.unwrap() > angekommen as u64);
         let a = ablage.lock().unwrap();
         assert_eq!(a[0].1, inhalt, "Video vollständig und in der richtigen Reihenfolge");
@@ -599,6 +642,27 @@ mod tests {
         .unwrap();
         assert!(neu.unwrap().ends_with("/files/2"));
         assert_eq!(ablage.lock().unwrap()[2].1, inhalt);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// `stueck_mb`: mehrere PATCH-Anfragen, zusammen die ganze Datei.
+    #[test]
+    fn tus_in_stuecken() {
+        let (url, ablage) = tus_empfaenger();
+        let (d, mut e) = dateien("tus-stuecke");
+        e.begleitdatei = None;
+        let inhalt: Vec<u8> = (0..300_000u32).map(|i| (i % 253) as u8).collect();
+        std::fs::write(&e.video, &inhalt).unwrap();
+        let k: Kanal = serde_json::from_str(&format!(
+            r#"{{ "name": "Tus", "ziel": {{ "art": "tus", "url": "{url}", "stueck_mb": 0.1 }} }}"#
+        ))
+        .unwrap();
+        let q = senden(&k, &e, "Test", &AtomicBool::new(false), &mut |_| {}).unwrap();
+        assert_eq!(q.text, "Eingang 0");
+        let a = ablage.lock().unwrap();
+        assert_eq!(a[0].1, inhalt);
+        assert_eq!(a[0].3, 3, "300 000 Bytes in Stücken zu 104 857 Bytes");
+        drop(a);
         std::fs::remove_dir_all(d).unwrap();
     }
 }

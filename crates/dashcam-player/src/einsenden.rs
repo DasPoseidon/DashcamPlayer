@@ -8,7 +8,7 @@ use dp_einsendung::{AngabeArt, Einsendung, Historie, Kanal, Problem, Status, pru
 use dp_l10n::Uebersetzer;
 use egui::RichText;
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 /// Ordner der Kanalbeschreibungen.
 pub fn kanal_ordner() -> Option<PathBuf> {
@@ -45,36 +45,59 @@ pub const BEISPIEL: &str = r#"{
 }
 "#;
 
-/// Stand eines Sendevorgangs: gesendete Bytes, gesamt, Ergebnis (wenn fertig).
+/// Stand eines Sendevorgangs: gesendete Bytes der laufenden Datei, deren Größe, ihre Nummer, Ergebnisse (wenn
+/// fertig; je Datei, beim ersten Fehler endet es).
 #[cfg(feature = "online-karte")]
-type Sendestand = (u64, u64, Option<Result<dp_einsendung::Quittung, String>>);
+type Sendestand = (u64, u64, usize, Option<Vec<Result<dp_einsendung::Quittung, String>>>);
 
-/// Laufender Sendevorgang.
+/// Laufender Sendevorgang (eine oder mehrere Perspektiven nacheinander).
 #[cfg(feature = "online-karte")]
 struct Senden {
     stand: std::sync::Arc<std::sync::Mutex<Sendestand>>,
     abbrechen: std::sync::Arc<std::sync::atomic::AtomicBool>,
     kanal: String,
-    /// Original (für die Historie) und tatsächlich gesendete Datei.
-    datei: PathBuf,
-    gesendet: PathBuf,
-    /// Adresse eines neu angelegten wiederaufnehmbaren Uploads, noch nicht gemerkt.
-    angelegt: std::sync::Arc<std::sync::Mutex<Option<String>>>,
+    /// Kennung der Einsendung (`{einsendung}`).
+    einsendung: String,
+    /// Gesendete Dateien in Reihenfolge.
+    dateien: Vec<PathBuf>,
+    /// Neu angelegte wiederaufnehmbare Uploads (Nummer der Datei, Adresse), noch nicht gemerkt.
+    angelegt: std::sync::Arc<std::sync::Mutex<Vec<(usize, String)>>>,
 }
+
+/// Ergebnis von „Kanal von Adresse hinzufügen“ (läuft im Hintergrund).
+#[cfg(feature = "online-karte")]
+type Abruf = std::sync::Arc<std::sync::Mutex<Option<Result<(Kanal, String), String>>>>;
 
 pub struct Dialog {
     pub offen: bool,
     kanaele: Vec<Kanal>,
     ladefehler: Vec<String>,
     gewaehlt: usize,
-    rolle: Option<Rolle>,
+    /// Gewählte Perspektiven; `None`: alle.
+    rollen: Option<Vec<Rolle>>,
     angaben: BTreeMap<String, String>,
     angaben_fuer: Option<String>,
     meldung: Option<(String, bool)>,
     /// Werte des aktiven Profils für die Vorlagen (`{profil}`, `{kamera}`, `{zeitzone}`, `{zeit_utc}`).
     pub profilwerte: BTreeMap<String, String>,
+    /// Kennung der Einsendung für genau diese Dateien – bleibt bis zum vollständigen Senden, damit ein Fortsetzen
+    /// dieselbe Einsendung ergänzt.
+    einsendung: Option<(String, Vec<PathBuf>)>,
+    /// Adresse für „Kanal von Adresse hinzufügen“.
+    abruf_url: String,
+    #[cfg(feature = "online-karte")]
+    abruf: Option<Abruf>,
     #[cfg(feature = "online-karte")]
     senden: Option<Senden>,
+}
+
+/// Neue Kennung für eine Einsendung (16 Hexziffern, zufällig).
+fn neue_kennung() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+    h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos()));
+    h.write_u32(std::process::id());
+    format!("{:016x}", h.finish())
 }
 
 /// Problem für die Oberfläche.
@@ -130,11 +153,15 @@ impl Dialog {
             kanaele,
             ladefehler,
             gewaehlt: 0,
-            rolle: None,
+            rollen: None,
             angaben: BTreeMap::new(),
             angaben_fuer: None,
             meldung: None,
             profilwerte: BTreeMap::new(),
+            einsendung: None,
+            abruf_url: String::new(),
+            #[cfg(feature = "online-karte")]
+            abruf: None,
             #[cfg(feature = "online-karte")]
             senden: None,
         }
@@ -204,10 +231,11 @@ impl Dialog {
                     }
                 });
             }
+            self.abruf_zeigen(ui, tr);
             self.meldung_zeigen(ui);
             return;
         }
-        // Kanal und Perspektive
+        // Kanal und Perspektiven
         ui.horizontal(|ui| {
             ui.label(tr.t("Kanal"));
             egui::ComboBox::from_id_salt("kanal").selected_text(&self.kanaele[self.gewaehlt].name).show_ui(ui, |ui| {
@@ -218,17 +246,34 @@ impl Dialog {
             if ui.small_button(tr.t("Neu laden")).clicked() {
                 self.neu_laden();
             }
-        });
-        let rollen: Vec<Rolle> = fahrt.spuren.iter().map(|s| s.rolle).collect();
-        let rolle = self.rolle.filter(|r| rollen.contains(r)).or(rollen.first().copied());
-        let Some(rolle) = rolle else { return };
-        self.rolle = Some(rolle);
-        ui.horizontal(|ui| {
-            ui.label(tr.t("Perspektive"));
-            for r in &rollen {
-                ui.selectable_value(&mut self.rolle, Some(*r), tr.t(r.name()));
+            #[cfg(feature = "online-karte")]
+            if let Some(q) = self.kanaele[self.gewaehlt].quelle.clone()
+                && self.abruf.is_none()
+                && ui
+                    .small_button(tr.t("Aktualisieren"))
+                    .on_hover_text(tr.tf("Beschreibung neu holen von {url}", &[("url", q.clone())]))
+                    .clicked()
+            {
+                self.abruf_starten(ui.ctx(), q);
             }
         });
+        let alle: Vec<Rolle> = fahrt.spuren.iter().map(|s| s.rolle).collect();
+        let mut wahl: Vec<Rolle> = match &self.rollen {
+            Some(v) => alle.iter().copied().filter(|r| v.contains(r)).collect(),
+            None => alle.clone(),
+        };
+        if alle.len() > 1 {
+            ui.horizontal(|ui| {
+                ui.label(tr.t("Perspektiven"));
+                for r in &alle {
+                    let mut an = wahl.contains(r);
+                    if ui.checkbox(&mut an, tr.t(r.name())).changed() {
+                        wahl = alle.iter().copied().filter(|x| if x == r { an } else { wahl.contains(x) }).collect();
+                        self.rollen = Some(wahl.clone());
+                    }
+                }
+            });
+        }
         let k = self.kanaele[self.gewaehlt].clone();
         if !k.beschreibung.is_empty() {
             ui.label(RichText::new(&k.beschreibung).weak());
@@ -291,69 +336,125 @@ impl Dialog {
                 }
             });
         }
-        // Was gesendet wird
-        let Some(spur) = fahrt.spuren.iter().find(|s| s.rolle == rolle) else { return };
-        let Some(teil) = spur.teile.first() else { return };
-        let dp_bibliothek::Quelle::Datei(video) = &bib.clips[teil.clip].quelle else {
-            ui.label(tr.t("Diese Perspektive hat keine Videodatei."));
-            return;
-        };
-        let begleit = dc_begleit::pfad_fuer(video);
-        let mut werte = werte(fahrt, bib, rolle, ort);
-        werte.extend(self.profilwerte.clone());
-        werte.extend(self.angaben.clone());
-        werte.insert("datei".into(), video.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
-        werte.insert("kanal".into(), k.name.clone());
+        // Was gesendet wird: je gewählte Perspektive die Videodatei
+        let mut teile: Vec<(Rolle, PathBuf, f64)> = Vec::new();
+        for r in &wahl {
+            let Some(spur) = fahrt.spuren.iter().find(|s| s.rolle == *r) else { continue };
+            let Some(teil) = spur.teile.first() else { continue };
+            if let dp_bibliothek::Quelle::Datei(video) = &bib.clips[teil.clip].quelle {
+                teile.push((*r, video.clone(), teil.dauer_s));
+            }
+        }
         ui.separator();
-        ui.label(RichText::new(video.display().to_string()).monospace().small());
-        let e = Einsendung {
-            video: video.clone(),
-            begleitdatei: begleit.is_file().then_some(begleit),
-            dauer_s: teil.dauer_s,
-            werte: werte.clone(),
-        };
-        if e.begleitdatei.is_some() && k.telemetrie {
+        if teile.is_empty() {
+            ui.label(tr.t("Keine Perspektive mit Videodatei gewählt."));
+            self.meldung_zeigen(ui);
+            self.abruf_zeigen(ui, tr);
+            return;
+        }
+        let videos: Vec<PathBuf> = teile.iter().map(|t| t.1.clone()).collect();
+        // Kennung: die eines angefangenen Uploads dieser Dateien, sonst die gemerkte, sonst neu
+        let mut kennung = videos
+            .iter()
+            .find_map(|v| historie.offen_fuer(&k.name, v).and_then(|o| o.einsendung.clone()))
+            .or_else(|| self.einsendung.as_ref().filter(|(_, v)| *v == videos).map(|(i, _)| i.clone()))
+            .unwrap_or_else(neue_kennung);
+        let mut schon = historie.gesendet_in(&k.name, &kennung);
+        if videos.iter().all(|v| schon.contains(v)) {
+            // alles schon angekommen: ein neues Senden ist eine neue Einsendung
+            kennung = neue_kennung();
+            schon.clear();
+        }
+        self.einsendung = Some((kennung.clone(), videos.clone()));
+        let anzahl = teile.len();
+        let mut einsendungen: Vec<Einsendung> = Vec::new();
+        for (n, (rolle, video, dauer_s)) in teile.iter().enumerate() {
+            let begleit = dc_begleit::pfad_fuer(video);
+            let mut werte = werte(fahrt, bib, *rolle, ort.clone());
+            werte.extend(self.profilwerte.clone());
+            werte.extend(self.angaben.clone());
+            werte.insert(
+                "datei".into(),
+                video.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+            );
+            werte.insert("kanal".into(), k.name.clone());
+            werte.insert("einsendung".into(), kennung.clone());
+            werte.insert("nummer".into(), (n + 1).to_string());
+            werte.insert("anzahl".into(), anzahl.to_string());
+            if let Some(b) = &k.bedingungen {
+                werte.insert("bedingungen_version".into(), b.version.clone());
+            }
+            einsendungen.push(Einsendung {
+                video: video.clone(),
+                begleitdatei: begleit.is_file().then_some(begleit),
+                dauer_s: *dauer_s,
+                werte,
+            });
+        }
+        for e in &einsendungen {
+            let fertig = schon.contains(&e.video);
+            let text = RichText::new(e.video.display().to_string()).monospace().small();
+            ui.label(if fertig { text.weak().strikethrough() } else { text });
+        }
+        if !schon.is_empty() {
+            ui.label(
+                RichText::new(tr.tf(
+                    "{n} von {m} Dateien sind schon angekommen – es geht mit den übrigen weiter.",
+                    &[("n", schon.len().to_string()), ("m", anzahl.to_string())],
+                ))
+                .weak()
+                .small(),
+            );
+        }
+        if k.telemetrie && einsendungen.iter().any(|e| e.begleitdatei.is_some()) {
             ui.label(RichText::new(tr.t("Telemetrie (Begleitdatei) wird mitgesendet.")).weak().small());
         }
-        let probleme = pruefen(&k, &e, je.bestaetigt.as_ref().map(|(v, _)| v.as_str()));
+        let mut probleme: Vec<Problem> = Vec::new();
+        for e in &einsendungen {
+            for p in pruefen(&k, e, je.bestaetigt.as_ref().map(|(v, _)| v.as_str())) {
+                if !probleme.contains(&p) {
+                    probleme.push(p);
+                }
+            }
+        }
         for p in &probleme {
             ui.label(RichText::new(problem_text(tr, p)).color(fb(ui, crate::zeitleiste::ORANGE)));
         }
-        if historie.schon_gesendet(&k.name, video) {
+        if schon.is_empty() && videos.iter().any(|v| historie.schon_gesendet(&k.name, v)) {
             ui.label(
                 RichText::new(tr.t("Schon einmal an diesen Kanal gesendet.")).color(fb(ui, crate::zeitleiste::ORANGE)),
             );
         }
         // Senden (L-14.8: nur auf Klick)
-        let angaben_merken = |gemerkt: &mut Gemerkt, je: &mut JeKanal, angaben: &BTreeMap<String, String>| {
-            je.angaben = angaben.clone();
-            gemerkt.setzen(&k.name, je.clone());
-            gemerkt.speichern().err()
-        };
-        if let Some(adresse) = k.mailto(&werte) {
+        if let Some(adresse) = k.mailto(&einsendungen[0].werte) {
             if ui.add_enabled(probleme.is_empty(), egui::Button::new(tr.t("E-Mail-Programm öffnen"))).clicked() {
                 ui.ctx().open_url(egui::OpenUrl::new_tab(adresse));
-                let f = angaben_merken(gemerkt, &mut je, &self.angaben);
-                let h = historie.hinzufuegen(dp_einsendung::Eintrag {
-                    zeit: jetzt(),
-                    kanal: k.name.clone(),
-                    datei: video.clone(),
-                    status: Status::EmailGeoeffnet,
-                    quittung: String::new(),
+                je.angaben = self.angaben.clone();
+                gemerkt.setzen(&k.name, je.clone());
+                let mut f = gemerkt.speichern().err();
+                for v in &videos {
+                    let h = historie.hinzufuegen(dp_einsendung::Eintrag {
+                        zeit: jetzt(),
+                        kanal: k.name.clone(),
+                        datei: v.clone(),
+                        status: Status::EmailGeoeffnet,
+                        quittung: String::new(),
+                        einsendung: Some(kennung.clone()),
+                    });
+                    f = f.or(h.err());
+                }
+                let liste = videos.iter().map(|v| v.display().to_string()).collect::<Vec<_>>().join(", ");
+                self.meldung = f.map(|x| (x, true)).or_else(|| {
+                    Some((tr.t("Bitte das Video im E-Mail-Programm anhängen:").to_owned() + " " + &liste, false))
                 });
-                self.meldung = f.or(h.err()).map(|x| (x, true)).or_else(|| {
-                    Some((
-                        tr.t("Bitte das Video im E-Mail-Programm anhängen:").to_owned()
-                            + " "
-                            + &e.video.display().to_string(),
-                        false,
-                    ))
-                });
+                self.einsendung = None;
             }
         } else {
-            self.http_senden(ui, tr, &k, &e, video, &probleme, gemerkt, &mut je, historie);
+            let rest: Vec<Einsendung> = einsendungen.into_iter().filter(|e| !schon.contains(&e.video)).collect();
+            self.http_senden(ui, tr, &k, rest, &kennung, !schon.is_empty(), &probleme, gemerkt, &mut je, historie);
         }
         self.meldung_zeigen(ui);
+        self.abruf_zeigen(ui, tr);
         // Historie (L-14.7)
         egui::CollapsingHeader::new(tr.t("Bisherige Einsendungen")).id_salt("historie").show(ui, |ui| {
             if historie.eintraege.is_empty() {
@@ -375,6 +476,77 @@ impl Dialog {
         });
     }
 
+    /// „Kanal von Adresse hinzufügen“: Beschreibung (JSON) holen und im Kanalordner ablegen – nur auf Klick.
+    #[cfg(feature = "online-karte")]
+    fn abruf_zeigen(&mut self, ui: &mut egui::Ui, tr: &Uebersetzer) {
+        // Ergebnis eines laufenden Abrufs übernehmen
+        let fertig = self.abruf.as_ref().and_then(|a| a.lock().ok().and_then(|mut x| x.take()));
+        if let Some(r) = fertig {
+            self.abruf = None;
+            self.meldung = Some(match r {
+                Ok((k, json)) => match kanal_ordner() {
+                    Some(o) => {
+                        let ergebnis = std::fs::create_dir_all(&o)
+                            .and_then(|()| std::fs::write(o.join(dp_einsendung::kanal_dateiname(&k.name)), json));
+                        match ergebnis {
+                            Ok(()) => {
+                                self.neu_laden();
+                                if let Some(i) = self.kanaele.iter().position(|x| x.name == k.name) {
+                                    self.gewaehlt = i;
+                                }
+                                self.abruf_url.clear();
+                                (tr.tf("Kanal „{name}“ übernommen.", &[("name", k.name.clone())]), false)
+                            }
+                            Err(f) => (f.to_string(), true),
+                        }
+                    }
+                    None => (tr.t("Kein Ordner für Kanäle gefunden.").to_owned(), true),
+                },
+                Err(f) => (f, true),
+            });
+        }
+        egui::CollapsingHeader::new(tr.t("Kanal von Adresse hinzufügen")).id_salt("kanal_abruf").show(ui, |ui| {
+            ui.label(
+                RichText::new(tr.t(
+                    "Manche Kanäle stellen ihre Beschreibung unter einer Adresse bereit. Sie wird nur auf Klick geholt \
+                     und im Kanalordner abgelegt.",
+                ))
+                .weak()
+                .small(),
+            );
+            ui.horizontal(|ui| {
+                ui.add(egui::TextEdit::singleline(&mut self.abruf_url).hint_text("https://…").desired_width(300.0));
+                let geht = self.abruf.is_none() && self.abruf_url.trim().starts_with("http");
+                if ui.add_enabled(geht, egui::Button::new(tr.t("Abrufen"))).clicked() {
+                    let url = self.abruf_url.trim().to_owned();
+                    self.abruf_starten(ui.ctx(), url);
+                }
+                if self.abruf.is_some() {
+                    ui.spinner();
+                }
+            });
+        });
+    }
+
+    #[cfg(feature = "online-karte")]
+    fn abruf_starten(&mut self, ctx: &egui::Context, url: String) {
+        let ergebnis: Abruf = Default::default();
+        let (e, ctx) = (ergebnis.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let r = dp_einsendung::kanal_abrufen(&url, crate::karte::USER_AGENT);
+            if let Ok(mut x) = e.lock() {
+                *x = Some(r);
+            }
+            ctx.request_repaint();
+        });
+        self.abruf = Some(ergebnis);
+    }
+
+    #[cfg(not(feature = "online-karte"))]
+    fn abruf_zeigen(&mut self, _: &mut egui::Ui, _: &Uebersetzer) {
+        let _ = &self.abruf_url;
+    }
+
     fn meldung_zeigen(&self, ui: &mut egui::Ui) {
         if let Some((m, fehler)) = &self.meldung {
             let c = if *fehler { crate::zeitleiste::ROT } else { crate::zeitleiste::GRUEN };
@@ -389,8 +561,9 @@ impl Dialog {
         ui: &mut egui::Ui,
         tr: &Uebersetzer,
         k: &Kanal,
-        e: &Einsendung,
-        original: &Path,
+        rest: Vec<Einsendung>,
+        kennung: &str,
+        teilweise: bool,
         probleme: &[Problem],
         gemerkt: &mut Gemerkt,
         je: &mut JeKanal,
@@ -400,63 +573,91 @@ impl Dialog {
         let tus = matches!(k.ziel, dp_einsendung::Ziel::Tus { .. });
         match &self.senden {
             None => {
-                // angefangener Upload derselben Datei an diesen Kanal (L-14.8)
-                let offen = historie.offen_fuer(&k.name, &e.video).filter(|_| tus).map(|o| (o.url.clone(), o.zeit));
-                let mut fortsetzen = None;
+                // angefangene Uploads dieser Dateien an diesen Kanal (L-14.8)
+                let offen: Vec<Option<(String, u64)>> = rest
+                    .iter()
+                    .map(|e| historie.offen_fuer(&k.name, &e.video).filter(|_| tus).map(|o| (o.url.clone(), o.zeit)))
+                    .collect();
+                let seit = offen.iter().flatten().map(|o| o.1).min();
+                let mut los = false;
                 ui.horizontal(|ui| {
-                    let text = if offen.is_some() { tr.t("Fortsetzen") } else { tr.t("Senden") };
+                    let weiter = seit.is_some() || teilweise;
+                    let text = if weiter { tr.t("Fortsetzen") } else { tr.t("Senden") };
+                    let text = if rest.len() > 1 && !weiter {
+                        tr.tf("{n} Dateien senden", &[("n", rest.len().to_string())])
+                    } else {
+                        text.to_owned()
+                    };
                     if ui.add_enabled(probleme.is_empty(), egui::Button::new(RichText::new(text).strong())).clicked() {
-                        fortsetzen = Some(offen.as_ref().map(|o| o.0.clone()));
+                        los = true;
                     }
-                    if let Some((_, zeit)) = &offen {
-                        ui.label(
-                            RichText::new(tr.tf(
-                                "Angefangen {zeit} – geht an der abgebrochenen Stelle weiter.",
-                                &[("zeit", crate::texte::uhrzeit(*zeit as f64))],
-                            ))
-                            .weak()
-                            .small(),
-                        );
-                        if ui.small_button(tr.t("Neu beginnen")).clicked()
-                            && let Err(f) = historie.offen_entfernen(&k.name, &e.video)
-                        {
-                            self.meldung = Some((f, true));
+                    if weiter {
+                        if let Some(zeit) = seit {
+                            ui.label(
+                                RichText::new(tr.tf(
+                                    "Angefangen {zeit} – geht an der abgebrochenen Stelle weiter.",
+                                    &[("zeit", crate::texte::uhrzeit(zeit as f64))],
+                                ))
+                                .weak()
+                                .small(),
+                            );
+                        }
+                        if ui.small_button(tr.t("Neu beginnen")).clicked() {
+                            for e in &rest {
+                                if let Err(f) = historie.offen_entfernen(&k.name, &e.video) {
+                                    self.meldung = Some((f, true));
+                                }
+                            }
+                            self.einsendung = None;
                         }
                     }
                 });
-                if let Some(fortsetzen) = fortsetzen {
+                if los {
                     je.angaben = self.angaben.clone();
                     gemerkt.setzen(&k.name, je.clone());
                     self.meldung = gemerkt.speichern().err().map(|x| (x, true));
-                    let stand = std::sync::Arc::new(std::sync::Mutex::new((0, 0, None)));
+                    let stand = std::sync::Arc::new(std::sync::Mutex::new((0, 0, 0, None)));
                     let abbrechen = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-                    let angelegt = std::sync::Arc::new(std::sync::Mutex::new(None));
-                    let (st, ab, an, kanal, einsendung, ctx) =
-                        (stand.clone(), abbrechen.clone(), angelegt.clone(), k.clone(), e.clone(), ui.ctx().clone());
+                    let angelegt = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+                    let dateien: Vec<PathBuf> = rest.iter().map(|e| e.video.clone()).collect();
+                    let fortsetzen: Vec<Option<String>> = offen.into_iter().map(|o| o.map(|o| o.0)).collect();
+                    let (st, ab, an, kanal, ctx) =
+                        (stand.clone(), abbrechen.clone(), angelegt.clone(), k.clone(), ui.ctx().clone());
                     std::thread::spawn(move || {
-                        let mut melden = |f: dp_einsendung::Fortschritt| {
+                        let mut ergebnisse = Vec::new();
+                        for (i, e) in rest.iter().enumerate() {
                             if let Ok(mut s) = st.lock() {
-                                (s.0, s.1) = (f.bytes, f.gesamt);
+                                (s.0, s.1, s.2) = (0, 0, i);
                             }
-                            ctx.request_repaint();
-                        };
-                        let mut merken = |o: &str| {
-                            if let Ok(mut a) = an.lock() {
-                                *a = Some(o.to_owned());
+                            let mut melden = |f: dp_einsendung::Fortschritt| {
+                                if let Ok(mut s) = st.lock() {
+                                    (s.0, s.1) = (f.bytes, f.gesamt);
+                                }
+                                ctx.request_repaint();
+                            };
+                            let mut merken = |o: &str| {
+                                if let Ok(mut a) = an.lock() {
+                                    a.push((i, o.to_owned()));
+                                }
+                                ctx.request_repaint();
+                            };
+                            let r = dp_einsendung::senden_mit(
+                                &kanal,
+                                e,
+                                crate::karte::USER_AGENT,
+                                &ab,
+                                &mut melden,
+                                fortsetzen[i].as_deref(),
+                                &mut merken,
+                            );
+                            let fehler = r.is_err();
+                            ergebnisse.push(r);
+                            if fehler {
+                                break;
                             }
-                            ctx.request_repaint();
-                        };
-                        let r = dp_einsendung::senden_mit(
-                            &kanal,
-                            &einsendung,
-                            crate::karte::USER_AGENT,
-                            &ab,
-                            &mut melden,
-                            fortsetzen.as_deref(),
-                            &mut merken,
-                        );
+                        }
                         if let Ok(mut s) = st.lock() {
-                            s.2 = Some(r);
+                            s.3 = Some(ergebnisse);
                         }
                         ctx.request_repaint();
                     });
@@ -464,54 +665,82 @@ impl Dialog {
                         stand,
                         abbrechen,
                         kanal: k.name.clone(),
-                        datei: original.to_owned(),
-                        gesendet: e.video.clone(),
+                        einsendung: kennung.to_owned(),
+                        dateien,
                         angelegt,
                     });
                 }
             }
             Some(s) => {
-                // neu angelegten Upload sofort merken, damit ein Abbruch (auch ein Absturz) fortgesetzt werden kann
-                if let Some(o) = s.angelegt.lock().ok().and_then(|mut a| a.take())
-                    && let Err(f) = historie.offen_merken(&s.kanal, &s.gesendet, &o)
-                {
-                    self.meldung = Some((f, true));
+                // neu angelegte Uploads sofort merken, damit ein Abbruch (auch ein Absturz) fortgesetzt werden kann
+                let neu: Vec<(usize, String)> =
+                    s.angelegt.lock().map(|mut a| std::mem::take(&mut *a)).unwrap_or_default();
+                for (i, o) in neu {
+                    if let Some(d) = s.dateien.get(i)
+                        && let Err(f) = historie.offen_merken(&s.kanal, d, &o, Some(&s.einsendung))
+                    {
+                        self.meldung = Some((f, true));
+                    }
                 }
-                let (bytes, gesamt, ergebnis) = s.stand.lock().map(|x| (x.0, x.1, x.2.clone())).unwrap_or_default();
+                let (bytes, gesamt, nr, ergebnis) =
+                    s.stand.lock().map(|x| (x.0, x.1, x.2, x.3.clone())).unwrap_or_default();
                 match ergebnis {
                     None => {
                         ui.horizontal(|ui| {
                             let anteil = if gesamt > 0 { bytes as f32 / gesamt as f32 } else { 0.0 };
-                            ui.add(egui::ProgressBar::new(anteil).desired_width(300.0).text(format!(
-                                "{} / {} MB",
-                                tr.zahl(bytes as f64 / 1e6, 1),
-                                tr.zahl(gesamt as f64 / 1e6, 1)
-                            )));
+                            let mb =
+                                format!("{} / {} MB", tr.zahl(bytes as f64 / 1e6, 1), tr.zahl(gesamt as f64 / 1e6, 1));
+                            let text = if s.dateien.len() > 1 {
+                                tr.tf(
+                                    "Datei {i} von {n}: {mb}",
+                                    &[("i", (nr + 1).to_string()), ("n", s.dateien.len().to_string()), ("mb", mb)],
+                                )
+                            } else {
+                                mb
+                            };
+                            ui.add(egui::ProgressBar::new(anteil).desired_width(300.0).text(text));
                             if ui.button(tr.t("Abbrechen")).clicked() {
                                 s.abbrechen.store(true, Ordering::Relaxed);
                             }
                         });
                     }
-                    Some(r) => {
+                    Some(ergebnisse) => {
                         let abgebrochen = s.abbrechen.load(Ordering::Relaxed);
-                        let (status, quittung) = match &r {
-                            Ok(q) => (Status::Gesendet, q.text.clone()),
-                            Err(_) if abgebrochen => (Status::Abgebrochen, String::new()),
-                            Err(f) => (Status::Fehler, f.clone()),
-                        };
-                        let eintrag = dp_einsendung::Eintrag {
-                            zeit: jetzt(),
-                            kanal: s.kanal.clone(),
-                            datei: s.datei.clone(),
-                            status,
-                            quittung: quittung.clone(),
-                        };
-                        let mut h = historie.hinzufuegen(eintrag).err();
-                        if status == Status::Gesendet {
-                            h = h.or(historie.offen_entfernen(&s.kanal, &s.gesendet).err());
+                        let mut fehler: Option<String> = None;
+                        let mut status_letzt = Status::Gesendet;
+                        let mut quittungen = Vec::new();
+                        for (i, r) in ergebnisse.iter().enumerate() {
+                            let (status, quittung) = match r {
+                                Ok(q) => (Status::Gesendet, q.text.clone()),
+                                Err(_) if abgebrochen => (Status::Abgebrochen, String::new()),
+                                Err(f) => (Status::Fehler, f.clone()),
+                            };
+                            let eintrag = dp_einsendung::Eintrag {
+                                zeit: jetzt(),
+                                kanal: s.kanal.clone(),
+                                datei: s.dateien[i].clone(),
+                                status,
+                                quittung: quittung.clone(),
+                                einsendung: Some(s.einsendung.clone()),
+                            };
+                            fehler = fehler.or(historie.hinzufuegen(eintrag).err());
+                            if status == Status::Gesendet {
+                                fehler = fehler.or(historie.offen_entfernen(&s.kanal, &s.dateien[i]).err());
+                                if !quittung.is_empty() && !quittungen.contains(&quittung) {
+                                    quittungen.push(quittung);
+                                }
+                            } else {
+                                quittungen = vec![quittung];
+                            }
+                            status_letzt = status;
                         }
-                        let fortsetzbar = tus && historie.offen_fuer(&s.kanal, &s.gesendet).is_some();
-                        self.meldung = Some(match (status, h) {
+                        let alle = status_letzt == Status::Gesendet && ergebnisse.len() == s.dateien.len();
+                        if alle {
+                            self.einsendung = None;
+                        }
+                        let fortsetzbar = tus || ergebnisse.len() > 1;
+                        let quittung = quittungen.join(" · ");
+                        self.meldung = Some(match (status_letzt, fehler) {
                             (_, Some(f)) => (f, true),
                             (Status::Gesendet, None) => (format!("{} {quittung}", tr.t("Gesendet.")), false),
                             (Status::Abgebrochen, None) if fortsetzbar => {
@@ -536,8 +765,9 @@ impl Dialog {
         ui: &mut egui::Ui,
         tr: &Uebersetzer,
         _: &Kanal,
-        _: &Einsendung,
-        _: &Path,
+        _: Vec<Einsendung>,
+        _: &str,
+        _: bool,
         _: &[Problem],
         _: &mut Gemerkt,
         _: &mut JeKanal,

@@ -414,6 +414,11 @@ Bericht wie D-13.
     (Rechteck) bzw. im Kontextmenü „Im Fenster maximieren“: die Perspektive füllt die Videofläche, das Programmfenster
     bleibt, wie es ist (kein Vollbild). Noch einmal klicken oder Esc zeigt wieder alle. Doppelklick und der rechte Knopf
     schalten weiter das Vollbild; Wechsel zwischen beiden direkt möglich?
+72. **Einsenden an den eigenen Kanal (vom Nutzer gewünscht):** Sobald die Einsende-App den Kanal unter einer Adresse
+    anbietet: im Dialog „Einsenden“ → „Kanal von Adresse hinzufügen“ die Adresse eintragen, „Abrufen“. Einen Zuschnitt
+    mit Front und Heck senden; während der zweiten Datei abbrechen, dann „Fortsetzen“: kommen beide in **einer**
+    Einsendung an, die erste nicht doppelt? Steht danach die Eingangsnummer in der Meldung und in der Historie?
+    Im Bericht nur gesendet/nicht gesendet und Fehlermeldungen, keine Adressen, Namen oder Inhalte.
 
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 

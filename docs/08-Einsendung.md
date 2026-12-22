@@ -11,6 +11,10 @@ So lassen sich Kanäle nachrüsten, ohne den Player neu zu bauen – und Kanäle
 Einsende-App, Zugangsdaten) bleiben in einer Datei beim Nutzer, nie im öffentlichen Quelltext. Der Knopf „Beispiel
 anlegen“ im Dialog legt die Vorlage unten an.
 
+**Kanal von Adresse hinzufügen:** Stellt ein Kanal seine Beschreibung unter einer Adresse bereit (z. B.
+`https://example.org/kanal.json`), holt der Dialog sie auf Klick und legt sie im Ordner ab; das Feld `quelle` merkt
+die Adresse, „Aktualisieren“ holt sie dort neu (etwa wenn sich die Bedingungen geändert haben).
+
 ## Aufbau
 
 ```json
@@ -51,11 +55,19 @@ anlegen“ im Dialog legt die Vorlage unten an.
 | `angaben` | abgefragte Felder: `schluessel`, `bezeichnung`, `art` (`text`, `mehrzeilig`, `email`, `ja_nein`, `auswahl` mit `werte`), `pflicht`; je Kanal gemerkt (L-14.6) |
 | `ziel` | `{"art": "http", …}` (Webformular, `multipart/form-data`), `{"art": "tus", "url", "metadaten", "begleitdatei"}` (wiederaufnehmbar, siehe unten) oder `{"art": "email", "adresse", "betreff", "text"}` |
 | `telemetrie` | Begleitdatei (`.gps.json`) mitsenden, Standard `true` (Feld `begleitdatei_feld` beim HTTP-Ziel) |
+| `quelle` | Adresse, von der die Beschreibung stammt (setzt „Kanal von Adresse hinzufügen“) |
 
 **Vorlagen** in `felder`, `metadaten`, `betreff`, `text`: `{schluessel}` jeder Angabe sowie automatisch `{ort}`, `{lat}`, `{lon}`,
 `{datum}`, `{uhrzeit}`, `{dauer_s}`, `{rolle}` (Perspektive), `{versatz_s}` (Beginn des Zuschnitts in der
-Originalfahrt), `{datei}`, `{kanal}`; mit aktivem Profil (L-19) `{profil}`, `{kamera}` und – wenn die Zeitzone der
-Kamera eingetragen ist – `{zeitzone}` (`UTC+1`) und `{zeit_utc}` (Beginn als UTC, `2026-03-14T08:20:00Z`).
+Originalfahrt), `{datei}`, `{kanal}`, `{bedingungen_version}` (bestätigte Fassung); mit aktivem Profil (L-19)
+`{profil}`, `{kamera}` und – wenn die Zeitzone der Kamera eingetragen ist – `{zeitzone}` (`UTC+1`) und `{zeit_utc}`
+(Beginn als UTC, `2026-03-14T08:20:00Z`).
+
+**Mehrere Perspektiven:** Im Dialog lassen sich mehrere Perspektiven ankreuzen; jede geht als eigene Datei (eigene
+Anfrage bzw. eigener Upload), nacheinander. Gemeinsam ist ihnen `{einsendung}` – eine zufällige Kennung je
+Einsendung –, dazu `{nummer}` (1, 2, …) und `{anzahl}`; so kann der Kanal sie zu einer Einsendung zusammenfassen.
+Bricht das Senden nach der ersten Datei ab, ergänzt „Fortsetzen“ dieselbe Einsendung (gleiche Kennung) um die
+übrigen.
 
 ### Wiederaufnehmbares Hochladen (tus)
 
@@ -68,7 +80,8 @@ Server-Bausteine (z. B. tusd) können das.
   "art": "tus",
   "url": "https://example.org/files/",
   "metadaten": { "name": "{name}", "email": "{email}", "ort": "{ort}", "datum": "{datum}" },
-  "begleitdatei": true
+  "begleitdatei": true,
+  "stueck_mb": 8
 }
 ```
 
@@ -79,7 +92,10 @@ Server-Bausteine (z. B. tusd) können das.
   Änderungszeit der Datei, höchstens 7 Tage). Nach Abbruch, Netzfehler oder Absturz steht im Dialog „Fortsetzen“: es
   geht an der Stelle weiter, die der Kanal bestätigt. Kennt der Kanal den Upload nicht mehr, wird neu angelegt.
   „Neu beginnen“ verwirft den angefangenen Upload.
-- Als Quittung steht die Adresse des Uploads in der Historie.
+- `stueck_mb` (optional) teilt das Hochladen in `PATCH`-Anfragen von höchstens so vielen MB – für Server oder
+  Vorschaltrechner mit begrenzter Anfragegröße. Ohne geht der Rest in einer Anfrage.
+- Als Quittung steht in der Historie der Text, mit dem der Kanal das letzte Stück beantwortet (z. B. eine
+  Eingangsnummer), sonst die Adresse des Uploads.
 
 ## Verhalten
 

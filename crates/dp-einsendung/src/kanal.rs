@@ -22,6 +22,9 @@ pub struct Kanal {
     /// Begleitdatei mit der Telemetrie mitsenden, falls vorhanden.
     #[serde(default = "ja")]
     pub telemetrie: bool,
+    /// Adresse, von der die Beschreibung stammt („Kanal von Adresse hinzufügen“); „Aktualisieren“ holt sie dort neu.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quelle: Option<String>,
 }
 
 fn ja() -> bool {
@@ -103,6 +106,9 @@ pub enum Ziel {
         /// Adresse des Videos.
         #[serde(default)]
         begleitdatei: bool,
+        /// Höchstens so viele MB je `PATCH` (für Server mit begrenzter Anfragegröße); ohne: alles in einem.
+        #[serde(default)]
+        stueck_mb: Option<f64>,
     },
     /// E-Mail-Programm öffnen (Anhang hängt der Nutzer selbst an).
     Email {
@@ -154,6 +160,22 @@ impl Kanal {
     }
 }
 
+/// Dateiname für eine Kanalbeschreibung aus ihrem Namen (nur Buchstaben, Ziffern, `-`).
+pub fn kanal_dateiname(name: &str) -> String {
+    let mut s: String = name
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c.to_ascii_lowercase() } else { '-' })
+        .collect::<String>()
+        .split('-')
+        .filter(|t| !t.is_empty())
+        .collect::<Vec<_>>()
+        .join("-");
+    if s.is_empty() {
+        s = "kanal".into();
+    }
+    s.chars().take(60).collect::<String>() + ".json"
+}
+
 /// Alle Kanäle aus `ordner/*.json` (sortiert nach Name); fehlerhafte Dateien mit Fehlermeldung.
 pub fn kanaele_laden(ordner: &Path) -> (Vec<Kanal>, Vec<String>) {
     let (mut gut, mut fehler) = (Vec::new(), Vec::new());
@@ -178,6 +200,12 @@ pub fn kanaele_laden(ordner: &Path) -> (Vec<Kanal>, Vec<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dateiname_aus_namen() {
+        assert_eq!(kanal_dateiname("Mein Kanal (Test)"), "mein-kanal-test.json");
+        assert_eq!(kanal_dateiname("../.."), "kanal.json");
+    }
 
     pub const BEISPIEL: &str = r#"{
         "name": "Beispielkanal",
