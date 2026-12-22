@@ -407,6 +407,9 @@ Bericht wie D-13.
 69. **Generische Tempolimits (vom Nutzer gemeldet):** Eine Fahrt über Landstraßen in Deutschland ohne Schild (nur
     „100 außerorts“) mit eingeschalteten Tempolimits öffnen: Steht dort jetzt 100 statt nichts? Straßen ganz ohne
     Angabe in OpenStreetMap bleiben ohne Limit – im Bericht nur die Zahl solcher Stellen, keine Orte.
+70. **In/Out ziehen (vom Nutzer gewünscht):** In und Out setzen, dann die gelben Marken in der Zeitleiste mit der
+    Maus verschieben (auch gezoomt, auch mit Touchpad). Zeigt der Mauszeiger über einer Marke den Doppelpfeil, folgt
+    das Bild der Marke, und bleibt In vor Out? Ein Klick neben die Marke springt weiter nur an die Stelle.
 
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 

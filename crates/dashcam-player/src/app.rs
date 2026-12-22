@@ -5183,7 +5183,7 @@ impl eframe::App for App {
                             &mut sonst.insert((w.fahrt, a)).1
                         }
                     };
-                    if let Some(z) = zeitleiste::zeichnen(ui, &tr, fahrt, t, self.marken, &lz, &ueber, aus) {
+                    if let Some(z) = zeitleiste::zeichnen(ui, &tr, fahrt, t, &mut self.marken, &lz, &ueber, aus) {
                         sprung = Some(z);
                     }
                     zeitleiste::uebersicht(ui, &tr, aus, dauer, t);

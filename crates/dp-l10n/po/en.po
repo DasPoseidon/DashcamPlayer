@@ -2028,8 +2028,8 @@ msgstr "Map in a large window"
 msgid "Ziehen verschiebt den sichtbaren Bereich"
 msgstr "Drag to move the visible range"
 
-msgid "Mausrad oder zwei Finger: zoomen · Umschalt+Mausrad: verschieben"
-msgstr "Mouse wheel or two fingers: zoom · Shift+wheel: scroll"
+msgid "Mausrad oder zwei Finger: zoomen · Umschalt+Mausrad: verschieben · In/Out-Marken lassen sich ziehen"
+msgstr "Mouse wheel or two fingers: zoom · Shift+wheel: scroll · In/Out marks can be dragged"
 
 msgid "Ton dieser Fahrt hören"
 msgstr "Hear this drive's audio"

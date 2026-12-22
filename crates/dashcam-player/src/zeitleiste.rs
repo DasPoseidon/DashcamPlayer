@@ -175,14 +175,14 @@ pub fn uebersicht(ui: &mut egui::Ui, tr: &dp_l10n::Uebersetzer, a: &mut Ausschni
 }
 
 /// Zeichnet die Zeitleiste mit In/Out-Marken im Ausschnitt `a`; liefert die gewünschte Zeit, wenn geklickt/gezogen
-/// wurde.
+/// wurde. Ein Ziehen, das an einer Marke beginnt, verschiebt diese Marke (und zeigt das Bild dort).
 #[allow(clippy::too_many_arguments)]
 pub fn zeichnen(
     ui: &mut egui::Ui,
     tr: &dp_l10n::Uebersetzer,
     fahrt: &Fahrt,
     t: f64,
-    marken: (Option<f64>, Option<f64>),
+    marken: &mut (Option<f64>, Option<f64>),
     lesezeichen: &[f64],
     ueberschreitungen: &[(f64, f64)],
     a: &mut Ausschnitt,
@@ -195,9 +195,41 @@ pub fn zeichnen(
         a.folgen(t, dauer);
     }
     let a = *a;
-    let antwort = antwort.on_hover_text(tr.t("Mausrad oder zwei Finger: zoomen · Umschalt+Mausrad: verschieben"));
-    let p = ui.painter_at(rect);
     let x = |s: f64| a.x(rect, s);
+    // In/Out mit der Maus: Ziehen, das an einer Marke beginnt, verschiebt sie
+    let griff_id = antwort.id.with("marke");
+    if antwort.drag_started() {
+        let start = ui.input(|i| i.pointer.press_origin()).or(antwort.interact_pointer_pos());
+        let griff = start.and_then(|z| marke_bei(*marken, &a, rect, z.x));
+        ui.data_mut(|d| d.insert_temp(griff_id, griff));
+    }
+    let griff: Option<bool> = if antwort.dragged() { ui.data(|d| d.get_temp(griff_id)).flatten() } else { None };
+    if griff.is_some()
+        || antwort.hover_pos().is_some_and(|z| !antwort.dragged() && marke_bei(*marken, &a, rect, z.x).is_some())
+    {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+    }
+    let mut marke_gezogen = None;
+    if let Some(links) = griff
+        && let Some(z) = antwort.interact_pointer_pos()
+    {
+        let s = a.zeit(rect, z.x).clamp(0.0, dauer);
+        let s = if links {
+            let s = marken.1.map_or(s, |b| s.min(b));
+            marken.0 = Some(s);
+            s
+        } else {
+            let s = marken.0.map_or(s, |a| s.max(a));
+            marken.1 = Some(s);
+            s
+        };
+        marke_gezogen = Some(s);
+    }
+    let marken = *marken;
+    let antwort = antwort.on_hover_text(
+        tr.t("Mausrad oder zwei Finger: zoomen · Umschalt+Mausrad: verschieben · In/Out-Marken lassen sich ziehen"),
+    );
+    let p = ui.painter_at(rect);
     // nur die Punkte im Ausschnitt (und je einen davor/dahinter) zeichnen
     let sichtbar = |ts: &[f64]| {
         let i0 = ts.partition_point(|s| *s < a.von).saturating_sub(1);
@@ -365,12 +397,26 @@ pub fn zeichnen(
         let kopf = x(t);
         p.line_segment([pos2(kopf, rect.top() - 2.0), pos2(kopf, rect.bottom() + 2.0)], Stroke::new(2.0, vorn));
     }
+    if marke_gezogen.is_some() {
+        return marke_gezogen;
+    }
     if (antwort.clicked() || antwort.dragged())
         && let Some(z) = antwort.interact_pointer_pos()
     {
         return Some(a.zeit(rect, z.x));
     }
     None
+}
+
+/// Liegt eine sichtbare In/Out-Marke höchstens 6 Punkte neben `px`? `Some(true)` = In, `Some(false)` = Out (die
+/// nähere).
+fn marke_bei(marken: (Option<f64>, Option<f64>), a: &Ausschnitt, rect: Rect, px: f32) -> Option<bool> {
+    [(marken.0, true), (marken.1, false)]
+        .into_iter()
+        .filter_map(|(m, links)| m.filter(|m| (a.von..=a.bis).contains(m)).map(|m| ((a.x(rect, m) - px).abs(), links)))
+        .filter(|(d, _)| *d <= 6.0)
+        .min_by(|x, y| x.0.total_cmp(&y.0))
+        .map(|(_, links)| links)
 }
 
 #[cfg(test)]
@@ -396,6 +442,20 @@ mod tests {
         assert!((a.breite() - KLEINSTER_S).abs() < 1e-9);
         a.zoomen(0.0, -40.0, dauer);
         assert_eq!((a.von, a.bis), (0.0, dauer));
+    }
+
+    #[test]
+    fn marke_greifen() {
+        let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(1000.0, 30.0));
+        let a = Ausschnitt::ganz(100.0);
+        // In bei 20 s (x = 200), Out bei 21 s (x = 210): die nähere gewinnt
+        let m = (Some(20.0), Some(21.0));
+        assert_eq!(marke_bei(m, &a, rect, 196.0), Some(true));
+        assert_eq!(marke_bei(m, &a, rect, 212.0), Some(false));
+        assert_eq!(marke_bei(m, &a, rect, 300.0), None);
+        // außerhalb des Ausschnitts nicht greifbar
+        let z = Ausschnitt::bereich(50.0, 60.0, 100.0);
+        assert_eq!(marke_bei(m, &z, rect, 0.0), None);
     }
 
     #[test]
