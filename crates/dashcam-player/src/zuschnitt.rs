@@ -21,6 +21,8 @@ enum Meldung {
         laenge_s: f64,
         luecke: bool,
         zu_kurz: bool,
+        /// Beschädigte Pakete, die ausgelassen wurden.
+        ausgelassen: usize,
         begleitdatei: bool,
         einbettung: Option<Einbettung>,
     },
@@ -50,6 +52,7 @@ struct Zeile {
     einbettung: Option<Einbettung>,
     luecke: bool,
     zu_kurz: bool,
+    ausgelassen: usize,
     fehler: bool,
 }
 
@@ -294,7 +297,7 @@ impl Dialog {
         while let Ok(m) = rx.try_recv() {
             match m {
                 Meldung::Fortschritt(f) => self.fortschritt = f,
-                Meldung::Fertig { rolle, datei, laenge_s, luecke, zu_kurz, begleitdatei, einbettung } => {
+                Meldung::Fertig { rolle, datei, laenge_s, luecke, zu_kurz, ausgelassen, begleitdatei, einbettung } => {
                     let name = datei.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                     self.ergebnisse.push(datei);
                     self.zeilen.push(Zeile {
@@ -304,6 +307,7 @@ impl Dialog {
                         einbettung,
                         luecke,
                         zu_kurz,
+                        ausgelassen,
                         fehler: false,
                     });
                 }
@@ -314,6 +318,7 @@ impl Dialog {
                     einbettung: None,
                     luecke: false,
                     zu_kurz: false,
+                    ausgelassen: 0,
                     fehler: true,
                 }),
                 Meldung::Ende => ende = true,
@@ -504,6 +509,16 @@ impl Dialog {
                         text.push_str(&format!(
                             " · {}",
                             tr.t("kürzer als gewünscht – Quelle nicht vollständig lesbar?")
+                        ));
+                    }
+                    if z.ausgelassen > 0 {
+                        text.push_str(&format!(
+                            " · {}",
+                            tr.tn(
+                                "{n} beschädigtes Paket ausgelassen",
+                                "{n} beschädigte Pakete ausgelassen",
+                                z.ausgelassen
+                            )
                         ));
                     }
                     let farbe = if z.fehler || z.zu_kurz || matches!(z.einbettung, Some(Einbettung::Fehler(_))) {
@@ -705,6 +720,7 @@ fn ausfuehren(auftraege: &[PlanSpur], fahrt: &Fahrt, von: f64, ablage: &Ablage, 
                     laenge_s: e.laenge_s,
                     luecke: s.luecke,
                     zu_kurz: !e.zu_kurz.is_empty(),
+                    ausgelassen: e.ausgelassen,
                     begleitdatei: geschrieben,
                     einbettung,
                 });

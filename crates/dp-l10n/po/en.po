@@ -2790,3 +2790,9 @@ msgstr "Join recordings in “Unreviewed” into trips across pauses"
 
 msgid "Aus: Jede gesicherte Aufnahme ist ein eigener Eintrag, nur lückenlos folgende Dateien gehören zusammen. Clips und Eingesendet bleiben immer einzelne Einträge."
 msgstr "Off: every saved recording is its own entry; only files that follow without a gap belong together. Clips and Submitted always stay single entries."
+
+msgid "{n} beschädigtes Paket ausgelassen"
+msgstr "{n} damaged packet skipped"
+
+msgid "{n} beschädigte Pakete ausgelassen"
+msgstr "{n} damaged packets skipped"

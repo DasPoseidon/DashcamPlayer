@@ -72,3 +72,17 @@ pub fn strenge_zeitstempel(octx: &ff::format::context::Output) -> bool {
     // SAFETY: `oformat` eines gültigen Ausgangskontexts; nur lesend.
     unsafe { (*(*octx.as_ptr()).oformat).flags & ff::ffi::AVFMT_TS_NONSTRICT == 0 }
 }
+
+/// Automatische Bitstrom-Filter des Muxers abschalten (`AVFMT_FLAG_AUTO_BSF`). Der MP4-Muxer schaltet sonst
+/// `aac_adtstoasc` ein, wenn das **erste** Tonpaket zufällig mit dem ADTS-Muster (0xFFF…) beginnt – bei Ton, der schon
+/// ohne ADTS vorliegt, scheitert danach jedes Paket mit „Invalid data found“.
+pub fn ohne_auto_filter(octx: &mut ff::format::context::Output) {
+    // SAFETY: gültiger Ausgangskontext vor dem Schreiben des Kopfs; `flags` ist eine einfache Zahl.
+    unsafe { (*octx.as_mut_ptr()).flags &= !ff::ffi::AVFMT_FLAG_AUTO_BSF }
+}
+
+/// Größe der Codec-Beschreibung (`extradata`) eines Eingangsstroms.
+pub fn beschreibung_groesse(st: &ff::format::stream::Stream) -> i32 {
+    // SAFETY: nur lesend.
+    unsafe { (*st.parameters().as_ptr()).extradata_size }
+}

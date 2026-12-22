@@ -1551,30 +1551,6 @@ impl Dialog {
                         .color(crate::farben::fb(ui, crate::zeitleiste::ORANGE)),
                     );
                 }
-                let bereich = self.bild.as_ref().and_then(|(_, b, h)| schriften.bereich(*b, *h));
-                neuer_bereich = self.vorschau_zeigen(ui, tr, &g, bereich);
-                let bh = self.bild.as_ref().map(|(_, b, h)| (*b, *h));
-                for (i, (zeile, _)) in g.zeilen.iter().enumerate() {
-                    ui.separator();
-                    let Some(t) = self.textur(ui.ctx(), i) else { continue };
-                    let Some(e) = self.eingaben.get_mut(i) else { continue };
-                    let id = ui.make_persistent_id(("ocr-eingabe", i));
-                    let (geaendert, lernen_jetzt) = zeile_bearbeiten(ui, tr, &t, zeile, e, id, i == 0);
-                    if geaendert && let Some((b, h)) = bh {
-                        e.vorschlagen(&schriften.fuer(b, h), zeile);
-                    }
-                    if lernen_jetzt {
-                        lernen = Some(i);
-                    }
-                }
-                if self.eingaben.len() > 1 && ui.button(tr.t("Alle Zeilen lernen")).on_hover_text(tr.t("Lernt alle Zeilen mit dem, was getippt, grün oder orange darunter steht.")).clicked() {
-                    alle_lernen = true;
-                }
-                if let Some((m, fehler)) = &self.meldung {
-                    let farbe = if *fehler { crate::zeitleiste::ROT } else { crate::zeitleiste::GRUEN };
-                    ui.label(RichText::new(m).color(crate::farben::fb(ui, farbe)));
-                }
-                ui.separator();
                 let l = g.lesung;
                 let mut teile = Vec::new();
                 if let Some(v) = l.kmh {
@@ -1677,6 +1653,32 @@ impl Dialog {
                     let _ = clips;
                     ui.label(RichText::new(tr.t("Das Lesen ganzer Fahrten braucht FFmpeg.")).weak());
                 }
+                ui.separator();
+                let bereich = self.bild.as_ref().and_then(|(_, b, h)| schriften.bereich(*b, *h));
+                neuer_bereich = self.vorschau_zeigen(ui, tr, &g, bereich);
+                let bh = self.bild.as_ref().map(|(_, b, h)| (*b, *h));
+                // getippt wird zuerst in die Zeile mit den meisten Zeichen (nicht in ein Logo darüber)
+                let laengste = (0..g.zeilen.len()).max_by_key(|&i| (g.zeilen[i].0.glyphen.len(), usize::MAX - i));
+                for (i, (zeile, _)) in g.zeilen.iter().enumerate() {
+                    ui.separator();
+                    let Some(t) = self.textur(ui.ctx(), i) else { continue };
+                    let Some(e) = self.eingaben.get_mut(i) else { continue };
+                    let id = ui.make_persistent_id(("ocr-eingabe", i));
+                    let (geaendert, lernen_jetzt) = zeile_bearbeiten(ui, tr, &t, zeile, e, id, Some(i) == laengste);
+                    if geaendert && let Some((b, h)) = bh {
+                        e.vorschlagen(&schriften.fuer(b, h), zeile);
+                    }
+                    if lernen_jetzt {
+                        lernen = Some(i);
+                    }
+                }
+                if self.eingaben.len() > 1 && ui.button(tr.t("Alle Zeilen lernen")).on_hover_text(tr.t("Lernt alle Zeilen mit dem, was getippt, grün oder orange darunter steht.")).clicked() {
+                    alle_lernen = true;
+                }
+                if let Some((m, fehler)) = &self.meldung {
+                    let farbe = if *fehler { crate::zeitleiste::ROT } else { crate::zeitleiste::GRUEN };
+                    ui.label(RichText::new(m).color(crate::farben::fb(ui, farbe)));
+                }
             });
         self.offen = offen;
         if let Some(i) = lernen {
@@ -1747,6 +1749,9 @@ fn zelle_text(ui: &egui::Ui, z: Zelle) -> (String, egui::Color32) {
 /// Eine Zeile bearbeiten: Ausschnitt aus dem Bild, darunter je Zeichen das getippte, erkannte oder „?“; das
 /// ausgewählte ist markiert und darunter groß zu sehen. Tippen ersetzt es, Pfeiltasten wählen, Rücktaste löscht;
 /// ein Klick in die Zeile wählt das Zeichen dort. Rückgabe: (Eingabe geändert, „Lernen“ gedrückt).
+/// So hoch (Punkte) zeigt der Dialog eine Zeile der Einblendung höchstens.
+const ZEILE_HOCH: f32 = 64.0;
+
 fn zeile_bearbeiten(
     ui: &mut egui::Ui,
     tr: &Uebersetzer,
@@ -1762,7 +1767,8 @@ fn zeile_bearbeiten(
     }
     e.auswahl = e.auswahl.min(n - 1);
     let (tw, th) = (t.resolution()[0] as f32, t.resolution()[1] as f32);
-    let f = (ui.available_width() / tw).min(3.0);
+    // höchstens so hoch wie zwei Textzeilen: ein großes Logo (etwa der Kameraname) soll den Dialog nicht füllen
+    let f = (ui.available_width() / tw).min(3.0).min(ZEILE_HOCH / th.max(1.0));
     let schrift = egui::FontId::monospace(14.0);
     let reihe = ui.fonts_mut(|fo| fo.row_height(&schrift)) + 4.0;
     let (rect, _) = ui.allocate_exact_size(egui::vec2(tw * f, th * f + reihe), egui::Sense::hover());

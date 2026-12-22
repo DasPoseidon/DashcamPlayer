@@ -245,3 +245,118 @@ fn ziel_wird_nicht_ueberschrieben() {
     assert!(e.is_err());
     assert_eq!(std::fs::read(&ziel).unwrap(), b"x");
 }
+
+/// Ton-Pakete, die zufällig mit dem ADTS-Muster (0xFFF…) beginnen: Der Muxer schaltete sonst einen Umwandler ein, und
+/// der Schnitt scheiterte mit „Invalid data found“. Ein paar so beginnende Pakete am Schnittbeginn werden ausgelassen.
+#[test]
+fn ton_mit_adts_muster_am_schnittbeginn() {
+    if !ffmpeg_da() || !encoder_da("libx264") {
+        return;
+    }
+    let o = ordner("adts");
+    let roh = o.0.join("roh.mp4");
+    ffmpeg(&[
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc=size=160x120:rate=30",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=frequency=440:sample_rate=16000",
+        "-t",
+        "4",
+        "-c:v",
+        "libx264",
+        "-g",
+        "15",
+        "-c:a",
+        "aac",
+        "-ac",
+        "1",
+        roh.to_str().unwrap(),
+    ])
+    .unwrap();
+    let pakete = Command::new("ffprobe")
+        .args(["-v", "error", "-select_streams", "a", "-show_entries", "packet=pts_time,pos", "-of", "csv=p=0"])
+        .arg(&roh)
+        .output()
+        .unwrap();
+    let mut daten = std::fs::read(&roh).unwrap();
+    let mut gepatcht = 0;
+    for z in String::from_utf8_lossy(&pakete.stdout).lines() {
+        let mut f = z.split(',');
+        let (Some(t), Some(pos)) =
+            (f.next().and_then(|t| t.parse::<f64>().ok()), f.next().and_then(|p| p.parse::<usize>().ok()))
+        else {
+            continue;
+        };
+        if (1.85..2.0).contains(&t) {
+            daten[pos] = 0xFF;
+            daten[pos + 1] = 0xF1;
+            gepatcht += 1;
+        }
+    }
+    assert!(gepatcht > 0);
+    let quelle = o.0.join("adts.mp4");
+    std::fs::write(&quelle, daten).unwrap();
+    let ziel = o.0.join("schnitt.mp4");
+    let e = schneiden(&[teil(&quelle, 2.0, 3.0)], &ziel, &mut |_| {}).expect("Schnitt");
+    assert!(e.ausgelassen > 0 && e.ausgelassen <= gepatcht, "{}", e.ausgelassen);
+    assert!(dauer(&ziel) > 0.9);
+}
+
+/// Leeres Tonpaket am Schnittbeginn (wie am Anfang von 70mai-Ereignisaufnahmen): Der MP4-Muxer lehnte es mit
+/// „Invalid data found“ ab, und der ganze Schnitt scheiterte. Leere Pakete werden jetzt übergangen.
+#[test]
+fn leeres_tonpaket_am_schnittbeginn() {
+    if !ffmpeg_da() || !encoder_da("libx264") {
+        return;
+    }
+    let o = ordner("leer");
+    let roh = o.0.join("roh.mp4");
+    ffmpeg(&[
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc=size=160x120:rate=30",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=frequency=440:sample_rate=16000",
+        "-t",
+        "4",
+        "-c:v",
+        "libx264",
+        "-g",
+        "15",
+        "-c:a",
+        "aac",
+        "-ac",
+        "1",
+        roh.to_str().unwrap(),
+    ])
+    .unwrap();
+    let zeiten = Command::new("ffprobe")
+        .args(["-v", "error", "-select_streams", "a", "-show_entries", "packet=pts_time", "-of", "csv=p=0"])
+        .arg(&roh)
+        .output()
+        .unwrap();
+    let k = String::from_utf8_lossy(&zeiten.stdout)
+        .lines()
+        .position(|z| z.trim().parse::<f64>().is_ok_and(|t| t >= 1.9))
+        .unwrap();
+    // Größe dieses Tonpakets in der Tabelle `stsz` der Tonspur auf 0 setzen
+    let mut daten = std::fs::read(&roh).unwrap();
+    let finden = |d: &[u8], was: &[u8], ab: usize| d[ab..].windows(was.len()).position(|w| w == was).map(|p| p + ab);
+    let soun = finden(&daten, b"soun", 0).unwrap();
+    let stsz = finden(&daten, b"stsz", soun).unwrap();
+    let eintrag = stsz + 4 + 4 + 4 + 4 + 4 * k;
+    daten[eintrag..eintrag + 4].copy_from_slice(&0u32.to_be_bytes());
+    let quelle = o.0.join("leer.mp4");
+    std::fs::write(&quelle, daten).unwrap();
+    let ziel = o.0.join("schnitt.mp4");
+    let e = schneiden(&[teil(&quelle, 2.0, 3.0)], &ziel, &mut |_| {}).expect("Schnitt");
+    assert_eq!(e.ausgelassen, 0);
+    assert!(dauer(&ziel) > 0.9);
+}

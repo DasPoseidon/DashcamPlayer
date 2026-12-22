@@ -68,6 +68,8 @@ pub struct Ergebnis {
     pub laenge_s: f64,
     /// Teile, deren Ergebnis vor dem gewünschten Ende aufhört (Quelle nicht vollständig lesbar).
     pub zu_kurz: Vec<(usize, Fehlt)>,
+    /// Beschädigte Pakete, die ausgelassen wurden (das Ergebnis ist sonst vollständig).
+    pub ausgelassen: usize,
 }
 
 /// Schneidet `teile` verlustfrei und fügt sie zu **einer** Datei `ziel` zusammen (alle aus derselben Kamera,
@@ -89,6 +91,7 @@ pub fn schneiden(teile: &[Teil], ziel: &Path, fortschritt: &mut dyn FnMut(f64)) 
     let ergebnis = (|| {
         let mut start_s = 0.0;
         let mut fehlend = Vec::new();
+        let mut ausgelassen = 0;
         let n = teile.len();
         // Nur ein Teil: direkt ins Ziel. Sonst: Teile einzeln, dann zusammenfügen.
         let mut eingaben = Vec::new();
@@ -111,6 +114,7 @@ pub fn schneiden(teile: &[Teil], ziel: &Path, fortschritt: &mut dyn FnMut(f64)) 
                 schnitt_zeiten(t.in_s, t.out_s, t.dauer_s, &t.endung())
             };
             let info = umpacken(&Quelle::Datei(&t.pfad), &aus, z.ss, z.t, true)?;
+            ausgelassen += info.ausgelassen;
             if i == 0 {
                 start_s = info.erstes_bild_s.unwrap_or(t.in_s);
             }
@@ -135,10 +139,11 @@ pub fn schneiden(teile: &[Teil], ziel: &Path, fortschritt: &mut dyn FnMut(f64)) 
             let text: String = eingaben.iter().map(|p| format!("file '{}'\n", concat_pfad(p))).collect();
             std::fs::write(&liste, text).map_err(|e| fehler(liste.display(), e))?;
             let info = umpacken(&Quelle::Liste(&liste), ziel, 0.0, None, false)?;
+            ausgelassen += info.ausgelassen;
             fortschritt(1.0);
             info.video_laenge_s.unwrap_or(0.0)
         };
-        Ok(Ergebnis { start_s, laenge_s, zu_kurz: fehlend })
+        Ok(Ergebnis { start_s, laenge_s, zu_kurz: fehlend, ausgelassen })
     })();
     aufraeumen(&zwischen);
     if ergebnis.is_err() {
@@ -159,6 +164,8 @@ enum Quelle<'a> {
 }
 
 struct Umgepackt {
+    /// Pakete, die der Muxer ablehnte (beschädigt) und die deshalb fehlen.
+    ausgelassen: usize,
     erstes_bild_s: Option<f64>,
     video_laenge_s: Option<f64>,
 }
@@ -240,6 +247,9 @@ pub fn schluesselbild_vor(pfad: &Path, in_s: f64) -> Result<f64, Fehler> {
     Err(Fehler("kein Schlüsselbild".into()))
 }
 
+/// So viele abgelehnte Pakete werden ausgelassen, danach gilt der Schnitt als gescheitert.
+const MAX_AUSGELASSEN: usize = 20;
+
 fn umpacken(quelle: &Quelle, ziel: &Path, ss: f64, t: Option<f64>, null_beginn: bool) -> Result<Umgepackt, Fehler> {
     let mut ictx = match quelle {
         Quelle::Datei(p) => ff::format::input(p).map_err(|e| fehler(p.display(), e))?,
@@ -297,6 +307,14 @@ fn umpacken(quelle: &Quelle, ziel: &Path, ss: f64, t: Option<f64>, null_beginn: 
         });
     }
     octx.set_metadata(ictx.metadata().to_owned());
+    // Ton mit AAC-Beschreibung liegt schon ohne ADTS vor: kein automatischer Umwandler (siehe `ohne_auto_filter`)
+    let ton_ohne_adts = gewaehlt
+        .iter()
+        .filter_map(|&i| ictx.stream(i))
+        .all(|s| s.parameters().id() != ff::codec::Id::AAC || roh::beschreibung_groesse(&s) > 0);
+    if ton_ohne_adts {
+        roh::ohne_auto_filter(&mut octx);
+    }
     let mut optionen = Dictionary::new();
     if null_beginn {
         optionen.set("avoid_negative_ts", "make_zero");
@@ -306,6 +324,7 @@ fn umpacken(quelle: &Quelle, ziel: &Path, ss: f64, t: Option<f64>, null_beginn: 
         (0..octx.nb_streams()).map(|i| octx.stream(i as usize).expect("Strom").time_base()).collect();
 
     let streng = roh::strenge_zeitstempel(&octx);
+    let mut ausgelassen = 0usize;
     let mut letzte_dts: Vec<Option<i64>> = vec![None; tb_aus.len()];
     let mut erstes_bild = None;
     let mut video_von_bis: Option<(i64, i64, Rational)> = None;
@@ -330,6 +349,11 @@ fn umpacken(quelle: &Quelle, ziel: &Path, ss: f64, t: Option<f64>, null_beginn: 
             if zuordnung.iter().flatten().all(|z| z.fertig) {
                 break;
             }
+            continue;
+        }
+        // leere Pakete (70mai legt am Anfang von Ereignisaufnahmen leere Tonpakete ab) lehnt der MP4-Muxer mit
+        // „Invalid data found“ ab; sie enthalten nichts
+        if pkt.size() == 0 {
             continue;
         }
         // Beginn am Schlüsselbild.
@@ -360,10 +384,18 @@ fn umpacken(quelle: &Quelle, ziel: &Path, ss: f64, t: Option<f64>, null_beginn: 
         pkt.set_position(-1);
         pkt.rescale_ts(tb_ein, tb_aus[aus]);
         zeitstempel_richten(&mut pkt, &mut letzte_dts[aus], streng);
-        pkt.write_interleaved(&mut octx).map_err(|e| fehler("Schreiben", e))?;
+        // ein einzelnes beschädigtes Paket (etwa am abgebrochenen Ende einer Ereignisaufnahme) auslassen statt den
+        // ganzen Schnitt zu verwerfen; scheitern viele, liegt es nicht am Paket
+        if let Err(e) = pkt.write_interleaved(&mut octx) {
+            ausgelassen += 1;
+            if ausgelassen > MAX_AUSGELASSEN {
+                return Err(fehler("Schreiben", e));
+            }
+        }
     }
     octx.write_trailer().map_err(|e| fehler("Abschluss schreiben", e))?;
     Ok(Umgepackt {
+        ausgelassen,
         erstes_bild_s: erstes_bild,
         video_laenge_s: video_von_bis.map(|(a, b, tb)| (b - a) as f64 * f64::from(tb)),
     })
