@@ -578,8 +578,11 @@ msgstr "Reset zoom"
 msgid "Alle Perspektiven zeigen"
 msgstr "Show all views"
 
-msgid "Maximieren"
-msgstr "Maximise"
+msgid "Im Fenster maximieren"
+msgstr "Maximise in window"
+
+msgid "Alle Perspektiven zeigen (Esc)"
+msgstr "Show all perspectives (Esc)"
 
 msgid "Lesezeichen setzen"
 msgstr "Add bookmark"

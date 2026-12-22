@@ -86,8 +86,10 @@ pub struct App {
     flaeche: Option<Rect>,
     /// Seitenverhältnisse, mit denen die Fenster zuletzt angeordnet wurden – das erste echte Bild kann ein anderes haben.
     aspekte_zuletzt: Vec<f32>,
-    /// Eine Perspektive füllt die ganze Fläche (Doppelklick).
+    /// Eine Perspektive füllt die ganze Videofläche (Doppelklick bzw. Knöpfe in der Titelleiste).
     maximiert: Option<usize>,
+    /// Die maximierte Perspektive zeigt das Programmfenster im Vollbild (sonst nur maximiert im Fenster).
+    maximiert_vollbild: bool,
     /// Nur die Frontkamera zeigen und dekodieren (Einstellung beim Öffnen, Knopf „Nur Front“).
     nur_front: bool,
     /// Das Programmfenster ist im Vollbild, weil eine Perspektive maximiert ist.
@@ -336,6 +338,7 @@ impl App {
             flaeche: None,
             aspekte_zuletzt: Vec::new(),
             maximiert: None,
+            maximiert_vollbild: false,
             nur_front: false,
             vollbild: false,
             vergleich_vollbild: false,
@@ -3590,6 +3593,32 @@ fn vollbild_knopf(ui: &mut egui::Ui, flaeche: Rect, r: Rect, an: bool, hinweis: 
     geklickt
 }
 
+/// Knopf „Im Fenster maximieren“ (ein Rechteck) bzw. „zurück“ (zwei versetzte Rechtecke) in der Titelleiste, wie
+/// [`vollbild_knopf`].
+fn maximieren_knopf(ui: &mut egui::Ui, flaeche: Rect, r: Rect, an: bool, hinweis: &str) -> bool {
+    let mut ebene = ui.new_child(egui::UiBuilder::new().max_rect(flaeche));
+    ebene.set_clip_rect(flaeche);
+    let ui = &mut ebene;
+    let geklickt = ui.put(r, egui::Button::new("").frame_when_inactive(false)).on_hover_text(hinweis).clicked();
+    let strich = egui::Stroke::new(1.5, ui.visuals().text_color());
+    let mi = r.center();
+    let p = ui.painter();
+    if an {
+        p.rect_stroke(
+            Rect::from_center_size(mi + vec2(-2.0, 2.0), vec2(9.0, 8.0)),
+            0.0,
+            strich,
+            egui::StrokeKind::Middle,
+        );
+        p.line_segment([mi + vec2(0.5, -5.0), mi + vec2(6.5, -5.0)], strich);
+        p.line_segment([mi + vec2(6.5, -5.0), mi + vec2(6.5, 1.0)], strich);
+    } else {
+        p.rect_stroke(Rect::from_center_size(mi, vec2(13.0, 11.0)), 0.0, strich, egui::StrokeKind::Middle);
+        p.line_segment([mi + vec2(-6.5, -3.0), mi + vec2(6.5, -3.0)], strich);
+    }
+    geklickt
+}
+
 /// Knopf „In eigenem Fenster öffnen“ (Fenster mit Pfeil nach rechts oben) in der Titelleiste, wie
 /// [`vollbild_knopf`].
 fn fenster_knopf(ui: &mut egui::Ui, flaeche: Rect, r: Rect, hinweis: &str) -> bool {
@@ -3761,7 +3790,10 @@ fn bild_in(ui: &egui::Ui, platz: Rect, p: Option<&crate::wiedergabe::Perspektive
 enum PerspektivAktion {
     /// Einfacher Klick ins Bild: Wiedergabe anhalten oder fortsetzen.
     Umschalten,
+    /// Maximieren mit Vollbild des Programmfensters (Doppelklick) bzw. zurück.
     Maximieren,
+    /// Nur in der Videofläche maximieren, ohne Vollbild, bzw. zurück.
+    ImFenster,
     /// In ein eigenes Programmfenster heraus bzw. zurück in die Videofläche.
     EigenesFenster,
     ZoomZurueck,
@@ -4127,7 +4159,7 @@ impl eframe::App for App {
         if self.vergleich.is_none() {
             self.vergleich_vollbild = false;
         }
-        let vollbild = (self.maximiert.is_some() && self.vergleich.is_none())
+        let vollbild = (self.maximiert.is_some() && self.maximiert_vollbild && self.vergleich.is_none())
             || (self.vergleich_vollbild && !self.vergleich_eigen);
         if vollbild != self.vollbild {
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(vollbild));
@@ -5528,14 +5560,20 @@ impl eframe::App for App {
                                     aktionen.push((i, PerspektivAktion::ZoomZurueck));
                                     ui.close();
                                 }
-                                let text = if maximiert.is_some() {
-                                    tr.t("Alle Perspektiven zeigen")
+                                if maximiert.is_some() {
+                                    if ui.button(tr.t("Alle Perspektiven zeigen")).clicked() {
+                                        aktionen.push((i, PerspektivAktion::Maximieren));
+                                        ui.close();
+                                    }
                                 } else {
-                                    tr.t("Maximieren")
-                                };
-                                if ui.button(text).clicked() {
-                                    aktionen.push((i, PerspektivAktion::Maximieren));
-                                    ui.close();
+                                    if ui.button(tr.t("Im Fenster maximieren")).clicked() {
+                                        aktionen.push((i, PerspektivAktion::ImFenster));
+                                        ui.close();
+                                    }
+                                    if ui.button(tr.t("Vollbild")).clicked() {
+                                        aktionen.push((i, PerspektivAktion::Maximieren));
+                                        ui.close();
+                                    }
                                 }
                                 if ui.button(tr.t("In eigenem Fenster öffnen")).clicked() {
                                     aktionen.push((i, PerspektivAktion::EigenesFenster));
@@ -5646,7 +5684,8 @@ impl eframe::App for App {
                             let leiste = ui.ctx().memory(|m| m.area_rect(fenster_id)).map(|aussen| {
                                 Rect::from_min_max(aussen.min, pos2(aussen.max.x, rect.top() - 6.0))
                             });
-                            let an = maximiert == Some(i);
+                            let an = maximiert == Some(i) && self.maximiert_vollbild;
+                            let im_fenster = maximiert == Some(i) && !self.maximiert_vollbild;
                             let hinweis = if an {
                                 tr.t("Vollbild beenden (Esc)")
                             } else {
@@ -5660,7 +5699,16 @@ impl eframe::App for App {
                                 if vollbild_knopf(ui, leiste, knopf, an, hinweis) {
                                     aktionen.push((i, PerspektivAktion::Maximieren));
                                 }
-                                if fenster_knopf(ui, leiste, knopf.translate(vec2(-26.0, 0.0)), tr.t("In eigenem Fenster öffnen")) {
+                                let hinweis_fenster = if im_fenster {
+                                    tr.t("Alle Perspektiven zeigen (Esc)")
+                                } else {
+                                    tr.t("Im Fenster maximieren")
+                                };
+                                if maximieren_knopf(ui, leiste, knopf.translate(vec2(-26.0, 0.0)), im_fenster, hinweis_fenster)
+                                {
+                                    aktionen.push((i, PerspektivAktion::ImFenster));
+                                }
+                                if fenster_knopf(ui, leiste, knopf.translate(vec2(-52.0, 0.0)), tr.t("In eigenem Fenster öffnen")) {
                                     aktionen.push((i, PerspektivAktion::EigenesFenster));
                                 }
                             }
@@ -5730,8 +5778,16 @@ impl eframe::App for App {
                             w.umschalten();
                             continue;
                         }
-                        PerspektivAktion::Maximieren => {
-                            self.maximiert = if self.maximiert.is_some() { None } else { Some(i) };
+                        PerspektivAktion::Maximieren | PerspektivAktion::ImFenster => {
+                            // Vollbild ↔ im Fenster wechselt direkt; dieselbe Art noch einmal zeigt wieder alle
+                            let vollbild = matches!(aktion, PerspektivAktion::Maximieren);
+                            let gleich = self.maximiert == Some(i) && self.maximiert_vollbild == vollbild;
+                            self.maximiert = if gleich || (self.maximiert.is_some() && self.maximiert != Some(i)) {
+                                None
+                            } else {
+                                Some(i)
+                            };
+                            self.maximiert_vollbild = vollbild;
                             self.layout_stand += 1;
                             continue;
                         }

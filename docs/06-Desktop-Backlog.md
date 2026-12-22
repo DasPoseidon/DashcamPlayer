@@ -410,6 +410,10 @@ Bericht wie D-13.
 70. **In/Out ziehen (vom Nutzer gewünscht):** In und Out setzen, dann die gelben Marken in der Zeitleiste mit der
     Maus verschieben (auch gezoomt, auch mit Touchpad). Zeigt der Mauszeiger über einer Marke den Doppelpfeil, folgt
     das Bild der Marke, und bleibt In vor Out? Ein Klick neben die Marke springt weiter nur an die Stelle.
+71. **Im Fenster maximieren (vom Nutzer gewünscht):** In der Titelleiste jeder Perspektive der mittlere Knopf
+    (Rechteck) bzw. im Kontextmenü „Im Fenster maximieren“: die Perspektive füllt die Videofläche, das Programmfenster
+    bleibt, wie es ist (kein Vollbild). Noch einmal klicken oder Esc zeigt wieder alle. Doppelklick und der rechte Knopf
+    schalten weiter das Vollbild; Wechsel zwischen beiden direkt möglich?
 
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 
