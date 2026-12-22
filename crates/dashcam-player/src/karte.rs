@@ -203,6 +203,30 @@ pub fn stuecke(gps: &[GpsPunkt]) -> Vec<Vec<&GpsPunkt>> {
     aus
 }
 
+/// Abstand (Bildschirmpunkte) vom Zeiger `z` zur Strecke der gewählten Fahrt: zu den Punkten und zu den Strichen
+/// dazwischen – ein langer Strich zwischen zwei weit auseinander liegenden Punkten zählt auf ganzer Länge.
+fn eigener_abstand(gps: &[GpsPunkt], bildschirm: &dyn Fn(f64, f64) -> Pos2, z: Pos2) -> f32 {
+    let mut bester = f32::INFINITY;
+    for st in stuecke(gps) {
+        let punkte: Vec<Pos2> = st.iter().map(|g| bildschirm(g.lat, g.lon)).collect();
+        for w in punkte.windows(2) {
+            bester = bester.min(strecke_abstand(w[0], w[1], z));
+        }
+        if let [p] = punkte[..] {
+            bester = bester.min(p.distance(z));
+        }
+    }
+    bester
+}
+
+/// Abstand von `z` zur Strecke `a`–`b`.
+fn strecke_abstand(a: Pos2, b: Pos2, z: Pos2) -> f32 {
+    let ab = b - a;
+    let l = ab.length_sq();
+    let t = if l > 0.0 { ((z - a).dot(ab) / l).clamp(0.0, 1.0) } else { 0.0 };
+    (a + ab * t).distance(z)
+}
+
 /// Strecke einer Fahrt für „Alle Fahrten“: ausgedünnte Punkte in Weltkoordinaten der Stufe 0 mit Zeit.
 #[derive(Debug, Clone)]
 pub struct Uebersicht {
@@ -527,13 +551,15 @@ impl Karte {
             k.zeichnen(&p, rect, zoom, m, self.bild, None, ersatz);
         }
 
-        // Alle Fahrten: dünn unter der gewählten; die Strecke unter dem Zeiger hervorgehoben
+        // Alle Fahrten: dünn unter der gewählten; die Strecke unter dem Zeiger hervorgehoben – aber nur, wenn sie näher
+        // am Zeiger liegt als die gewählte Fahrt: hervorgehoben ist genau, was ein Klick öffnet
         let mut unter_zeiger: Option<(usize, f64, f64)> = None;
         if uebersicht {
             let f = 2f64.powf(zoom);
             let auf = |x: f64, y: f64| pos2(mitte.x + (x * f - m.0) as f32, mitte.y + (y * f - m.1) as f32);
             let zeiger = antwort.hover_pos();
-            let mut bester = 12.0f32;
+            let eigen = zeiger.map_or(f32::INFINITY, |z| eigener_abstand(gps, &bildschirm, z));
+            let mut bester = 12.0f32.min(eigen);
             let sichtbar: Vec<&Uebersicht> = self
                 .uebersicht
                 .iter()
@@ -544,11 +570,20 @@ impl Karte {
                 .collect();
             for u in &sichtbar {
                 if let Some(z) = zeiger {
-                    for &(x, y, t) in u.punkte.iter().flatten() {
-                        let d = auf(x, y).distance(z);
-                        if d < bester {
-                            bester = d;
-                            unter_zeiger = Some((u.fahrt, t, u.start_s));
+                    // Abstand zu den Strichen (die Punkte sind ausgedünnt); die Zeit dazwischen anteilig
+                    for st in &u.punkte {
+                        let einzeln = st.len() == 1;
+                        for w in st.windows(2).chain(einzeln.then_some(&st[..])) {
+                            let (a, b) = (w[0], w[w.len() - 1]);
+                            let (pa, pb) = (auf(a.0, a.1), auf(b.0, b.1));
+                            let ab = pb - pa;
+                            let l = ab.length_sq();
+                            let anteil = if l > 0.0 { ((z - pa).dot(ab) / l).clamp(0.0, 1.0) } else { 0.0 };
+                            let d = (pa + ab * anteil).distance(z);
+                            if d < bester {
+                                bester = d;
+                                unter_zeiger = Some((u.fahrt, a.2 + (b.2 - a.2) * f64::from(anteil), u.start_s));
+                            }
                         }
                     }
                 }
@@ -757,16 +792,17 @@ impl Karte {
         if antwort.clicked()
             && let Some(z) = antwort.interact_pointer_pos()
         {
-            aktion.sprung = gps
-                .iter()
-                .min_by(|a, b| bildschirm(a.lat, a.lon).distance(z).total_cmp(&bildschirm(b.lat, b.lon).distance(z)))
-                .filter(|g| bildschirm(g.lat, g.lon).distance(z) < 30.0)
-                .map(|g| g.t_s);
-            // nicht auf der gewählten Fahrt: eine andere unter dem Zeiger öffnen
-            if aktion.sprung.is_none()
-                && let Some((j, t, _)) = unter_zeiger
-            {
+            // die hervorgehobene andere Fahrt liegt näher als die gewählte: sie öffnen, sonst auf der gewählten springen
+            if let Some((j, t, _)) = unter_zeiger {
                 aktion.fahrt = Some((j, t));
+            } else {
+                aktion.sprung = gps
+                    .iter()
+                    .min_by(|a, b| {
+                        bildschirm(a.lat, a.lon).distance(z).total_cmp(&bildschirm(b.lat, b.lon).distance(z))
+                    })
+                    .filter(|g| bildschirm(g.lat, g.lon).distance(z) < 30.0)
+                    .map(|g| g.t_s);
             }
         }
         // Rechtsklick: „Was war hier?“
@@ -1052,6 +1088,14 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn abstand_zur_strecke() {
+        let (a, b) = (pos2(0.0, 0.0), pos2(100.0, 0.0));
+        assert_eq!(strecke_abstand(a, b, pos2(50.0, 7.0)), 7.0, "mitten über dem Strich, nicht zum nächsten Punkt");
+        assert_eq!(strecke_abstand(a, b, pos2(-3.0, 4.0)), 5.0, "vor dem Anfang: zum Anfangspunkt");
+        assert_eq!(strecke_abstand(a, a, pos2(3.0, 4.0)), 5.0);
+    }
 
     #[test]
     fn position_interpoliert() {

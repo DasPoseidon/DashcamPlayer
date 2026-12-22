@@ -419,6 +419,10 @@ Bericht wie D-13.
     mit Front und Heck senden; während der zweiten Datei abbrechen, dann „Fortsetzen“: kommen beide in **einer**
     Einsendung an, die erste nicht doppelt? Steht danach die Eingangsnummer in der Meldung und in der Historie?
     Im Bericht nur gesendet/nicht gesendet und Fehlermeldungen, keine Adressen, Namen oder Inhalte.
+73. **Karte „Alle Fahrten“: Klick öffnet die hervorgehobene Fahrt (vom Nutzer gemeldet):** Stellen suchen, an denen
+    eine andere Fahrt dicht neben der gewählten verläuft (Auffahrten, Parallelstraßen). Die Maus auf die andere
+    Strecke: wird sie orange hervorgehoben, muss ein Klick genau diese Fahrt an dieser Stelle öffnen; liegt die Maus
+    näher an der gewählten Fahrt, wird nichts hervorgehoben und der Klick springt auf der gewählten.
 
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 
