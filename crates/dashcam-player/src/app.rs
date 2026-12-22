@@ -114,6 +114,9 @@ pub struct App {
     /// „nur Speicherkarte“ in der Bibliothek: die eingesteckte Karte ganz einlesen, nur ihre Fahrten zeigen; und ob
     /// so eingelesen ist.
     nur_karte: bool,
+    /// Mit „Ordner öffnen …“ geöffnet: nur die Aufnahmen dieses Ordners – keine ergänzten aus Bibliothek oder Karte,
+    /// keine Zuschnitte von anderswo.
+    nur_ordner: bool,
     ergaenzt_ganz: bool,
     /// Gewählter Bereich im Einstellungsfenster.
     einstellungen_bereich: einstellungen_seiten::Bereich,
@@ -356,6 +359,7 @@ impl App {
             einstellungen_offen: false,
             ergaenzt: Vec::new(),
             nur_karte: false,
+            nur_ordner: false,
             ergaenzt_ganz: false,
             einstellungen_bereich: einstellungen_seiten::Bereich::Automatiken,
             assistent: None,
@@ -599,7 +603,7 @@ impl App {
             if app.hat_bibliothek() {
                 app.bibliothek_einlesen(cc.egui_ctx.clone(), false);
             } else if let Some(o) = letzter {
-                app.ordner_einlesen(o, cc.egui_ctx.clone());
+                app.ordner_oeffnen(o, cc.egui_ctx.clone());
             }
         }
         app
@@ -862,6 +866,17 @@ impl App {
 
     /// Einzelnen Ordner (oder eine Karte) anzeigen.
     fn ordner_einlesen(&mut self, ordner: PathBuf, ctx: egui::Context) {
+        self.nur_ordner = false;
+        self.ordner_lesen(ordner, ctx);
+    }
+
+    /// „Ordner öffnen …“: nur die Aufnahmen dieses Ordners.
+    fn ordner_oeffnen(&mut self, ordner: PathBuf, ctx: egui::Context) {
+        self.nur_ordner = true;
+        self.ordner_lesen(ordner, ctx);
+    }
+
+    fn ordner_lesen(&mut self, ordner: PathBuf, ctx: egui::Context) {
         self.ordner = Some(ordner.clone());
         self.ist_bibliothek = false;
         self.einstellungen.letzter_ordner = Some(ordner.clone());
@@ -873,6 +888,9 @@ impl App {
     /// Ordner, die die Fahrten ergänzen (abschaltbar): beim Durchsehen einer Karte die Bibliothek samt „Ungesichtet“
     /// (dorthin verschobene Aufnahmen fehlen sonst in der Fahrt), in der Bibliothek die eingesteckten Karten.
     fn ergaenzung(&self, ordner: &[PathBuf]) -> Vec<PathBuf> {
+        if self.nur_ordner && !self.ist_bibliothek {
+            return Vec::new();
+        }
         if !self.einstellungen.automatik.fahrten_ergaenzen && !self.karte_ganz() {
             return Vec::new();
         }
@@ -895,7 +913,7 @@ impl App {
 
     /// Gerade wird eine Speicherkarte durchgesehen (nicht die Bibliothek).
     fn karte_gezeigt(&self) -> bool {
-        !self.ist_bibliothek && self.ordner.as_deref().is_some_and(|o| self.ist_karte(o))
+        !self.ist_bibliothek && !self.nur_ordner && self.ordner.as_deref().is_some_and(|o| self.ist_karte(o))
     }
 
     /// „nur Speicherkarte“ wirkt: Karte durchgesehen, Haken gesetzt. Dann wird die Bibliothek ergänzend gelesen (auch
@@ -930,6 +948,9 @@ impl App {
             ergaenzung: Vec::new(),
             ergaenzung_ganz: false,
             auslassen: Vec::new(),
+            import_ablage: crate::pfade::import_ablage(),
+            // Telemetrie nicht kopierter Aufnahmen gehört zur Bibliothek, nicht zu einer Karte oder einem Ordner
+            import_telemetrie: self.ist_bibliothek,
         }
     }
 
@@ -940,8 +961,12 @@ impl App {
         optionen.ergaenzung = self.ergaenzung(&ordner);
         self.ergaenzt = optionen.ergaenzung.clone();
         self.ergaenzt_ganz = self.karte_ganz();
-        // Zuschnitte immer für sich – liegen sie in einem eingelesenen Ordner, dort auslassen
-        let zuschnitte = self.zuschnitt_ordner();
+        // Zuschnitte immer für sich – liegen sie in einem eingelesenen Ordner, dort auslassen. Außerhalb der Bibliothek
+        // nur die Zuschnitte im geöffneten Ordner selbst
+        let mut zuschnitte = self.zuschnitt_ordner();
+        if !self.ist_bibliothek {
+            zuschnitte.retain(|z| ordner.iter().any(|o| z.starts_with(o)));
+        }
         optionen.auslassen.clone_from(&zuschnitte);
         let abbrechen = Arc::new(AtomicBool::new(false));
         let halt = abbrechen.clone();
@@ -2012,7 +2037,6 @@ impl App {
             self.einstellungen.ablauf.ungesichtet.clone(),
             self.einstellungen.import_nur_gesicherte,
             self.einstellungen.import_telemetrie,
-            dp_import::Struktur::aus_name(&self.einstellungen.import_struktur).unwrap_or_default(),
         );
         let a = &self.einstellungen.automatik;
         if a.nachsichern_vorschlagen && a.telemetrie_lesen {
@@ -2051,7 +2075,7 @@ impl App {
             d.profil = self.einstellungen.profil.clone();
             d.profil_vorher = d.profil.clone();
         }
-        let (ziel, nur, tele, struktur) = (d.ziel.clone(), d.nur_gesicherte, d.telemetrie, d.struktur);
+        let (ziel, nur, tele) = (d.ziel.clone(), d.nur_gesicherte, d.telemetrie);
         if let Some(p) = gewaehlt {
             let i = p.and_then(|n| self.einstellungen.profile.iter().position(|p| p.name == n));
             self.profil_wechseln(i);
@@ -2071,7 +2095,6 @@ impl App {
             }
             self.einstellungen.import_nur_gesicherte = nur;
             self.einstellungen.import_telemetrie = tele;
-            self.einstellungen.import_struktur = struktur.name().to_owned();
             if let (Some(k), Some(i)) = (merken, crate::profile::aktiv(&self.einstellungen)) {
                 self.einstellungen.profile[i].karte = k;
             }
@@ -2103,7 +2126,7 @@ impl App {
         if ui.button(tr.t("Ordner öffnen …")).clicked()
             && let Some(o) = crate::dialog::ordner()
         {
-            self.ordner_einlesen(o, ctx.clone());
+            self.ordner_oeffnen(o, ctx.clone());
         }
         if ui.button(tr.t("Einstellungen")).clicked() {
             self.einstellungen_offen = !self.einstellungen_offen;

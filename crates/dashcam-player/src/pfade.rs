@@ -48,6 +48,12 @@ pub fn cache() -> Option<PathBuf> {
     }
 }
 
+/// Ablage des Imports im Zwischenspeicher ([`dp_bibliothek::import_ablage`]): was beim Kopieren sonst neben die
+/// Videos käme (Einordnung von der Karte, Fotozeiten, GPS-Begleitdateien).
+pub fn import_ablage() -> Option<PathBuf> {
+    cache().map(|d| d.join("import"))
+}
+
 /// Daten des Nutzers (Lesezeichen, Orte, verworfene Vorschläge).
 pub fn daten() -> Option<PathBuf> {
     match portabel() {

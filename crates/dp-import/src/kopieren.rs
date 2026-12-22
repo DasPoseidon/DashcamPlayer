@@ -105,20 +105,18 @@ pub fn ausfuehren(plan: &Plan, abbrechen: &AtomicBool, fortschritt: &mut dyn FnM
         }
         erledigt += k.groesse;
     }
-    // Einordnung flach kopierter Videos merken (nur die, deren Kopie jetzt da ist)
-    let mut merken: std::collections::BTreeMap<&Path, Vec<(String, dc_format::ereignis::Einordnung)>> =
-        std::collections::BTreeMap::new();
-    for (ziel, e) in plan.merken.iter().filter(|(z, _)| z.exists()) {
-        if let Some(o) = ziel.parent() {
-            merken.entry(o).or_default().push((name(ziel), e.clone()));
+    // In die Ablage: Einordnung von der Karte (nur für Videos, deren Kopie jetzt da ist) und die Zeiten der Fotos
+    if let Some(ablage) = &plan.ablage {
+        let eintraege: Vec<(u64, String, dc_format::ereignis::Einordnung)> =
+            plan.merken.iter().filter(|(z, ..)| z.exists()).map(|(_, k, n, e)| (*k, n.clone(), e.clone())).collect();
+        if let Err(e) = dp_bibliothek::import_ablage::einordnungen_ergaenzen(ablage, &eintraege) {
+            b.fehler.push((ablage.clone(), e.to_string()));
+        }
+        if let Err(e) = dp_bibliothek::import_ablage::fotos_ergaenzen(ablage, &plan.fotos) {
+            b.fehler.push((ablage.clone(), e.to_string()));
         }
     }
-    for (ordner, eintraege) in merken {
-        if let Err(e) = dp_bibliothek::import_merk::ergaenzen(ordner, &eintraege) {
-            b.fehler.push((ordner.join(dp_bibliothek::import_merk::DATEI), e.to_string()));
-        }
-    }
-    // Telemetrie der ungesicherten Aufnahmen (nur lesen von der Karte, Begleitdatei in die Bibliothek)
+    // Telemetrie als Begleitdatei in die Ablage (nur lesen von der Karte)
     for (j, (quelle, ziel)) in plan.telemetrie.iter().enumerate() {
         if b.abgebrochen || abbrechen.load(Ordering::Relaxed) {
             b.abgebrochen = true;

@@ -423,6 +423,16 @@ Bericht wie D-13.
     eine andere Fahrt dicht neben der gewählten verläuft (Auffahrten, Parallelstraßen). Die Maus auf die andere
     Strecke: wird sie orange hervorgehoben, muss ein Klick genau diese Fahrt an dieser Stelle öffnen; liegt die Maus
     näher an der gewählten Fahrt, wird nichts hervorgehoben und der Klick springt auf der gewählten.
+74. **Import: nur Videos flach, Rest im Zwischenspeicher (vom Nutzer gewünscht):** Mit der 70mai- und der Viofo-Karte
+    importieren. In „Ungesichtet“ dürfen nur Videodateien liegen, ohne Unterordner und ohne `.gps.json`, Fotos oder
+    versteckte Dateien. Danach die Bibliothek: gesicherte Aufnahmen gelten als gesichert (Parkmodus als Parkmodus),
+    70mai-Videos haben ihre Strecke, die Telemetrie ungesicherter Aufnahmen erscheint als „nur GPS“. Unter
+    `~/.cache/dashcam-player/import/` (Windows `%LOCALAPPDATA%`) liegen `einordnung.jsonl`, `fotos.txt`, `begleit/`
+    und `telemetrie/`. Im Bericht nur Anzahlen, keine Namen oder Orte.
+75. **„Ordner öffnen …“ zeigt nur diesen Ordner (vom Nutzer gewünscht):** Einen Ordner mit wenigen Clips öffnen,
+    während eine Karte steckt und Zuschnitte im Ordner „Clips“ liegen: Die Liste darf nur die Clips dieses Ordners
+    zeigen – keine Zuschnitte von anderswo, nichts von der Karte oder aus der Bibliothek. „Karte durchsehen“ ergänzt
+    weiter wie bisher.
 
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 

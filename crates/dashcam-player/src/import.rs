@@ -5,7 +5,6 @@
 
 use dp_import::{
     Bericht, Fortschritt, Karte, KartenBericht, Kartenart, Kopie, Optionen, Plan, Schaetzung, Schritt as ImportSchritt,
-    Struktur,
 };
 use dp_l10n::Uebersetzer;
 use egui::{Color32, RichText};
@@ -137,7 +136,6 @@ pub struct Dialog {
     pub ziel: Option<PathBuf>,
     pub nur_gesicherte: bool,
     pub telemetrie: bool,
-    pub struktur: Struktur,
     /// Was die Kamera als Nächstes überschreibt (L-2.7) – im Hintergrund geschätzt.
     schaetzung: Option<Schaetzung>,
     schaetzung_rx: Option<Receiver<Schaetzung>>,
@@ -182,13 +180,7 @@ impl Dialog {
         &self.karte.pfad
     }
 
-    pub fn neu(
-        karte: Karte,
-        ziel: Option<PathBuf>,
-        nur_gesicherte: bool,
-        telemetrie: bool,
-        struktur: Struktur,
-    ) -> Self {
+    pub fn neu(karte: Karte, ziel: Option<PathBuf>, nur_gesicherte: bool, telemetrie: bool) -> Self {
         let karte_pfad = karte.pfad.clone();
         Self {
             offen: true,
@@ -196,7 +188,6 @@ impl Dialog {
             ziel,
             nur_gesicherte,
             telemetrie,
-            struktur,
             schaetzung: None,
             schaetzung_rx: None,
             plan: None,
@@ -571,7 +562,7 @@ impl Dialog {
             Optionen {
                 nur_gesicherte: self.nur_gesicherte,
                 telemetrie_ungesichert: self.telemetrie,
-                struktur: self.struktur,
+                ablage: crate::pfade::import_ablage(),
                 ohne_telemetrie: crate::pfade::cache().map(|d| d.join("import-ohne-telemetrie.txt")),
             },
         );
@@ -712,22 +703,6 @@ impl Dialog {
                 {
                     self.plan = None;
                 }
-                ui.horizontal(|ui| {
-                    ui.label(tr.t("Ordner in der Bibliothek"));
-                    let vorher = self.struktur;
-                    ui.add_enabled_ui(!laeuft, |ui| {
-                        egui::ComboBox::from_id_salt("import_struktur")
-                            .selected_text(struktur_text(tr, self.struktur))
-                            .show_ui(ui, |ui| {
-                                for s in Struktur::ALLE {
-                                    ui.selectable_value(&mut self.struktur, s, struktur_text(tr, s));
-                                }
-                            });
-                    });
-                    if self.struktur != vorher {
-                        self.plan = None;
-                    }
-                });
                 let ziel_ok = self.ziel.as_ref().is_some_and(|z| !z.starts_with(&self.karte.pfad));
                 if self.plan.is_none()
                     && ui
@@ -898,16 +873,6 @@ fn fortschritt_text(tr: &Uebersetzer, f: &Fortschritt) -> String {
         ),
         ImportSchritt::Fertig => tr.t("Fertig").to_owned(),
     }
-}
-
-fn struktur_text(tr: &Uebersetzer, s: Struktur) -> String {
-    match s {
-        Struktur::Flach => tr.t("nur die Dateien, ohne Unterordner"),
-        Struktur::Datum => tr.t("Jahr/Monat/Tag"),
-        Struktur::Monat => tr.t("Jahr/Monat"),
-        Struktur::WieKarte => tr.t("wie auf der Karte"),
-    }
-    .to_owned()
 }
 
 /// Was die Kamera als Nächstes überschreibt und wie lange es noch dauert (L-2.7).

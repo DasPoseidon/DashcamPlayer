@@ -188,7 +188,7 @@ fn zuschnitte_als_eigene_fahrten() {
     let b = zuschnitt::begleitdatei(&demo().fahrten[0], 10.0, 20.0, "x").unwrap();
     std::fs::write(dc_begleit::pfad_fuer(&video), b.schreiben()).unwrap();
     let mut a = DateiAnalyse::default();
-    begleitdatei_ergaenzen(&mut a, &video, None);
+    begleitdatei_ergaenzen(&mut a, &video, None, None);
     assert!(a.spur.as_ref().is_some_and(|s| s.punkte.len() > 50), "Spur aus der Begleitdatei");
     std::fs::remove_dir_all(k).unwrap();
 }
@@ -333,7 +333,7 @@ fn uhrzeit_aus_der_einblendung() {
     b.weitere.insert(FELD_EINBLENDUNG_START.into(), "2026-03-14T09:26:50".into());
     std::fs::write(ocr_pfad(&ocr, &video).unwrap(), b.schreiben()).unwrap();
     let mut a = DateiAnalyse::default();
-    begleitdatei_ergaenzen(&mut a, &video, Some(&ocr));
+    begleitdatei_ergaenzen(&mut a, &video, Some(&ocr), None);
     assert_eq!(a.telemetrie_quelle.as_deref(), Some("ocr"));
     assert_eq!(a.einblendung_start_s, dc_spur::spur::zeit_s("2026-03-14T09:26:50"));
 }

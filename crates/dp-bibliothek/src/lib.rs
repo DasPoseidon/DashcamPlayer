@@ -10,6 +10,7 @@ mod demo;
 pub mod export;
 mod fahrt;
 pub mod filter;
+pub mod import_ablage;
 pub mod import_merk;
 pub mod nachsichern;
 pub mod orte;
@@ -204,6 +205,11 @@ pub struct Optionen {
     /// Unterordner, die beim Durchsuchen ausgelassen werden (z. B. der Ordner der Zuschnitte, wenn er in einem
     /// eingelesenen Ordner liegt – er wird für sich eingelesen).
     pub auslassen: Vec<PathBuf>,
+    /// Ablage des Imports im Zwischenspeicher ([`import_ablage`]): Einordnung von der Karte, Zeiten der Fotos und GPS
+    /// kopierter Videos.
+    pub import_ablage: Option<PathBuf>,
+    /// Auch die Telemetrie nicht kopierter Aufnahmen aus der Ablage zeigen (beim Einlesen der Bibliothek).
+    pub import_telemetrie: bool,
 }
 
 /// So weit (s, zusätzlich zur längsten Pause einer Fahrt) darf eine ergänzende Datei laut Name von einer Datei der
@@ -224,6 +230,8 @@ impl Default for Optionen {
             ergaenzung: Vec::new(),
             ergaenzung_ganz: false,
             auslassen: Vec::new(),
+            import_ablage: None,
+            import_telemetrie: false,
         }
     }
 }
@@ -300,10 +308,15 @@ pub fn ocr_pfad(ocr: &Path, video: &Path) -> Option<PathBuf> {
 ///
 /// Rangfolge (L-5.4): Begleitdatei neben dem Video → eingebettete Herstellerdaten → OCR der Einblendung. Fahrzeugdaten
 /// von Tesla (HUD, G-Kräfte) bleiben auch neben einer Begleitdatei, sie sind bildgenau.
-pub fn begleitdatei_ergaenzen(a: &mut DateiAnalyse, video: &Path, ocr: Option<&Path>) {
+///
+/// `importiert`: Begleitdatei aus der Ablage des Imports ([`import_ablage::begleit_pfad`]); gilt wie eine neben dem
+/// Video.
+pub fn begleitdatei_ergaenzen(a: &mut DateiAnalyse, video: &Path, ocr: Option<&Path>, importiert: Option<&Path>) {
     let neben = PathBuf::from(format!("{}{}", video.to_string_lossy(), dc_begleit::ENDUNG));
     let (datei, quelle) = if neben.is_file() {
         (neben, "begleitdatei")
+    } else if let Some(p) = importiert.filter(|p| p.is_file()) {
+        (p.to_path_buf(), "begleitdatei")
     } else if a.spur.is_none() {
         // per OCR aus der Einblendung gelesen (im Zwischenspeicher, nie neben dem Video)
         match ocr.and_then(|o| ocr_pfad(o, video)).filter(|p| p.is_file()) {
@@ -425,6 +438,20 @@ pub fn einlesen_melden(
     melden(Meldung::Stand { fertig: 0, gesamt: 0, taetigkeit: Taetigkeit::Suchen });
     let (mut pfade, mut nur_telemetrie, mut fotos) =
         alle_dateien_und_telemetrie(ordner, &optionen.ohne_unterordner, &optionen.auslassen);
+    // Ablage des Imports: Fotos beim Sichern; Telemetrie nicht kopierter Aufnahmen (außer das Video kam später doch)
+    if let Some(ablage) = &optionen.import_ablage {
+        fotos.extend(import_ablage::fotos(ablage));
+        fotos.sort_unstable();
+        fotos.dedup();
+        if optionen.import_telemetrie {
+            let videos: HashSet<String> =
+                pfade.iter().filter_map(|p| Some(p.file_name()?.to_string_lossy().into_owned())).collect();
+            nur_telemetrie.extend(import_ablage::telemetrie_dateien(ablage).into_iter().filter(|b| {
+                b.file_name()
+                    .is_some_and(|n| !videos.contains(n.to_string_lossy().trim_end_matches(dc_begleit::ENDUNG)))
+            }));
+        }
+    }
     // Ergänzende Ordner: nur Dateien nahe an den übrigen (Zeit aus dem Namen, ohne Auswertung)
     let mut ergaenzt: HashSet<PathBuf> = HashSet::new();
     if !optionen.ergaenzung.is_empty() {
@@ -674,6 +701,7 @@ fn zusammensetzen(
     melden(Taetigkeit::Zuordnen);
     let mut tesla_events: HashMap<PathBuf, Option<ereignis::TeslaEreignis>> = HashMap::new();
     let mut merkzettel: HashMap<PathBuf, HashMap<String, Einordnung>> = HashMap::new();
+    let abgelegt = optionen.import_ablage.as_deref().map(import_ablage::einordnungen).unwrap_or_default();
     let mut bib = Bibliothek::default();
     // (Name, Inhalt) → erster Clip damit: eine Kopie derselben Aufnahme behält ihren Namen, bekommt aber oft eine
     // neue Änderungszeit
@@ -691,7 +719,9 @@ fn zusammensetzen(
         });
         bib.statistik.duplikate += usize::from(duplikat_von.is_some());
         if optionen.telemetrie {
-            begleitdatei_ergaenzen(&mut analyse, pfad, optionen.ocr_ordner.as_deref());
+            let importiert =
+                optionen.import_ablage.as_deref().zip(inhalt).map(|(o, k)| import_ablage::begleit_pfad(o, k));
+            begleitdatei_ergaenzen(&mut analyse, pfad, optionen.ocr_ordner.as_deref(), importiert.as_deref());
             if let Some(k) = inhalt.and_then(|i| optionen.korrekturen.get(&korrektur_schluessel(i))) {
                 korrektur_auf(&mut analyse, k);
             }
@@ -708,6 +738,12 @@ fn zusammensetzen(
             && let Some(ordner) = pfad.parent()
             && let Some(e) =
                 merkzettel.entry(ordner.to_path_buf()).or_insert_with(|| import_merk::lesen(ordner)).get(name.as_str())
+        {
+            einordnung = e.clone();
+        }
+        // Einordnung von der Karte aus der Ablage des Imports (nach dem Inhalt – auch umbenannt oder verschoben)
+        if einordnung.sicherung == Sicherung::Ungesichert
+            && let Some(e) = inhalt.and_then(|k| abgelegt.get(&k))
         {
             einordnung = e.clone();
         }

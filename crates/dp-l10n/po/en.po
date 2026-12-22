@@ -1452,17 +1452,9 @@ msgstr "Snap views to a grid"
 msgid "Nach dem Verschieben oder Vergrößern springt das Fenster ans nächste Raster (24 × 24 der Fläche)."
 msgstr "After moving or resizing, the window snaps to the nearest grid line (24 × 24 of the area)."
 
-msgid "Ordner in der Bibliothek"
-msgstr "Folders in the library"
 
-msgid "Jahr/Monat/Tag"
-msgstr "Year/Month/Day"
 
-msgid "Jahr/Monat"
-msgstr "Year/Month"
 
-msgid "wie auf der Karte"
-msgstr "as on the card"
 
 msgid "Als Nächstes überschreibt die Kamera die Aufnahme von {t}."
 msgstr "Next, the camera overwrites the recording from {t}."
@@ -2747,8 +2739,6 @@ msgstr "Copying: file {i} of {n} – {b} / {g}"
 msgid "GPS-Daten speichern: {i} von {n}"
 msgstr "Saving GPS data: {i} of {n}"
 
-msgid "nur die Dateien, ohne Unterordner"
-msgstr "files only, no subfolders"
 
 msgid "Mausrad: Bild für Bild"
 msgstr "Mouse wheel: frame by frame"

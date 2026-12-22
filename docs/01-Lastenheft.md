@@ -106,8 +106,9 @@ gesichert hat, lässt sich auf der Karte durchsehen und **nachsichern**.*
   abschaltbar.
 - L-2.7 Das Programm zeigt, **welche Aufnahmen die Kamera als Nächstes überschreibt** und schätzt, wie viel
   Fahrzeit bis dahin bleibt (Füllstand der Karte, Aufnahmerate).
-- L-2.8 Import kopiert in die Bibliothek nach einer **einstellbaren Ordnerstruktur** (Vorgabe: nur die Dateien, ohne
-  Unterordner; außerdem z. B. `Jahr/Monat/Tag`).
+- L-2.8 Import legt **nur die Videodateien flach** in den Zielordner („Ungesichtet“), ohne Unterordner. Was die Karte
+  sonst sagt (Einordnung über ihre Ordner, Zeiten der Fotos beim Sichern, GPS-Begleitdateien), kommt in den
+  Zwischenspeicher.
 - L-2.9 Jede kopierte Datei wird **gegen das Original geprüft** (Prüfsumme). Erst danach gilt sie als importiert.
 - L-2.10 Bereits importierte Dateien werden **übersprungen** (Duplikaterkennung, L-1.4).
 - L-2.11 Fortschritt, Restzeit, Abbruch; ein abgebrochener Import ist fortsetzbar.

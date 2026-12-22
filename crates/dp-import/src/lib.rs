@@ -20,7 +20,7 @@ mod schaetzung;
 pub use karte::{Karte, Kartenart, einhaengepunkte, finden, untersuchen};
 pub use karte_schreiben::{KartenBericht, begleitdateien_schreiben, leeren, loeschbare, ohne_begleitdatei};
 pub use kopieren::{Bericht, Fortschritt, Schritt, ausfuehren};
-pub use plan::{Kopie, Optionen, Plan, Struktur, planen};
+pub use plan::{Kopie, Optionen, Plan, planen};
 pub use schaetzung::{Schaetzung, schaetzen};
 
 /// Endung, unter der eine Kopie liegt, bis sie geprüft ist.
