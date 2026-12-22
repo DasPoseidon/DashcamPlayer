@@ -3051,6 +3051,7 @@ impl App {
     fn karte_quelle(&mut self, ctx: &egui::Context) {
         let p = self.offline_pfad().filter(|_| self.einstellungen.offline_karte);
         self.karte.quelle(self.einstellungen.online_karte, p.as_deref(), ctx);
+        self.karte.wege_setzen(self.offline_pfad().as_deref());
     }
 
     /// Angaben zur Offline-Karte (zwischengespeichert, solange sich die Datei nicht ändert).
@@ -4426,6 +4427,8 @@ impl eframe::App for App {
                                     })
                                 })
                                 .collect();
+                            // zwischen zwei Clips wird die Spur nicht gefüllt
+                            self.karte.luecken.clone_from(&fahrt.luecken);
                             // Tempoüberschreitungen (L-11)
                             self.karte.ueber = self
                                 .limits

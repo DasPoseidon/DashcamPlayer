@@ -205,6 +205,120 @@ pub fn stuecke(gps: &[GpsPunkt]) -> Vec<Vec<&GpsPunkt>> {
     aus
 }
 
+/// Wegsuche auf der Offline-Karte (für Lücken im Tunnel).
+pub type Wege = dp_vektorkarte::wege::Wegsuche<dp_vektorkarte::pmtiles::Datei>;
+
+/// Wegsuche aus der Offline-Karte öffnen.
+pub fn wege_oeffnen(pfad: &Path) -> Option<Wege> {
+    let d = dp_vektorkarte::pmtiles::Datei::oeffnen(pfad).ok()?;
+    Some(dp_vektorkarte::wege::Wegsuche::neu(dp_vektorkarte::pmtiles::Archiv::oeffnen(d).ok()?))
+}
+
+/// Die Spur ohne Ausreißer, Lücken ohne GPS (Tunnel) mit dem gefahrenen Weg gefüllt: Gibt es auf der Offline-Karte
+/// zwischen dem letzten Punkt davor und dem ersten danach genau einen sinnvollen Weg, der in der Zeit zu schaffen
+/// war, gilt er als gefahren. Ohne Offline-Karte nur, wenn das Tempo vorher und nachher zur Luftlinie passt (dann
+/// führt die Straße fast gerade hindurch). Nicht gefüllt wird zwischen zwei Clips (`luecken`: Zeiten ohne Video).
+/// Eine eingefrorene Position am Ende vor der Lücke (manche Kameras behalten die letzte) fällt beim Füllen weg.
+pub fn mit_wegen(gps: &[GpsPunkt], luecken: &[(f64, f64)], wege: Option<&Wege>) -> Vec<GpsPunkt> {
+    let abstand = |a: &GpsPunkt, b: &GpsPunkt| dp_bibliothek::filter::abstand_m((a.lat, a.lon), (b.lat, b.lon));
+    // ohne Ausreißer
+    let mut rein: Vec<GpsPunkt> = stuecke(gps).into_iter().flatten().copied().collect();
+    // eingefrorene Läufe (mindestens drei Punkte am selben Ort nach Fahrt, danach ein Sprung): nur der erste bleibt
+    let mut i = 1;
+    while i < rein.len() {
+        let mut j = i;
+        while j + 1 < rein.len() && abstand(&rein[j], &rein[j + 1]) < 3.0 {
+            j += 1;
+        }
+        let fuhr = abstand(&rein[i - 1], &rein[i]) / (rein[i].t_s - rein[i - 1].t_s).max(0.1) > 5.0;
+        if j >= i + 2 && fuhr && rein.get(j + 1).is_some_and(|n| abstand(&rein[j], n) > 100.0) {
+            rein.drain(i + 1..=j);
+        }
+        i += 1;
+    }
+    let mut aus: Vec<GpsPunkt> = Vec::with_capacity(rein.len());
+    for (k, b) in rein.iter().enumerate() {
+        if let Some(a) = aus.last().copied()
+            && b.t_s - a.t_s > 5.0
+            && abstand(&a, b) > 100.0
+            && let Some(weg) = fuellung(&aus, &a, b, &rein[k..], luecken, wege)
+        {
+            aus.extend(weg);
+        }
+        aus.push(*b);
+    }
+    aus
+}
+
+/// Punkte für die Lücke zwischen `a` (Ende von `davor`) und `b` (Anfang von `danach`) – ohne `a` und `b`.
+fn fuellung(
+    davor: &[GpsPunkt],
+    a: &GpsPunkt,
+    b: &GpsPunkt,
+    danach: &[GpsPunkt],
+    luecken: &[(f64, f64)],
+    wege: Option<&Wege>,
+) -> Option<Vec<GpsPunkt>> {
+    let dt = b.t_s - a.t_s;
+    if dt <= 0.0 || luecken.iter().any(|&(von, bis)| von < b.t_s && bis > a.t_s) {
+        return None;
+    }
+    // Tempo rund um die Lücke (die letzten bzw. ersten zehn Punkte mit Tempo)
+    let tempo: Vec<f64> = davor.iter().rev().take(10).chain(danach.iter().take(10)).filter_map(|g| g.kmh).collect();
+    let vmax = tempo.iter().copied().fold(None, |m: Option<f64>, v| Some(m.map_or(v, |m| m.max(v))));
+    let hoechstens = dt * vmax.map_or(42.0, |v| v / 3.6 * 1.4 + 5.0).min(70.0);
+    let d = dp_bibliothek::filter::abstand_m((a.lat, a.lon), (b.lat, b.lon));
+    if d > hoechstens {
+        return None;
+    }
+    let weg: Vec<(f64, f64)> = match wege {
+        Some(w) => w.eindeutiger_weg((a.lat, a.lon), (b.lat, b.lon), hoechstens)?,
+        None => {
+            // ohne Karte: nur wenn die Luftlinie zum Tempo passt (fast gerade Straße)
+            let v = tempo.iter().sum::<f64>() / tempo.len().max(1) as f64 / 3.6;
+            if tempo.is_empty() || v < 8.0 || !(0.85..=1.15).contains(&(d / (dt * v))) {
+                return None;
+            }
+            Vec::new()
+        }
+    };
+    // dicht genug (alle 50 m), Zeit und Tempo anteilig nach der Länge
+    let mut punkte: Vec<(f64, f64)> = vec![(a.lat, a.lon)];
+    punkte.extend(weg);
+    punkte.push((b.lat, b.lon));
+    let mut dicht: Vec<((f64, f64), f64)> = vec![(punkte[0], 0.0)];
+    let mut s = 0.0;
+    for w in punkte.windows(2) {
+        let l = dp_bibliothek::filter::abstand_m(w[0], w[1]);
+        if l < 0.5 {
+            continue;
+        }
+        let n = (l / 50.0).ceil().max(1.0) as usize;
+        for i in 1..=n {
+            let f = i as f64 / n as f64;
+            dicht.push(((w[0].0 + (w[1].0 - w[0].0) * f, w[0].1 + (w[1].1 - w[0].1) * f), s + l * f));
+        }
+        s += l;
+    }
+    if s <= 0.0 {
+        return None;
+    }
+    let n = dicht.len();
+    Some(
+        dicht[1..n - 1]
+            .iter()
+            .map(|&((lat, lon), si)| {
+                let f = si / s;
+                let kmh = match (a.kmh, b.kmh) {
+                    (Some(x), Some(y)) => Some(x + (y - x) * f),
+                    (x, y) => x.or(y),
+                };
+                GpsPunkt { t_s: a.t_s + dt * f, lat, lon, kmh, kurs: None }
+            })
+            .collect(),
+    )
+}
+
 /// Abstand (Bildschirmpunkte) vom Zeiger `z` zur Strecke der gewählten Fahrt: zu den Punkten und zu den Strichen
 /// dazwischen – ein langer Strich zwischen zwei weit auseinander liegenden Punkten zählt auf ganzer Länge.
 fn eigener_abstand(gps: &[GpsPunkt], bildschirm: &dyn Fn(f64, f64) -> Pos2, z: Pos2) -> f32 {
@@ -304,6 +418,13 @@ pub struct Karte {
     /// Online-Kacheln unter der Offline-Karte – nur außerhalb ihres Gebiets (wenn die Online-Karte erlaubt ist).
     rueckfall: Option<Kacheln>,
     bild: u64,
+    /// Zeiten ohne Video der gewählten Fahrt (s ab Beginn) – dort wird die Spur nicht gefüllt; je Bild neu gesetzt.
+    pub luecken: Vec<(f64, f64)>,
+    /// Wegsuche der Offline-Karte (Pfad und Änderungszeit, aus denen sie stammt).
+    wege: Option<(PathBuf, Option<std::time::SystemTime>, std::sync::Arc<Wege>)>,
+    /// Gefüllte Spur ([`mit_wegen`]) zur Kennung aus Spur, Lücken und Karte – und die, die gerade berechnet wird.
+    spur: Option<(u64, std::sync::Arc<Vec<GpsPunkt>>)>,
+    spur_rechnet: Option<(u64, std::sync::mpsc::Receiver<Vec<GpsPunkt>>)>,
 }
 
 /// Position einer anderen Fahrt auf der Karte (Vergleich).
@@ -345,6 +466,64 @@ impl Karte {
             kacheln: None,
             rueckfall: None,
             bild: 0,
+            luecken: Vec::new(),
+            wege: None,
+            spur: None,
+            spur_rechnet: None,
+        }
+    }
+
+    /// Offline-Karte für die Wegsuche in GPS-Lücken (unabhängig davon, welche Karte gezeigt wird).
+    pub fn wege_setzen(&mut self, offline: Option<&Path>) {
+        let datei = offline.filter(|p| p.is_file()).map(|p| (p, std::fs::metadata(p).and_then(|m| m.modified()).ok()));
+        if datei.map(|(p, z)| (p.to_path_buf(), z)) != self.wege.as_ref().map(|w| (w.0.clone(), w.1)) {
+            self.wege = datei.and_then(|(p, z)| Some((p.to_path_buf(), z, std::sync::Arc::new(wege_oeffnen(p)?))));
+        }
+    }
+
+    /// Die Spur der gewählten Fahrt mit gefüllten Lücken; die Wegsuche läuft im Hintergrund, bis dahin die Spur so,
+    /// wie sie ist.
+    fn gefuellt(&mut self, gps: &[GpsPunkt], ctx: &egui::Context) -> std::sync::Arc<Vec<GpsPunkt>> {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        spur_kennung(gps).hash(&mut h);
+        for (a, b) in &self.luecken {
+            (a.to_bits(), b.to_bits()).hash(&mut h);
+        }
+        self.wege.as_ref().map(|w| (&w.0, w.1)).hash(&mut h);
+        let kennung = h.finish();
+        if let Some((k, s)) = &self.spur
+            && *k == kennung
+        {
+            return s.clone();
+        }
+        if let Some((k, rx)) = &self.spur_rechnet
+            && *k == kennung
+        {
+            if let Ok(s) = rx.try_recv() {
+                let s = std::sync::Arc::new(s);
+                self.spur = Some((kennung, s.clone()));
+                self.spur_rechnet = None;
+                return s;
+            }
+            return std::sync::Arc::new(gps.to_vec());
+        }
+        match self.wege.as_ref().map(|w| w.2.clone()) {
+            None => {
+                let s = std::sync::Arc::new(mit_wegen(gps, &self.luecken, None));
+                self.spur = Some((kennung, s.clone()));
+                s
+            }
+            Some(w) => {
+                let (tx, rx) = std::sync::mpsc::channel();
+                let (g, l, ctx) = (gps.to_vec(), self.luecken.clone(), ctx.clone());
+                std::thread::spawn(move || {
+                    let _ = tx.send(mit_wegen(&g, &l, Some(&w)));
+                    ctx.request_repaint();
+                });
+                self.spur_rechnet = Some((kennung, rx));
+                std::sync::Arc::new(gps.to_vec())
+            }
         }
     }
 
@@ -492,6 +671,8 @@ impl Karte {
             return aktion;
         }
         let kennung = spur_kennung(gps);
+        let spur = self.gefuellt(gps, ui.ctx());
+        let gps: &[GpsPunkt] = &spur;
         if uebersicht {
             if !self.alle_eingepasst {
                 let r = self.uebersicht.iter().fold((f64::MAX, f64::MAX, f64::MIN, f64::MIN), |a, u| {
@@ -1146,6 +1327,38 @@ mod tests {
         assert_eq!((u.fahrt, u.punkte.len(), u.punkte[0].len()), (3, 1, 10));
         assert!(u.rahmen.1 < u.rahmen.3);
         assert!(Uebersicht::neu(0, 0.0, &gps[..5]).is_none(), "ohne Strecke");
+    }
+
+    /// Tunnel: Lücke ohne Punkte mitten in der Aufnahme – gefüllt, wenn die Luftlinie zum Tempo passt (ohne Karte);
+    /// nicht zwischen zwei Clips und nicht, wenn die Strecke nicht passt. Eine eingefrorene Position fällt weg.
+    #[test]
+    fn tunnel_wird_gefuellt() {
+        use super::*;
+        // 20 m/s (72 km/h) nach Norden, 0,00018° je Sekunde
+        let punkt = |t: f64| GpsPunkt { t_s: t, lat: 50.0 + t * 0.00018, lon: 8.0, kmh: Some(72.0), kurs: None };
+        let mit_luecke = |von: f64, bis: f64| -> Vec<GpsPunkt> {
+            (0..60).map(|i| punkt(f64::from(i))).filter(|g| g.t_s < von || g.t_s > bis).collect()
+        };
+        let gps = mit_luecke(20.0, 50.0);
+        assert_eq!(stuecke(&gps).len(), 2, "ohne Füllen getrennt");
+        let g = mit_wegen(&gps, &[], None);
+        assert_eq!(stuecke(&g).len(), 1, "gefüllt");
+        assert!(g.len() > gps.len() && g.windows(2).all(|w| w[1].t_s > w[0].t_s));
+        // zwischen zwei Clips (Zeit ohne Video): nicht
+        assert_eq!(stuecke(&mit_wegen(&gps, &[(20.5, 49.5)], None)).len(), 2);
+        // Luftlinie viel kürzer als das Tempo verlangt (Umweg unbekannt): nicht
+        let mut umweg = gps.clone();
+        for p in umweg.iter_mut().filter(|p| p.t_s > 50.0) {
+            p.lat -= 0.003;
+        }
+        assert_eq!(stuecke(&mit_wegen(&umweg, &[], None)).len(), 2);
+        // eingefroren: die Kamera behält die letzte Position im Tunnel (t 20–30), danach die Lücke
+        let mut frieren: Vec<GpsPunkt> = (0..20).map(|i| punkt(f64::from(i))).collect();
+        frieren.extend((20..31).map(|i| GpsPunkt { t_s: f64::from(i), kmh: Some(0.0), ..punkt(19.0) }));
+        frieren.extend((51..60).map(|i| punkt(f64::from(i))));
+        let g = mit_wegen(&frieren, &[], None);
+        assert_eq!(stuecke(&g).len(), 1);
+        assert!(!g.iter().any(|p| p.t_s > 19.0 && p.t_s < 31.0 && p.kmh == Some(0.0)), "eingefrorene Punkte weg");
     }
 
     #[test]

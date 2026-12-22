@@ -689,3 +689,16 @@ Ohne echte Clips mit der Demo möglich (Zuschnitt braucht echte Clips).
     Pixelschrift, für die noch nichts gelernt ist: Wie viele Zeichen erscheinen orange, wie viele davon stimmen?
     Falsche überschreiben, „Lernen“, dann ein anderes Bild lesen. Im Bericht nur die Zahlen, keine Bilder mit
     echten Koordinaten.
+79. **Tunnel auf dem eindeutigen Weg (vom Nutzer gewünscht):** Fahrt mit Tunnel (GPS fällt mitten in einer Aufnahme
+    aus), Offline-Karte geladen. Zieht die Karte die Strecke durch den Tunnel entlang der Straße statt eine Lücke
+    oder eine Gerade zu zeigen? Bei mehreren möglichen Wegen (Stadt) bleibt die Lücke? Zwischen zwei Clips (Zeit ohne
+    Video) wird nicht gefüllt? Bleibt eine eingefrorene Position vor dem Tunnel nicht als Knick stehen? Gleiches im
+    Videoexport mit Strecke. Bildschirmfotos nur ohne echte Orte in den Bericht.
+80. **Zuschnitt „Schreiben: Invalid data found“ (vom Nutzer gemeldet, 70mai-Ereignisclip):** Ursache war ein leeres
+    Tonpaket am Anfang der Ereignisaufnahme (am gesendeten Clip nachgestellt). Denselben Ausschnitt noch einmal
+    schneiden: gelingt er, spielt das Ergebnis mit Ton ab, auch in einem anderen Player?
+81. **OCR mit dem 70mai-Clip (vom Nutzer gemeldet: nicht hinbekommen):** „GPS aus der Einblendung lesen“. Stehen
+    Ergebnis und „Ganze Fahrt lesen“ oben im Dialog, ist das „70mai“-Logo nur klein, geht das Tippen gleich in die
+    Zeile mit Datum, Tempo und Position? Zeile ohne Tesseract von Hand eintippen (auch ° und '), „Lernen“, dann
+    „Ganze Fahrt lesen“: erscheinen Strecke und Tempo? (Am gesendeten Clip ohne Oberfläche nachgestellt: 60 von 60
+    Sekunden mit Position und Tempo.)

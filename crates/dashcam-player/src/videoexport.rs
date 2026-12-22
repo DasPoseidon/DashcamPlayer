@@ -179,8 +179,12 @@ fn kartenbild(pfad: &Path, (rx, ry, kante): (f64, f64, f64)) -> Option<dp_wieder
 
 impl Einblendung {
     fn neu(fahrt: &Fahrt, von_s: f64, bis_s: f64, wahl: &Wahl, meilen: bool, karte: Option<&Path>) -> Self {
-        let gps: Vec<GpsPunkt> =
-            fahrt.gps.iter().filter(|p| p.t_s >= von_s - 60.0 && p.t_s <= bis_s + 60.0).copied().collect();
+        // Lücken ohne GPS (Tunnel) mit dem eindeutigen Weg gefüllt, wie auf der Karte
+        let wege = karte.and_then(crate::karte::wege_oeffnen);
+        let gps: Vec<GpsPunkt> = crate::karte::mit_wegen(&fahrt.gps, &fahrt.luecken, wege.as_ref())
+            .into_iter()
+            .filter(|p| p.t_s >= von_s - 60.0 && p.t_s <= bis_s + 60.0)
+            .collect();
         let welt: Vec<(f64, f64)> = gps.iter().map(|p| dp_kacheln::welt(p.lat, p.lon, 0.0)).collect();
         let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
         for &(x, y) in &welt {

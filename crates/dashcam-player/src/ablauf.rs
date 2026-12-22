@@ -109,6 +109,7 @@ pub fn verschieben(dateien: &[PathBuf], ziel: &Path) -> Result<Vec<PathBuf>, Str
 pub fn papierkorb(dateien: &[PathBuf]) -> Result<(), String> {
     // unter Windows hält ein eben beendeter Dekoder die Datei evtl. noch kurz offen („in use by another process“):
     // dann einige Male erneut versuchen, je nur mit dem, was noch da ist
+    #[cfg_attr(target_os = "android", allow(unused_variables))]
     let bis = std::time::Instant::now() + std::time::Duration::from_secs(if cfg!(windows) { 4 } else { 0 });
     loop {
         let alle: Vec<PathBuf> =
