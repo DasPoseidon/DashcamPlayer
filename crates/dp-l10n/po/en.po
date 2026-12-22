@@ -2635,8 +2635,6 @@ msgstr "The library consists of these folders: importing from the memory card co
 
 
 
-msgid "In „Ungesichtet“ werden die Aufnahmen zu Fahrten verbunden; Clips und Eingesendet bleiben einzelne Einträge."
-msgstr "In “Unreviewed”, recordings are joined into trips; Clips and Submitted stay single entries."
 
 msgid "Weitere Ordner aus früheren Einstellungen"
 msgstr "Further folders from earlier settings"
@@ -2786,3 +2784,9 @@ msgstr "Send {n} files"
 
 msgid "Datei {i} von {n}: {mb}"
 msgstr "File {i} of {n}: {mb}"
+
+msgid "Aufnahmen in „Ungesichtet“ über Pausen zu Fahrten verbinden"
+msgstr "Join recordings in “Unreviewed” into trips across pauses"
+
+msgid "Aus: Jede gesicherte Aufnahme ist ein eigener Eintrag, nur lückenlos folgende Dateien gehören zusammen. Clips und Eingesendet bleiben immer einzelne Einträge."
+msgstr "Off: every saved recording is its own entry; only files that follow without a gap belong together. Clips and Submitted always stay single entries."

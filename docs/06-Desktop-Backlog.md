@@ -439,6 +439,12 @@ Bericht wie D-13.
 77. **Nur In oder nur Out:** Nur In setzen → „Zuschnitt …“ und „Video exportieren …“ sind bereit, der Ausschnitt
     reicht bis zum Ende der Fahrt (Zeitleiste hell hinterlegt); nur Out → ab dem Anfang. Unterordner von
     „Ungesichtet“ in den Einstellungen abschalten: Aufnahmen in Unterordnern verschwinden aus der Bibliothek.
+78. **Einzelne Aufnahmen in „Ungesichtet“ (vom Nutzer gemeldet):** Gesicherte Clips einer Fahrt mit Lücken dazwischen
+    erscheinen als eigene Einträge, nicht als eine Fahrt mit leeren Stellen in der Zeitleiste. Mehrere lückenlos
+    folgende Dateien (eine Sicherung über zwei Dateien) bleiben ein Eintrag. Mit dem Schalter in Einstellungen →
+    Bibliothek & Ablage wieder als Fahrten.
+    Bei einer Fahrt mit Lücken (Schalter an oder ältere Ordner) zieht die Karte keinen geraden Strich mehr über
+    die Zeit zwischen zwei Clips, auch nicht der Videoexport.
 
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 

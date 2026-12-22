@@ -68,7 +68,9 @@ kein Zusammenhang. Ziel ist ein **Player für Dashcam-Material**, der
 
 ### L-1 Bibliothek & einmaliges Einlesen
 - L-1.1 Die Bibliothek besteht aus den Ordnern **„Ungesichtet“** (Ziel des Imports, Archiv der Aufnahmen), **„Clips“**
-  (Zuschnitte) und **„Eingesendet“**; der Nutzer wählt sie frei. Neue Dateien darin werden erkannt.
+  (Zuschnitte) und **„Eingesendet“**; der Nutzer wählt sie frei. Neue Dateien darin werden erkannt. Aufnahmen in
+  „Ungesichtet“ bleiben einzelne Einträge (nur lückenlos folgende Dateien gehören zusammen); über Pausen zu Fahrten
+  verbinden ist wählbar.
 - L-1.2 Dateien derselben Aufnahme (Front, Heck, Innen, Seiten …) werden **automatisch zu einer Gruppe**
   zusammengefasst (Zeitstempel im Namen, Ordnerstruktur, Herstellerkonvention). Die Zuordnung ist korrigierbar.
 - L-1.3 Jede Datei wird **genau einmal** ausgewertet (Medieninfo, Telemetrie, Ereignisse, Vorschaubilder,

@@ -171,10 +171,12 @@ pub struct Aktion {
 
 /// Unmöglicher Sprung zwischen zwei GPS-Punkten: schneller als 250 km/h über mehr als 200 m (Ausreißer, falsch
 /// gelesene Einblendung) oder über 2 km nach mehr als fünf Minuten ohne Punkte – dort keine Linie ziehen.
-fn sprung(a: &GpsPunkt, b: &GpsPunkt) -> bool {
+pub fn sprung(a: &GpsPunkt, b: &GpsPunkt) -> bool {
     let d = dp_bibliothek::filter::abstand_m((a.lat, a.lon), (b.lat, b.lon));
     let dt = (b.t_s - a.t_s).abs();
-    (d > 200.0 && d / dt.max(1.0) > 70.0) || (d > 2000.0 && dt > 300.0)
+    // zu schnell (Ausreißer) – oder eine Lücke ohne Punkte (zwischen zwei Clips), in der das Auto weiterfuhr: dort
+    // ist der Weg unbekannt, ein gerader Strich verliefe quer über die Karte
+    (d > 200.0 && d / dt.max(1.0) > 70.0) || (d > 300.0 && dt > 30.0)
 }
 
 /// Zusammenhängende Stücke der Spur ohne Ausreißer: an jedem [`sprung`] wird getrennt, Stücke
@@ -1169,5 +1171,15 @@ mod tests {
             zwei.push(GpsPunkt { t_s: g.t_s + 600.0, lat: g.lat + 0.05, ..*g });
         }
         assert_eq!(laengen(&zwei), [10, 10]);
+        // zwei Clips mit zwei Minuten dazwischen, 3 km weiter (Bericht 2026-12-22): kein Strich quer hinüber
+        let mut clips: Vec<GpsPunkt> = gps[..10].to_vec();
+        for g in &gps[..10] {
+            clips.push(GpsPunkt { t_s: g.t_s + 130.0, lat: g.lat + 0.027, ..*g });
+        }
+        assert_eq!(laengen(&clips), [10, 10]);
+        // kurze Funklücke ohne nennenswerte Strecke bleibt ein Stück
+        let mut kurz: Vec<GpsPunkt> = gps[..10].to_vec();
+        kurz.extend(gps[10..20].iter().map(|g| GpsPunkt { t_s: g.t_s + 40.0, lat: gps[9].lat, ..*g }));
+        assert_eq!(laengen(&kurz), [20]);
     }
 }

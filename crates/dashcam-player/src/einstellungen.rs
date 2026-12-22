@@ -129,6 +129,9 @@ pub struct Ablauf {
     /// Unterordnern).
     #[serde(alias = "ungesichert_unterordner")]
     pub ungesichtet_unterordner: bool,
+    /// Aufnahmen in „Ungesichtet“ über Pausen zu Fahrten verbinden. Aus (Vorgabe): Jede gesicherte Aufnahme bleibt
+    /// ein eigener Eintrag; nur lückenlos folgende Dateien gehören zusammen.
+    pub ungesichtet_verbinden: bool,
     /// Unterordner des Clips-Ordners (Ziel der Zuschnitte) einbeziehen.
     pub clips_unterordner: bool,
     /// Eingesendete Clips, je Kanal ein Unterordner.
@@ -144,6 +147,7 @@ impl Default for Ablauf {
         Self {
             ungesichtet: dirs::video_dir().map(|d| d.join("Dashcam").join("Ungesichtet")),
             ungesichtet_unterordner: false,
+            ungesichtet_verbinden: false,
             clips_unterordner: false,
             eingesendet: dirs::video_dir().map(|d| d.join("Dashcam").join("Eingesendet")),
             eingesendet_unterordner: true,
@@ -269,11 +273,14 @@ impl Einstellungen {
     /// Ordner des Ablaufs, deren Dateien für sich bleiben, und die davon ohne Unterordner (für
     /// [`dp_bibliothek::Optionen`]).
     pub fn ablauf_regeln(&self) -> (Vec<PathBuf>, Vec<PathBuf>) {
-        // „Ungesichtet“ ist das Archiv: dort normale Fahrten (nicht einzeln), Unterordner nach Wahl
+        // „Ungesichtet“: einzelne Aufnahmen, außer der Nutzer will sie über Pausen verbinden; Unterordner nach Wahl
         let a = &self.ablauf;
         let ordner =
             [(self.zuschnitt_ziel.as_ref(), a.clips_unterordner), (a.eingesendet.as_ref(), a.eingesendet_unterordner)];
-        let einzeln = ordner.iter().filter_map(|(o, _)| o.cloned()).collect();
+        let mut einzeln: Vec<PathBuf> = ordner.iter().filter_map(|(o, _)| o.cloned()).collect();
+        if !a.ungesichtet_verbinden {
+            einzeln.extend(a.ungesichtet.clone());
+        }
         let mut flach: Vec<PathBuf> = ordner.iter().filter(|(_, u)| !u).filter_map(|(o, _)| o.cloned()).collect();
         if !a.ungesichtet_unterordner {
             flach.extend(a.ungesichtet.clone());
@@ -359,10 +366,12 @@ mod tests {
         let mut e = Einstellungen::default();
         e.ablauf.ungesichtet = Some(PathBuf::from("/x/Ungesichtet"));
         let (einzeln, flach) = e.ablauf_regeln();
-        assert!(!einzeln.contains(&PathBuf::from("/x/Ungesichtet")), "dort werden Fahrten verbunden");
+        assert!(einzeln.contains(&PathBuf::from("/x/Ungesichtet")), "Vorgabe: einzelne Aufnahmen");
         assert!(flach.contains(&PathBuf::from("/x/Ungesichtet")), "Vorgabe: ohne Unterordner (Import legt flach ab)");
         e.ablauf.ungesichtet_unterordner = true;
         assert!(!e.ablauf_regeln().1.contains(&PathBuf::from("/x/Ungesichtet")));
+        e.ablauf.ungesichtet_verbinden = true;
+        assert!(!e.ablauf_regeln().0.contains(&PathBuf::from("/x/Ungesichtet")), "über Pausen verbunden");
     }
 
     #[test]

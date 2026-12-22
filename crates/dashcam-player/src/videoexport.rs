@@ -271,6 +271,10 @@ impl Einblendung {
             let f = f64::from(seite - 2.0 * innen) / kante;
             let punkt = |(x, y): (f64, f64)| (bx + innen + ((x - rx) * f) as f32, by + innen + ((y - ry) * f) as f32);
             for (i, paar) in self.welt.windows(2).enumerate() {
+                // keinen Strich über Lücken zwischen Clips oder zu Ausreißern
+                if crate::karte::sprung(&self.gps[i], &self.gps[i + 1]) {
+                    continue;
+                }
                 let kmh = match (self.gps[i].kmh, self.gps[i + 1].kmh) {
                     (Some(a), Some(b)) => Some((a + b) / 2.0),
                     (a, b) => a.or(b),

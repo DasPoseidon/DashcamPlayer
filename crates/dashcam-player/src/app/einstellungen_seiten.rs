@@ -725,7 +725,13 @@ impl App {
                     ui.end_row();
                 }
             });
-            hinweis(ui, tr.t("In „Ungesichtet“ werden die Aufnahmen zu Fahrten verbunden; Clips und Eingesendet bleiben einzelne Einträge."));
+            ui.add_space(4.0);
+            schalter(
+                ui,
+                &mut a.ungesichtet_verbinden,
+                tr.t("Aufnahmen in „Ungesichtet“ über Pausen zu Fahrten verbinden"),
+                tr.t("Aus: Jede gesicherte Aufnahme ist ein eigener Eintrag, nur lückenlos folgende Dateien gehören zusammen. Clips und Eingesendet bleiben immer einzelne Einträge."),
+            );
             if !e.weitere_ordner.is_empty() {
                 ui.add_space(6.0);
                 ui.label(RichText::new(tr.t("Weitere Ordner aus früheren Einstellungen")).strong());
