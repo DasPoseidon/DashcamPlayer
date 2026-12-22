@@ -433,6 +433,12 @@ Bericht wie D-13.
     während eine Karte steckt und Zuschnitte im Ordner „Clips“ liegen: Die Liste darf nur die Clips dieses Ordners
     zeigen – keine Zuschnitte von anderswo, nichts von der Karte oder aus der Bibliothek. „Karte durchsehen“ ergänzt
     weiter wie bisher.
+76. **Ort im Zuschnitt (vom Nutzer gemeldet: GPS und Offline-Karte da, kein Ort):** Bei einer Fahrt, die nach dem
+    Laden der Offline-Karte dazukam, muss der Zuschnitt sagen, dass die Offline-Karte die Strecke nicht abdeckt. Nach
+    „Laden“ unter Einstellungen → Karte muss ein Ort erscheinen. Im Bericht nur ob/welcher Hinweis, keine Orte.
+77. **Nur In oder nur Out:** Nur In setzen → „Zuschnitt …“ und „Video exportieren …“ sind bereit, der Ausschnitt
+    reicht bis zum Ende der Fahrt (Zeitleiste hell hinterlegt); nur Out → ab dem Anfang. Unterordner von
+    „Ungesichtet“ in den Einstellungen abschalten: Aufnahmen in Unterordnern verschwinden aus der Bibliothek.
 
 ### D-14 Vergleich Tesseract – ocrs (nur nach Zustimmung des Nutzers)
 

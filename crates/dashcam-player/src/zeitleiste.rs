@@ -357,7 +357,9 @@ pub fn zeichnen(
     }
     // In/Out: Bereich hell hinterlegt, Marken als gelbe Klammern
     let gelb = akzent(Color32::from_rgb(255, 213, 79));
-    if let (Some(a), Some(b)) = marken
+    // fehlt eine Marke, reicht der Ausschnitt bis zum Anfang bzw. Ende der Fahrt
+    if marken != (None, None)
+        && let (a, b) = (marken.0.unwrap_or(0.0), marken.1.unwrap_or(fahrt.dauer_s))
         && b > a
     {
         p.rect_filled(

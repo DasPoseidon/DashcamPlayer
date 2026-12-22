@@ -6,8 +6,11 @@ use crate::pmtiles::{Archiv, Quelle};
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-/// In dieser Zoomstufe wird gesucht (eine Kachel ist in Mitteleuropa rund 6 km breit).
+/// In diesen Zoomstufen wird zuerst gesucht, zusammen (in Stufe 12 ist eine Kachel in Mitteleuropa rund 6 km breit).
+/// Kleine Dörfer stehen erst in den feineren Kacheln; dort ist der Streifen der Offline-Karte aber schmaler – die
+/// gröbere Stufe 12 findet das Ortsschild auch etwas abseits der Strecke.
 const ZOOM: u8 = 12;
+const ZOOM_FEIN: u8 = 14;
 /// Findet sich dort nichts – die Offline-Karte hat feine Kacheln nur im Streifen um die Fahrten, das Ortsschild kann
 /// daneben liegen –, wird in gröberen Stufen bis hierhin gesucht (dort stehen nur größere Orte).
 const ZOOM_GROB: u8 = 8;
@@ -27,7 +30,6 @@ pub struct Ort {
 /// Sucht Ortsnamen; gelesene Kacheln werden gemerkt.
 pub struct Ortssuche<Q: Quelle> {
     archiv: Archiv<Q>,
-    zoom: u8,
     kacheln: Mutex<HashMap<(u8, u32, u32), Vec<Ort>>>,
 }
 
@@ -52,8 +54,7 @@ fn abstand_m(a: (f64, f64), b: (f64, f64)) -> f64 {
 
 impl<Q: Quelle> Ortssuche<Q> {
     pub fn neu(archiv: Archiv<Q>) -> Self {
-        let zoom = ZOOM.clamp(archiv.kopf.min_zoom, archiv.kopf.max_zoom.max(archiv.kopf.min_zoom));
-        Self { archiv, zoom, kacheln: Mutex::default() }
+        Self { archiv, kacheln: Mutex::default() }
     }
 
     fn orte_in(&self, z: u8, x: u32, y: u32) -> Vec<Ort> {
@@ -105,17 +106,24 @@ impl<Q: Quelle> Ortssuche<Q> {
         orte
     }
 
-    /// Die Stufen der Suche: erst die feine, dann gröbere (mit Höchstabstand).
-    fn stufen(&self) -> impl Iterator<Item = (u8, f64)> {
-        let grob = ZOOM_GROB.max(self.archiv.kopf.min_zoom).min(self.zoom);
-        (grob..=self.zoom).rev().map(move |z| (z, if z == self.zoom { f64::INFINITY } else { GROB_HOECHSTENS_M }))
+    /// Die Schritte der Suche: erst die feinen Stufen zusammen, dann einzeln die gröberen (mit Höchstabstand) – je die
+    /// Orte um den Punkt.
+    fn stufen(&self, lat: f64, lon: f64) -> impl Iterator<Item = (Vec<Ort>, f64)> + '_ {
+        let (min, max) = (self.archiv.kopf.min_zoom, self.archiv.kopf.max_zoom.max(self.archiv.kopf.min_zoom));
+        let fein_bis = ZOOM_FEIN.clamp(min, max);
+        let fein_ab = ZOOM.clamp(min, fein_bis);
+        let grob = ZOOM_GROB.max(min).min(fein_ab);
+        let fein = std::iter::once((fein_ab..=fein_bis).collect::<Vec<u8>>()).map(move |zs| {
+            (zs.into_iter().flat_map(|z| self.orte_um(z, lat, lon)).collect::<Vec<Ort>>(), f64::INFINITY)
+        });
+        let grob = (grob..fein_ab).rev().map(move |z| (self.orte_um(z, lat, lon), GROB_HOECHSTENS_M));
+        fein.chain(grob)
     }
 
     /// Nächster Ort zu (Breite, Länge): Stadtteile zählen innerhalb von 1,5 km, sonst die nächste Stadt bzw. das
     /// nächste Dorf (höchstens etwa eine Kachel entfernt). `None` außerhalb der Karte.
     pub fn naechster(&self, lat: f64, lon: f64) -> Option<Ort> {
-        self.stufen().find_map(|(z, hoechstens)| {
-            let kandidaten = self.orte_um(z, lat, lon);
+        self.stufen(lat, lon).find_map(|(kandidaten, hoechstens)| {
             let naechst = |art: &dyn Fn(&str) -> bool| {
                 kandidaten
                     .iter()
@@ -131,6 +139,15 @@ impl<Q: Quelle> Ortssuche<Q> {
         })
     }
 
+    /// Hat die Karte an diesem Punkt feine Kacheln (Stufe 12)? Sonst liegt er außerhalb des geladenen Streifens –
+    /// dort stehen nur größere Orte.
+    pub fn abgedeckt(&self, lat: f64, lon: f64) -> bool {
+        let (min, max) = (self.archiv.kopf.min_zoom, self.archiv.kopf.max_zoom.max(self.archiv.kopf.min_zoom));
+        let z = ZOOM.clamp(min, max);
+        let (x, y) = kachel_genau(lat, lon, z);
+        matches!(self.archiv.kachel(z, x.floor() as u32, y.floor() as u32), Ok(Some(_)))
+    }
+
     /// Kurze Ortsangabe: „Stadtteil, Stadt“, nur die Stadt oder nur der Stadtteil.
     pub fn beschreibung(&self, lat: f64, lon: f64) -> Option<String> {
         let teil = self.naechster(lat, lon);
@@ -144,8 +161,8 @@ impl<Q: Quelle> Ortssuche<Q> {
 
     /// Nächste Stadt bzw. nächstes Dorf.
     pub fn naechste_stadt(&self, lat: f64, lon: f64) -> Option<Ort> {
-        self.stufen().find_map(|(z, hoechstens)| {
-            self.orte_um(z, lat, lon)
+        self.stufen(lat, lon).find_map(|(kandidaten, hoechstens)| {
+            kandidaten
                 .into_iter()
                 .filter(|o| o.art == "locality")
                 .map(|o| (abstand_m((lat, lon), (o.lat, o.lon)), o))
@@ -225,6 +242,36 @@ mod tests {
         // zu weit weg zählt die grobe Stufe nicht
         let fern = geo(f64::from(x10) + 2.9, f64::from(y10) + 2.9, 10);
         assert!(s.beschreibung(fern.0, fern.1).is_none());
+    }
+
+    /// Kleine Dörfer stehen erst in den feineren Kacheln (Bericht 2026-12-22: GPS und Offline-Karte da, kein Ort).
+    #[test]
+    fn dorf_nur_in_feiner_stufe() {
+        let (x, y) = (2133, 1361);
+        let leer = || ebene("places", &["kind", "name"], &["locality", "x"], &[]);
+        let dorf = ebene(
+            "places",
+            &["kind", "name"],
+            &["locality", "Kleindorf"],
+            &[Obj { typ: 1, tags: vec![(0, 0), (1, 1)], teile: vec![vec![(2048, 2048)]] }],
+        );
+        let (x14, y14) = (x * 4 + 1, y * 4 + 1);
+        let archiv = Archiv::oeffnen(schreiben(
+            &[
+                (kachel_id(12, x, y), gz(&kachel(&[leer()]))),
+                (kachel_id(13, x * 2, y * 2), gz(&kachel(&[leer()]))),
+                (kachel_id(14, x14, y14), gz(&kachel(&[dorf]))),
+            ],
+            &Kopf { kompression_kacheln: 2, kacheltyp: 1, min_zoom: 12, max_zoom: 15, ..Kopf::default() },
+            b"{}",
+        ))
+        .unwrap();
+        let s = Ortssuche::neu(archiv);
+        let nah = geo(f64::from(x14) + 0.4, f64::from(y14) + 0.6, 14);
+        assert_eq!(s.beschreibung(nah.0, nah.1).as_deref(), Some("Kleindorf"));
+        assert!(s.abgedeckt(nah.0, nah.1));
+        let fern = geo(f64::from(x) + 5.5, f64::from(y) + 0.5, 12);
+        assert!(!s.abgedeckt(fern.0, fern.1), "außerhalb des Streifens");
     }
 
     /// Ein Ort in fremder Schrift: für Fahrt- und Dateinamen der lateinische Name, sonst der vor Ort.

@@ -701,7 +701,7 @@ impl App {
             let a = &mut e.ablauf;
             egui::Grid::new("ablauf_ordner").num_columns(3).spacing([10.0, 8.0]).show(ui, |ui| {
                 for (titel, pfad, unter) in [
-                    (tr.t("Ungesichtet"), &mut a.ungesichtet, None),
+                    (tr.t("Ungesichtet"), &mut a.ungesichtet, Some(&mut a.ungesichtet_unterordner)),
                     (tr.t("Clips"), &mut e.zuschnitt_ziel, Some(&mut a.clips_unterordner)),
                     (tr.t("Eingesendet"), &mut a.eingesendet, Some(&mut a.eingesendet_unterordner)),
                 ] {
@@ -719,14 +719,8 @@ impl App {
                             pfad.as_ref().map_or_else(|| tr.t("nicht gewählt").to_owned(), |p| p.display().to_string()),
                         );
                     });
-                    match unter {
-                        Some(u) => {
-                            ui.checkbox(u, tr.t("Unterordner einbeziehen"));
-                        }
-                        None => {
-                            ui.label(RichText::new(tr.t("mit Unterordnern")).weak())
-                                .on_hover_text(tr.t("Der Import legt hier nach Datum in Unterordnern ab."));
-                        }
+                    if let Some(u) = unter {
+                        ui.checkbox(u, tr.t("Unterordner einbeziehen"));
                     }
                     ui.end_row();
                 }

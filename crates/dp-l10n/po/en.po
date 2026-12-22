@@ -266,8 +266,8 @@ msgstr "Set out point at the current position (key O)"
 msgid "Zuschnitt …"
 msgstr "Cut …"
 
-msgid "Erst In- und Out-Punkt setzen (Out nach In)."
-msgstr "Set in and out points first (out after in)."
+msgid "Erst In- oder Out-Punkt setzen (Out nach In); der andere gilt dann am Anfang bzw. Ende der Fahrt."
+msgstr "Set the in or out point first (out after in); the other one then counts as the start or end of the trip."
 
 msgid "Marken löschen"
 msgstr "Clear marks"
@@ -1199,8 +1199,17 @@ msgstr "Default"
 msgid "z. B."
 msgstr "e.g."
 
-msgid "Ort unbekannt – braucht GPS und die Offline-Karte"
-msgstr "place unknown – needs GPS and the offline map"
+msgid "Ort unbekannt – an dieser Stelle gibt es kein GPS"
+msgstr "place unknown – no GPS at this point"
+
+msgid "Ort unbekannt – braucht die Offline-Karte (Einstellungen, Karte)"
+msgstr "place unknown – needs the offline map (Settings, Map)"
+
+msgid "Ort unbekannt – die Offline-Karte deckt diese Strecke nicht ab; in den Einstellungen unter Karte die Offline-Karte neu laden"
+msgstr "place unknown – the offline map does not cover this route; reload the offline map in the settings under Map"
+
+msgid "Ort unbekannt – kein Ort in der Nähe in der Offline-Karte"
+msgstr "place unknown – no place nearby in the offline map"
 
 msgid "Eigenes Layout"
 msgstr "Custom layout"
@@ -2630,11 +2639,7 @@ msgstr "Library folders"
 msgid "Die Bibliothek besteht aus diesen Ordnern: Der Import von der Speicherkarte kopiert nach „Ungesichtet“, Zuschnitte landen in „Clips“, eingesendete Clips je Kanal in „Eingesendet“. Der Player schreibt sonst nicht hinein."
 msgstr "The library consists of these folders: importing from the memory card copies into “Unreviewed”, cuts go to “Clips”, submitted clips per channel to “Submitted”. Otherwise the player does not write into them."
 
-msgid "mit Unterordnern"
-msgstr "with subfolders"
 
-msgid "Der Import legt hier nach Datum in Unterordnern ab."
-msgstr "The import files recordings here in subfolders by date."
 
 msgid "In „Ungesichtet“ werden die Aufnahmen zu Fahrten verbunden; Clips und Eingesendet bleiben einzelne Einträge."
 msgstr "In “Unreviewed”, recordings are joined into trips; Clips and Submitted stay single entries."

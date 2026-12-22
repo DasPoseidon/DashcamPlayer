@@ -83,7 +83,7 @@ pub struct Dialog {
     /// Statt eines unbekannten Orts (leer: der Platzhalter fällt weg).
     ort_unbekannt: String,
     /// Ort am Beginn des Ausschnitts – erst gesucht, wenn die Vorlage ihn braucht.
-    ort: Option<Option<String>>,
+    ort: Option<Result<String, OhneOrt>>,
     /// Eigene Namen der Perspektiven (nur zur Anzeige; Dateinamen nehmen die Rolle).
     perspektiven: BTreeMap<String, String>,
     /// Freier Text für `{text}` (z. B. was im Clip passiert).
@@ -156,16 +156,43 @@ impl Benennung {
 /// Ort (aus der Offline-Karte) am GPS-Punkt, der dem Zeitpunkt `t_s` am nächsten liegt.
 /// Ort des Ausschnitts: am Anfang, sonst in der Mitte, sonst am Ende (je der GPS-Punkt in höchstens einer Minute
 /// Abstand) – am Anfang fehlt GPS öfter, oder die Stelle liegt zwischen den Orten der Karte.
-fn ort_bei(karte: Option<&Path>, fahrt: &Fahrt, von_s: f64, bis_s: f64) -> Option<String> {
-    let datei = dp_vektorkarte::pmtiles::Datei::oeffnen(karte?).ok()?;
-    let suche = dp_vektorkarte::ortsnamen::Ortssuche::neu(dp_vektorkarte::pmtiles::Archiv::oeffnen(datei).ok()?);
-    [von_s, (von_s + bis_s) / 2.0, bis_s].into_iter().find_map(|t_s| {
-        let p = fahrt
-            .gps
-            .iter()
-            .filter(|p| (p.t_s - t_s).abs() <= 60.0)
-            .min_by(|a, b| (a.t_s - t_s).abs().total_cmp(&(b.t_s - t_s).abs()))?;
-        suche.beschreibung(p.lat, p.lon)
+/// Warum kein Ort gefunden wurde – für den Hinweis im Dialog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OhneOrt {
+    KeinGps,
+    KeineKarte,
+    /// Die Offline-Karte hat hier keine feinen Kacheln (Strecke kam nach dem Laden dazu).
+    NichtAbgedeckt,
+    NichtsInDerNaehe,
+}
+
+/// Ort am Beginn, in der Mitte oder am Ende des Ausschnitts.
+fn ort_bei(karte: Option<&Path>, fahrt: &Fahrt, von_s: f64, bis_s: f64) -> Result<String, OhneOrt> {
+    let punkte: Vec<&dp_bibliothek::GpsPunkt> = [von_s, (von_s + bis_s) / 2.0, bis_s]
+        .into_iter()
+        .filter_map(|t_s| {
+            fahrt
+                .gps
+                .iter()
+                .filter(|p| (p.t_s - t_s).abs() <= 60.0)
+                .min_by(|a, b| (a.t_s - t_s).abs().total_cmp(&(b.t_s - t_s).abs()))
+        })
+        .collect();
+    if punkte.is_empty() {
+        return Err(OhneOrt::KeinGps);
+    }
+    let suche = karte
+        .and_then(|k| dp_vektorkarte::pmtiles::Datei::oeffnen(k).ok())
+        .and_then(|d| dp_vektorkarte::pmtiles::Archiv::oeffnen(d).ok())
+        .map(dp_vektorkarte::ortsnamen::Ortssuche::neu)
+        .ok_or(OhneOrt::KeineKarte)?;
+    if let Some(o) = punkte.iter().find_map(|p| suche.beschreibung(p.lat, p.lon)) {
+        return Ok(o);
+    }
+    Err(if punkte.iter().any(|p| suche.abgedeckt(p.lat, p.lon)) {
+        OhneOrt::NichtsInDerNaehe
+    } else {
+        OhneOrt::NichtAbgedeckt
     })
 }
 
@@ -237,7 +264,7 @@ impl Dialog {
         }
         Benennung {
             vorlage: self.vorlage.clone(),
-            ort: self.ort.clone().flatten(),
+            ort: self.ort.clone().and_then(Result::ok),
             ort_unbekannt: self.ort_unbekannt.clone(),
             text: self.text.clone(),
         }
@@ -408,8 +435,20 @@ impl Dialog {
                 if let Some(s) = self.plan.iter().zip(&self.auswahl).find(|(_, a)| **a).map(|(s, _)| s.clone()) {
                     let b = self.benennung(fahrt);
                     let mut text = format!("{}: {}", tr.t("z. B."), b.name(fahrt, self.von_s, &s));
-                    if self.vorlage.contains("{ort}") && b.ort.is_none() {
-                        text.push_str(&format!(" ({})", tr.t("Ort unbekannt – braucht GPS und die Offline-Karte")));
+                    if self.vorlage.contains("{ort}")
+                        && let Some(Err(grund)) = self.ort
+                    {
+                        let warum = match grund {
+                            OhneOrt::KeinGps => tr.t("Ort unbekannt – an dieser Stelle gibt es kein GPS"),
+                            OhneOrt::KeineKarte => {
+                                tr.t("Ort unbekannt – braucht die Offline-Karte (Einstellungen, Karte)")
+                            }
+                            OhneOrt::NichtAbgedeckt => tr.t(
+                                "Ort unbekannt – die Offline-Karte deckt diese Strecke nicht ab; in den Einstellungen unter Karte die Offline-Karte neu laden",
+                            ),
+                            OhneOrt::NichtsInDerNaehe => tr.t("Ort unbekannt – kein Ort in der Nähe in der Offline-Karte"),
+                        };
+                        text.push_str(&format!(" ({warum})"));
                     }
                     ui.label(RichText::new(text).weak().small());
                 }

@@ -3568,6 +3568,16 @@ fn fahrt_an_stelle(fahrten: &[dp_bibliothek::Fahrt], z: f64, zuschnitt: bool) ->
     })
 }
 
+/// Ausschnitt aus In/Out: Fehlt eine Marke, gilt der Anfang bzw. das Ende der Fahrt. Ohne Marken (oder Out vor In)
+/// kein Ausschnitt.
+fn ausschnitt(marken: (Option<f64>, Option<f64>), dauer_s: f64) -> Option<(f64, f64)> {
+    let (a, b) = match marken {
+        (None, None) => return None,
+        (a, b) => (a.unwrap_or(0.0), b.unwrap_or(dauer_s)),
+    };
+    (b > a).then_some((a, b))
+}
+
 fn nachbarn(liste: &[usize], fahrten: &[dp_bibliothek::Fahrt], aktuell: usize) -> (Option<usize>, Option<usize>) {
     let Some(jetzt) = fahrten.get(aktuell).map(|f| (f.start_s, aktuell)) else { return (None, None) };
     let schluessel = |i: usize| (fahrten[i].start_s, i);
@@ -4484,10 +4494,7 @@ impl eframe::App for App {
                                 self.durchfahrten = Some(dp_bibliothek::orte::was_war_hier(bib, la, lo, r));
                             }
                             // Export der Strecke (ganze Fahrt oder In/Out-Ausschnitt)
-                            let bereich = match self.marken {
-                                (Some(a), Some(b)) if b > a => (a, b),
-                                _ => (0.0, fahrt.dauer_s),
-                            };
+                            let bereich = ausschnitt(self.marken, fahrt.dauer_s).unwrap_or((0.0, fahrt.dauer_s));
                             ui.horizontal(|ui| {
                                 ui.label(tr.t("Export"));
                                 let hinweis = if bereich == (0.0, fahrt.dauer_s) {
@@ -5121,16 +5128,13 @@ impl eframe::App for App {
                             self.marken.1 = Some(t);
                         }
                         ui.label(self.marken.1.map_or_else(|| "–".to_owned(), |m| tr.dauer(m)));
-                        let bereich = match self.marken {
-                            (Some(a), Some(b)) if b > a => Some((a, b)),
-                            _ => None,
-                        };
+                        let bereich = ausschnitt(self.marken, fahrt.dauer_s);
                         if ui
                             .add_enabled(
                                 bereich.is_some() && self.zuschnitt.is_none(),
                                 egui::Button::new(tr.t("Zuschnitt …")),
                             )
-                            .on_disabled_hover_text(tr.t("Erst In- und Out-Punkt setzen (Out nach In)."))
+                            .on_disabled_hover_text(tr.t("Erst In- oder Out-Punkt setzen (Out nach In); der andere gilt dann am Anfang bzw. Ende der Fahrt."))
                             .clicked()
                             && let Some((a, b)) = bereich
                         {
@@ -5159,7 +5163,7 @@ impl eframe::App for App {
                                 egui::Button::new(tr.t("Video exportieren …")),
                             )
                             .on_hover_text(tr.t("Ausschnitt neu kodiert, mit Einblendungen und mehreren Perspektiven"))
-                            .on_disabled_hover_text(tr.t("Erst In- und Out-Punkt setzen (Out nach In)."))
+                            .on_disabled_hover_text(tr.t("Erst In- oder Out-Punkt setzen (Out nach In); der andere gilt dann am Anfang bzw. Ende der Fahrt."))
                             .clicked()
                             && let Some((a, b)) = bereich
                         {
@@ -5353,13 +5357,13 @@ impl eframe::App for App {
             }
         }
         if let Some(d) = &mut self.zuschnitt {
-            if let (Some(a), Some(b)) = self.marken {
+            if let Some((a, b)) = ausschnitt(self.marken, fahrt.dauer_s) {
                 d.bereich_setzen(bib, fahrt, a, b);
             }
             d.zeigen(&ctx, &tr, fahrt, self.ordner.as_deref());
             if let Some(dateien) = d.papierkorb_auftrag.take() {
                 // die Wiedergabe schließt dafür (und mit ihr dieser Dialog); danach weiter hinter dem Ausschnitt
-                let ende = self.marken.1.unwrap_or_else(|| w.zeit());
+                let ende = ausschnitt(self.marken, fahrt.dauer_s).map_or_else(|| w.zeit(), |(_, b)| b);
                 self.papierkorb_wunsch = Some((dateien, Some((fahrt.start_s + ende, fahrt.zuschnitt))));
                 d.offen = false;
             }
@@ -6337,6 +6341,15 @@ fn restzeit_text(tr: &Uebersetzer, s: f64) -> String {
 #[cfg(test)]
 mod restzeit_tests {
     use super::*;
+
+    #[test]
+    fn ausschnitt_mit_einer_marke() {
+        assert_eq!(super::ausschnitt((Some(10.0), None), 60.0), Some((10.0, 60.0)));
+        assert_eq!(super::ausschnitt((None, Some(20.0)), 60.0), Some((0.0, 20.0)));
+        assert_eq!(super::ausschnitt((Some(10.0), Some(20.0)), 60.0), Some((10.0, 20.0)));
+        assert_eq!(super::ausschnitt((Some(30.0), Some(20.0)), 60.0), None);
+        assert_eq!(super::ausschnitt((None, None), 60.0), None);
+    }
 
     #[test]
     fn restzeit_aus_dem_tempo() {
