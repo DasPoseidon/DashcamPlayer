@@ -2796,3 +2796,6 @@ msgstr "{n} damaged packet skipped"
 
 msgid "{n} beschädigte Pakete ausgelassen"
 msgstr "{n} damaged packets skipped"
+
+msgid "weiße Schrift, gestreckt"
+msgstr "white text, stretched"

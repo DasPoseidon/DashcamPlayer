@@ -1211,6 +1211,7 @@ fn art_name(a: Option<Aufbereitung>) -> &'static str {
         Some(Aufbereitung::WeissMax) => "weiße Schrift, sehr heller Grund",
         Some(Aufbereitung::Farbig) => "farbige Schrift",
         Some(Aufbereitung::Grau) => "grau",
+        Some(Aufbereitung::WeissBreit) => "weiße Schrift, gestreckt",
     }
 }
 
