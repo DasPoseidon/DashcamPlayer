@@ -2004,11 +2004,11 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         let (b, h) = (1280u32, 720u32);
         // die „6“ kommt auch in den Minuten vor (die Stunde lernt der Lauf nicht)
-        let rgba = beispiel::bild(&["08/01/2022 16:36:13", "N51300000E007300000 043KM/H"], b as usize, h as usize, 5);
+        let rgba = beispiel::bild(&["09/01/2022 16:36:13", "N51300000E007300000 043KM/H"], b as usize, h as usize, 5);
         // gelernt ohne „3“ und „6“: Position und Tempo bleiben unvollständig
         let g = bild_lesen(&rgba, b as usize, h as usize, &Schrift::default(), None, &dc_ocr::OCR_REGION, None, None);
         let mut sch = Schrift::default();
-        for ((z, _), t) in g.zeilen.iter().zip(["08/01/2022 1?:??:1?", "N51?00000E007?00000 04?KM/H"]) {
+        for ((z, _), t) in g.zeilen.iter().zip(["09/01/2022 1?:??:1?", "N51?00000E007?00000 04?KM/H"]) {
             sch.lernen(z, t).unwrap();
         }
         let video = d.join("clip.mp4");
@@ -2019,11 +2019,11 @@ mod tests {
         let (_, g) = l.lesen(0.0, None, &dc_ocr::OCR_REGION).unwrap();
         assert_eq!((g.lesung.lat, l.dazugelernt), (None, 0), "ohne Zeit der Datei nichts dazugelernt");
         // eine andere Uhrzeit (Zeitzone): die bekannten Zeichen passen nicht – nichts lernen
-        l.bezug_s = Some(1_641_659_773.0 + 3600.0);
+        l.bezug_s = Some(1_641_746_173.0 + 3600.0);
         let (_, g) = l.lesen(0.0, None, &dc_ocr::OCR_REGION).unwrap();
         assert_eq!((g.lesung.lat, l.dazugelernt), (None, 0));
         // die Einblendung zeigt die Zeit der Datei: „3“ und „6“ aus der Uhrzeit, danach ist alles lesbar
-        l.bezug_s = Some(1_641_659_773.0);
+        l.bezug_s = Some(1_641_746_173.0);
         let (_, g) = l.lesen(0.0, None, &dc_ocr::OCR_REGION).unwrap();
         assert_eq!(l.dazugelernt, 1);
         assert_eq!(l.schrift.muster.len(), 16, "„3“ und „6“ dazu");
@@ -2126,13 +2126,13 @@ mod tests {
     #[test]
     fn lernen_und_lesen_ueber_den_player() {
         let (b, h) = (1280, 720);
-        let lern = beispiel::bild(&["08/01/2022 16:38:13", "N48200222E009579422 073KM/H"], b, h, 1);
+        let lern = beispiel::bild(&["09/01/2022 16:59:15", "N49150273E008579642 073KM/H"], b, h, 1);
         let g = bild_lesen(&lern, b, h, &Schrift::default(), None, &dc_ocr::OCR_REGION, None, None);
         assert_eq!(g.zeilen.len(), 2);
         assert!(g.lesung.kmh.is_none(), "ohne Schrift nichts");
         let mut s = Schrift::default();
-        s.lernen(&g.zeilen[0].0, "08/01/2022 16:38:13").unwrap();
-        s.lernen(&g.zeilen[1].0, "N48200222E009579422 073KM/H").unwrap();
+        s.lernen(&g.zeilen[0].0, "09/01/2022 16:59:15").unwrap();
+        s.lernen(&g.zeilen[1].0, "N49150273E008579642 073KM/H").unwrap();
         // anderes Bild, andere Werte
         // (Minuten unter 60 – sonst ist es keine gültige Koordinate)
         let neu = beispiel::bild(&["12/12/2021 09:45:57", "N51234567E007354321 120KM/H"], b, h, 9);
@@ -2240,23 +2240,23 @@ mod tests {
 
     #[test]
     fn datum_und_uhrzeit_aus_der_dateizeit() {
-        // 2022-01-08 16:38:13 – die Einblendung zeigt eine Sekunde später als erwartet, danach noch Text
-        let erwartet = 1_641_659_892.0;
-        assert!(zeit_texte(erwartet + 1.0).contains(&"08/01/2022 16:38:13".to_string()));
+        // 2022-01-09 16:59:15 – die Einblendung zeigt eine Sekunde später als erwartet, danach noch Text
+        let erwartet = 1_641_747_554.0;
+        assert!(zeit_texte(erwartet + 1.0).contains(&"09/01/2022 16:59:15".to_string()));
         let (b, h) = (1280, 720);
-        let bild = beispiel::bild(&["08/01/2022 16:38:13 N48"], b, h, 1);
+        let bild = beispiel::bild(&["09/01/2022 16:59:15 N49"], b, h, 1);
         let g = bild_lesen(&bild, b, h, &Schrift::default(), None, &dc_ocr::OCR_REGION, None, None);
         let zeile = &g.zeilen[0].0;
         let (n, text) = zeit_vorschlag(zeile, erwartet).expect("Schreibweise gefunden");
-        assert_eq!(text, "08/01/2022 16:38:13");
+        assert_eq!(text, "09/01/2022 16:59:15");
         let leer = Schrift::default();
         let mut e = Eingabe::aus(&leer, &leer, zeile);
         e.uebernehmen_bis(&leer, zeile, n, &text);
-        assert_eq!(e.text(zeile), "08/01/2022 16:38:13 ???");
+        assert_eq!(e.text(zeile), "09/01/2022 16:59:15 ???");
         // die Ziffern der Uhrzeit gelten auch hinter ihr (gleich aussehend); „N“ und „4“ kommen in ihr nicht vor
         e.geraten_uebertragen(zeile);
-        assert_eq!(e.text(zeile), "08/01/2022 16:38:13 ??8");
-        assert_eq!(e.zellen.last(), Some(&Zelle::Geraten('8')));
+        assert_eq!(e.text(zeile), "09/01/2022 16:59:15 ??9");
+        assert_eq!(e.zellen.last(), Some(&Zelle::Geraten('9')));
         // ganz andere Zeit: kein Vorschlag
         assert!(zeit_vorschlag(zeile, erwartet + 86_400.0 * 400.0).is_none());
     }
@@ -2290,20 +2290,20 @@ mod tests {
         assert_eq!(s.vorlagen.muster.len(), 12, "neben den Schriften gespeichert");
         // Ohne gelernte Schrift rät der Player aus den Vorlagen (orange); Getipptes geht vor, Lernen nimmt beides
         let (b, h) = (1280, 720);
-        let bild = beispiel::bild(&["08/01/2022 16:38:13"], b, h, 1);
+        let bild = beispiel::bild(&["09/01/2022 16:59:15"], b, h, 1);
         let g = bild_lesen(&bild, b, h, &Schrift::default(), None, &dc_ocr::OCR_REGION, None, None);
         let zeile = &g.zeilen[0].0;
         let leer = Schrift::default();
         let mut e = Eingabe::aus(&leer, &s.vorlagen, zeile);
         let geraten = e.zellen.iter().filter(|z| matches!(z, Zelle::Geraten(_))).count();
         assert!(geraten >= 15, "{:?}", e.zellen);
-        assert_eq!(e.text(zeile), "08/01/2022 16:38:13");
+        assert_eq!(e.text(zeile), "09/01/2022 16:59:15");
         e.tippen('0');
         e.vorschlagen(&leer, zeile);
         assert_eq!(e.zellen[0], Zelle::Getippt('0'));
         assert!(matches!(e.zellen[3], Zelle::Vorschlag('0') | Zelle::Geraten('0')));
         let (_, text) = e.zum_lernen(zeile).unwrap();
-        assert!(text.starts_with("08/01/2022"), "{text}");
+        assert!(text.starts_with("09/01/2022"), "{text}");
         // Entfernen löscht auch die Datei
         let mut s = Schriften::laden(Some(p.clone()));
         s.vorlagen = Schrift::default();
@@ -2315,7 +2315,7 @@ mod tests {
     #[test]
     fn eingabe_zeichen_fuer_zeichen() {
         let (b, h) = (1280, 720);
-        let bild = beispiel::bild(&["08/01/2022 16:38:13"], b, h, 1);
+        let bild = beispiel::bild(&["09/01/2022 16:59:15"], b, h, 1);
         let g = bild_lesen(&bild, b, h, &Schrift::default(), None, &dc_ocr::OCR_REGION, None, None);
         let zeile = &g.zeilen[0].0;
         let s = Schrift::default();
@@ -2324,12 +2324,12 @@ mod tests {
         assert_eq!(e.zellen.len(), 18);
         assert_eq!(e.text(zeile), "?????????? ????????");
         // Datum tippen: gleich aussehende Zeichen der Uhrzeit füllt der Player selbst
-        for c in "08/01/2022".chars() {
+        for c in "09/01/2022".chars() {
             e.tippen(c);
             e.vorschlagen(&s, zeile);
         }
         assert_eq!(e.auswahl, 10);
-        assert_eq!(e.text(zeile), "08/01/2022 1???8?1?", "„6“, „:“ und „3“ kommen im Datum nicht vor");
+        assert_eq!(e.text(zeile), "09/01/2022 1???9?1?", "„6“, „:“ und „5“ kommen im Datum nicht vor");
         assert_eq!(e.zellen[10], Zelle::Vorschlag('1'));
         // Rücktaste: das letzte getippte Zeichen wieder „?“ – es sieht aber aus wie die übrigen „2“ (Vorschlag)
         e.zurueck();
@@ -2344,14 +2344,14 @@ mod tests {
         assert_eq!(e.laeufe().len(), 17);
         let (v, text) = e.zum_lernen(zeile).unwrap();
         assert_eq!(v.glyphen.len(), 17);
-        assert_eq!(text, "08/?/20221???8?1?");
+        assert_eq!(text, "09/?/20221???9?1?");
         // eine Störung direkt nach dem Leerzeichen weglassen: das Leerzeichen bleibt
         let a = e.laeufe().iter().position(|(i, _)| zeile.leer_vor[*i]).unwrap();
         let i = e.laeufe()[a].0;
         e.auswahl = i;
         e.markieren(Zelle::Weg);
         let t = e.text(zeile);
-        assert_eq!(t, "08//2022 ???8?1?", "die „1“ nach dem Leerzeichen fehlt, das Leerzeichen nicht");
+        assert_eq!(t, "09//2022 ???9?1?", "die „1“ nach dem Leerzeichen fehlt, das Leerzeichen nicht");
     }
 
     #[test]

@@ -59,12 +59,12 @@ mod tests {
         let ro = einordnen(Path::new("DCIM/Movie/RO/2026_0314_092650_0001F.MP4"), false);
         assert_eq!(ro.sicherung, Sicherung::Gesichert);
         ergaenzen(d.as_path(), &[("2026_0314_092650_0001F.MP4".into(), ro.clone())]).unwrap();
-        let park = einordnen(Path::new("Parking/Front/PA20261011-144610-000001F.MP4"), false);
-        ergaenzen(d.as_path(), &[("PA20261011-144610-000001F.MP4".into(), park.clone())]).unwrap();
+        let park = einordnen(Path::new("Parking/Front/PA20260311-101112-000001F.MP4"), false);
+        ergaenzen(d.as_path(), &[("PA20260311-101112-000001F.MP4".into(), park.clone())]).unwrap();
         let m = lesen(d.as_path());
         assert_eq!(m.len(), 2);
         assert_eq!(m["2026_0314_092650_0001F.MP4"], ro);
-        assert_eq!(m["PA20261011-144610-000001F.MP4"], park);
+        assert_eq!(m["PA20260311-101112-000001F.MP4"], park);
         assert!(lesen(&d.join("fehlt")).is_empty());
         let _ = std::fs::remove_dir_all(&d);
     }

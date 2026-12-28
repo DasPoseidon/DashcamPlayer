@@ -125,8 +125,8 @@ mod tests {
         let ro = einordnen(Path::new("DCIM/Movie/RO/2026_0314_092650_0001F.MP4"), false);
         assert_eq!(ro.sicherung, Sicherung::Gesichert);
         einordnungen_ergaenzen(&d, &[(0xabc, "2026_0314_092650_0001F.MP4".into(), ro.clone())]).unwrap();
-        let park = einordnen(Path::new("Parking/Front/PA20261011-144610-000001F.MP4"), false);
-        einordnungen_ergaenzen(&d, &[(7, "PA20261011-144610-000001F.MP4".into(), park.clone())]).unwrap();
+        let park = einordnen(Path::new("Parking/Front/PA20260311-101112-000001F.MP4"), false);
+        einordnungen_ergaenzen(&d, &[(7, "PA20260311-101112-000001F.MP4".into(), park.clone())]).unwrap();
         let m = einordnungen(&d);
         assert_eq!((m.len(), &m[&0xabc], &m[&7]), (2, &ro, &park));
         fotos_ergaenzen(&d, &[30, 10]).unwrap();
